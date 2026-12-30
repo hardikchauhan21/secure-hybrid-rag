@@ -1,0 +1,404 @@
+"""Lightweight SQLite persistence for users, documents, conversations, audit and feedback.
+
+SQLite keeps the project self-contained; every query goes through this module so
+swapping in Postgres later only touches one file. A new connection is opened per
+operation (cheap for SQLite) which keeps the store safe to use from FastAPI's
+thread pool.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+import time
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    email TEXT UNIQUE NOT NULL,
+    name TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL,
+    departments TEXT NOT NULL,
+    clearance TEXT NOT NULL,
+    is_active INTEGER NOT NULL DEFAULT 1,
+    token_version INTEGER NOT NULL DEFAULT 0,
+    failed_attempts INTEGER NOT NULL DEFAULT 0,
+    locked_until REAL NOT NULL DEFAULT 0,
+    created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS documents (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    filename TEXT NOT NULL,
+    department TEXT NOT NULL,
+    classification TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    size_bytes INTEGER NOT NULL,
+    num_chunks INTEGER NOT NULL,
+    parser TEXT NOT NULL,
+    uploaded_by TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    UNIQUE(sha256, department)
+);
+CREATE TABLE IF NOT EXISTS conversations (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_conv_user ON conversations(user_id, updated_at);
+CREATE TABLE IF NOT EXISTS messages (
+    id TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    role TEXT NOT NULL,
+    content TEXT NOT NULL,
+    metadata TEXT NOT NULL DEFAULT '{}',
+    created_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_msg_conv ON messages(conversation_id, created_at);
+CREATE TABLE IF NOT EXISTS audit_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts REAL NOT NULL,
+    request_id TEXT,
+    user_id TEXT,
+    user_email TEXT,
+    event_type TEXT NOT NULL,
+    severity TEXT NOT NULL,
+    query TEXT,
+    route TEXT,
+    blocked INTEGER NOT NULL DEFAULT 0,
+    reasons TEXT NOT NULL DEFAULT '[]',
+    doc_ids TEXT NOT NULL DEFAULT '[]',
+    latency_ms REAL,
+    details TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS idx_audit_ts ON audit_log(ts);
+CREATE INDEX IF NOT EXISTS idx_audit_type ON audit_log(event_type);
+CREATE TABLE IF NOT EXISTS feedback (
+    id TEXT PRIMARY KEY,
+    message_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    rating INTEGER NOT NULL,
+    comment TEXT,
+    created_at REAL NOT NULL,
+    UNIQUE(message_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS restricted_terms (
+    term TEXT NOT NULL,
+    department TEXT NOT NULL,
+    classification TEXT NOT NULL,
+    PRIMARY KEY(term, department)
+);
+"""
+
+
+def _new_id() -> str:
+    return uuid.uuid4().hex
+
+
+class Database:
+    def __init__(self, path: Path | str):
+        self.path = str(path)
+        if self.path != ":memory:":
+            Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        # A shared connection is required for in-memory databases (each new
+        # connection would otherwise get its own empty DB).
+        self._shared: sqlite3.Connection | None = None
+        self._lock = threading.RLock()
+        if self.path == ":memory:":
+            self._shared = sqlite3.connect(":memory:", check_same_thread=False)
+            self._shared.row_factory = sqlite3.Row
+        with self.connect() as conn:
+            if self.path != ":memory:":
+                conn.execute("PRAGMA journal_mode=WAL")
+            conn.executescript(SCHEMA)
+
+    @contextmanager
+    def connect(self) -> Iterator[sqlite3.Connection]:
+        with self._lock:
+            if self._shared is not None:
+                conn = self._shared
+                try:
+                    yield conn
+                    conn.commit()
+                except Exception:
+                    conn.rollback()
+                    raise
+                return
+        conn = sqlite3.connect(self.path, timeout=10)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys=ON")
+        try:
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    # ------------------------------------------------------------------ users
+    def create_user(
+        self,
+        email: str,
+        name: str,
+        password_hash: str,
+        role: str,
+        departments: list[str],
+        clearance: str,
+    ) -> str:
+        uid = _new_id()
+        with self.connect() as c:
+            c.execute(
+                "INSERT INTO users(id,email,name,password_hash,role,departments,clearance,created_at)"
+                " VALUES (?,?,?,?,?,?,?,?)",
+                (uid, email.lower(), name, password_hash, role, json.dumps(sorted(departments)), clearance, time.time()),
+            )
+        return uid
+
+    def get_user_by_email(self, email: str) -> dict | None:
+        with self.connect() as c:
+            row = c.execute("SELECT * FROM users WHERE email=?", (email.lower(),)).fetchone()
+        return self._user(row)
+
+    def get_user(self, user_id: str) -> dict | None:
+        with self.connect() as c:
+            row = c.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
+        return self._user(row)
+
+    def list_users(self) -> list[dict]:
+        with self.connect() as c:
+            rows = c.execute("SELECT * FROM users ORDER BY email").fetchall()
+        return [u for u in (self._user(r) for r in rows) if u]
+
+    @staticmethod
+    def _user(row: sqlite3.Row | None) -> dict | None:
+        if row is None:
+            return None
+        d = dict(row)
+        d["departments"] = json.loads(d["departments"])
+        d["is_active"] = bool(d["is_active"])
+        return d
+
+    def record_login_failure(self, user_id: str, max_attempts: int, lockout_seconds: int) -> None:
+        with self.connect() as c:
+            c.execute("UPDATE users SET failed_attempts = failed_attempts + 1 WHERE id=?", (user_id,))
+            row = c.execute("SELECT failed_attempts FROM users WHERE id=?", (user_id,)).fetchone()
+            if row and row["failed_attempts"] >= max_attempts:
+                c.execute(
+                    "UPDATE users SET locked_until=?, failed_attempts=0 WHERE id=?",
+                    (time.time() + lockout_seconds, user_id),
+                )
+
+    def record_login_success(self, user_id: str) -> None:
+        with self.connect() as c:
+            c.execute("UPDATE users SET failed_attempts=0, locked_until=0 WHERE id=?", (user_id,))
+
+    def bump_token_version(self, user_id: str) -> None:
+        with self.connect() as c:
+            c.execute("UPDATE users SET token_version = token_version + 1 WHERE id=?", (user_id,))
+
+    # -------------------------------------------------------------- documents
+    def add_document(self, **fields: Any) -> str:
+        doc_id = fields.pop("id", None) or _new_id()
+        fields.setdefault("created_at", time.time())
+        cols = ["id", *fields.keys()]
+        with self.connect() as c:
+            c.execute(
+                f"INSERT INTO documents({','.join(cols)}) VALUES ({','.join('?' * len(cols))})",
+                (doc_id, *fields.values()),
+            )
+        return doc_id
+
+    def find_document_by_hash(self, sha256: str, department: str) -> dict | None:
+        with self.connect() as c:
+            row = c.execute(
+                "SELECT * FROM documents WHERE sha256=? AND department=?", (sha256, department)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def get_document(self, doc_id: str) -> dict | None:
+        with self.connect() as c:
+            row = c.execute("SELECT * FROM documents WHERE id=?", (doc_id,)).fetchone()
+        return dict(row) if row else None
+
+    def list_documents(self) -> list[dict]:
+        with self.connect() as c:
+            rows = c.execute("SELECT * FROM documents ORDER BY department, title").fetchall()
+        return [dict(r) for r in rows]
+
+    def delete_document(self, doc_id: str) -> None:
+        with self.connect() as c:
+            c.execute("DELETE FROM documents WHERE id=?", (doc_id,))
+
+    # ---------------------------------------------------------- conversations
+    def create_conversation(self, user_id: str, title: str) -> str:
+        cid = _new_id()
+        now = time.time()
+        with self.connect() as c:
+            c.execute(
+                "INSERT INTO conversations(id,user_id,title,created_at,updated_at) VALUES (?,?,?,?,?)",
+                (cid, user_id, title[:120], now, now),
+            )
+        return cid
+
+    def get_conversation(self, conversation_id: str, user_id: str) -> dict | None:
+        """Fetch a conversation *owned by* ``user_id`` (prevents IDOR)."""
+        with self.connect() as c:
+            row = c.execute(
+                "SELECT * FROM conversations WHERE id=? AND user_id=?", (conversation_id, user_id)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def list_conversations(self, user_id: str, limit: int = 50) -> list[dict]:
+        with self.connect() as c:
+            rows = c.execute(
+                "SELECT * FROM conversations WHERE user_id=? ORDER BY updated_at DESC LIMIT ?", (user_id, limit)
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def delete_conversation(self, conversation_id: str, user_id: str) -> bool:
+        with self.connect() as c:
+            c.execute("DELETE FROM messages WHERE conversation_id IN "
+                      "(SELECT id FROM conversations WHERE id=? AND user_id=?)", (conversation_id, user_id))
+            cur = c.execute("DELETE FROM conversations WHERE id=? AND user_id=?", (conversation_id, user_id))
+        return cur.rowcount > 0
+
+    def add_message(self, conversation_id: str, role: str, content: str, metadata: dict | None = None) -> str:
+        mid = _new_id()
+        now = time.time()
+        with self.connect() as c:
+            c.execute(
+                "INSERT INTO messages(id,conversation_id,role,content,metadata,created_at) VALUES (?,?,?,?,?,?)",
+                (mid, conversation_id, role, content, json.dumps(metadata or {}), now),
+            )
+            c.execute("UPDATE conversations SET updated_at=? WHERE id=?", (now, conversation_id))
+        return mid
+
+    def get_messages(self, conversation_id: str, limit: int = 200) -> list[dict]:
+        with self.connect() as c:
+            rows = c.execute(
+                "SELECT * FROM (SELECT * FROM messages WHERE conversation_id=? ORDER BY created_at DESC LIMIT ?)"
+                " ORDER BY created_at ASC",
+                (conversation_id, limit),
+            ).fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["metadata"] = json.loads(d["metadata"])
+            out.append(d)
+        return out
+
+    def message_owner(self, message_id: str) -> str | None:
+        with self.connect() as c:
+            row = c.execute(
+                "SELECT c.user_id FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.id=?",
+                (message_id,),
+            ).fetchone()
+        return row["user_id"] if row else None
+
+    # ---------------------------------------------------------------- feedback
+    def upsert_feedback(self, message_id: str, user_id: str, rating: int, comment: str | None) -> None:
+        with self.connect() as c:
+            c.execute(
+                "INSERT INTO feedback(id,message_id,user_id,rating,comment,created_at) VALUES (?,?,?,?,?,?)"
+                " ON CONFLICT(message_id,user_id) DO UPDATE SET rating=excluded.rating, comment=excluded.comment",
+                (_new_id(), message_id, user_id, rating, comment, time.time()),
+            )
+
+    # ------------------------------------------------------------------ audit
+    def audit(
+        self,
+        event_type: str,
+        *,
+        severity: str = "info",
+        request_id: str | None = None,
+        user_id: str | None = None,
+        user_email: str | None = None,
+        query: str | None = None,
+        route: str | None = None,
+        blocked: bool = False,
+        reasons: list[str] | None = None,
+        doc_ids: list[str] | None = None,
+        latency_ms: float | None = None,
+        details: dict | None = None,
+    ) -> None:
+        with self.connect() as c:
+            c.execute(
+                "INSERT INTO audit_log(ts,request_id,user_id,user_email,event_type,severity,query,route,blocked,"
+                "reasons,doc_ids,latency_ms,details) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    time.time(), request_id, user_id, user_email, event_type, severity,
+                    query[:2000] if query else None, route, int(blocked), json.dumps(reasons or []),
+                    json.dumps(doc_ids or []), latency_ms, json.dumps(details or {}, default=str),
+                ),
+            )
+
+    def list_audit(
+        self, *, limit: int = 100, offset: int = 0, event_type: str | None = None, blocked: bool | None = None
+    ) -> list[dict]:
+        sql = "SELECT * FROM audit_log WHERE 1=1"
+        args: list[Any] = []
+        if event_type:
+            sql += " AND event_type=?"
+            args.append(event_type)
+        if blocked is not None:
+            sql += " AND blocked=?"
+            args.append(int(blocked))
+        sql += " ORDER BY id DESC LIMIT ? OFFSET ?"
+        args += [limit, offset]
+        with self.connect() as c:
+            rows = c.execute(sql, args).fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            for k in ("reasons", "doc_ids", "details"):
+                d[k] = json.loads(d[k])
+            d["blocked"] = bool(d["blocked"])
+            out.append(d)
+        return out
+
+    def audit_stats(self) -> dict:
+        with self.connect() as c:
+            totals = c.execute(
+                "SELECT COUNT(*) AS n, COALESCE(SUM(blocked),0) AS blocked, AVG(latency_ms) AS avg_latency"
+                " FROM audit_log WHERE event_type='chat'"
+            ).fetchone()
+            routes = c.execute(
+                "SELECT route, COUNT(*) AS n FROM audit_log WHERE event_type='chat' GROUP BY route"
+            ).fetchall()
+            events = c.execute(
+                "SELECT event_type, COUNT(*) AS n FROM audit_log GROUP BY event_type"
+            ).fetchall()
+            fb = c.execute(
+                "SELECT COALESCE(SUM(rating > 0),0) AS up, COALESCE(SUM(rating < 0),0) AS down FROM feedback"
+            ).fetchone()
+        return {
+            "chat_requests": totals["n"],
+            "blocked_requests": totals["blocked"],
+            "avg_latency_ms": round(totals["avg_latency"] or 0.0, 1),
+            "routes": {r["route"] or "none": r["n"] for r in routes},
+            "events": {r["event_type"]: r["n"] for r in events},
+            "feedback": {"up": fb["up"], "down": fb["down"]},
+        }
+
+    # ---------------------------------------------------------- restricted terms
+    def add_restricted_term(self, term: str, department: str, classification: str) -> None:
+        with self.connect() as c:
+            c.execute(
+                "INSERT OR REPLACE INTO restricted_terms(term,department,classification) VALUES (?,?,?)",
+                (term.strip(), department, classification),
+            )
+
+    def list_restricted_terms(self) -> list[dict]:
+        with self.connect() as c:
+            rows = c.execute("SELECT * FROM restricted_terms").fetchall()
+        return [dict(r) for r in rows]

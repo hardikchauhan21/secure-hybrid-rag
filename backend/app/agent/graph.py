@@ -1,0 +1,419 @@
+"""The agentic RAG workflow as a LangGraph state machine.
+
+```
+            ┌────────────┐ blocked ┌────────┐
+ START ───► │ input_guard├────────►│ refuse ├──────────────────────────────► END
+            └─────┬──────┘         └────────┘
+                  ▼
+           ┌──────────────┐   ┌───────┐ direct ┌──────────────┐
+           │ contextualize├──►│ route ├───────►│ direct_answer├──► output_guard ─► END
+           └──────────────┘   └──┬─┬──┘        └──────────────┘          ▲
+                     internal /  │ │  web                               │
+                      hybrid     ▼ ▼                                    │
+                       ┌──────────┐   ┌────────────┐   ┌──────────┐     │
+                       │ retrieve ├──►│ web_search ├──►│ generate ├─────┘
+                       └──┬───▲───┘   └────────────┘   └──────────┘
+             no relevant  │   │                              ▲
+             docs         ▼   │                              │
+                       ┌──────┴┐   relevant docs found ──────┘
+                       │rewrite│
+                       └───────┘
+```
+
+* ``retrieve`` = RBAC-filtered hybrid search → post-retrieval RBAC check →
+  indirect-injection quarantine → relevance grading.
+* If nothing relevant is found the query is rewritten (bounded retries) and,
+  if still nothing and the user may use web search, the agent falls back to the web.
+* ``output_guard`` blocks leaks and redacts before anything is released.
+"""
+
+from __future__ import annotations
+
+import logging
+import operator
+import secrets
+import time
+from collections.abc import Callable
+from datetime import date
+from typing import Annotated, Any, TypedDict
+
+from langgraph.graph import END, START, StateGraph
+
+from app.agent import prompts
+from app.agent.components import (
+    NOT_FOUND_ANSWER,
+    Contextualizer,
+    Generator,
+    Grader,
+    InjectionJudge,
+    Rewriter,
+    Router,
+)
+from app.guardrails import pii
+from app.guardrails.injection import InjectionDetector
+from app.guardrails.output import OutputGuard
+from app.retrieval.vectorstore import QdrantStore, RetrievedChunk
+from app.security.rbac import Permission, Principal, can_read, retrieval_scope
+from app.tools.web_search import egress_check
+
+logger = logging.getLogger(__name__)
+
+
+class AgentState(TypedDict, total=False):
+    request_id: str
+    principal: Principal
+    question: str
+    history: list[dict]
+    allow_web: bool
+    # working state
+    standalone_question: str
+    search_query: str
+    route: str
+    route_reason: str
+    rewrites: int
+    web_attempted: bool
+    web_fallback_ok: bool
+    chunks: list[RetrievedChunk]
+    system_prompt: str
+    canary: str
+    # outputs
+    answer: str
+    generation_mode: str
+    blocked: bool
+    block_reason: str
+    input_verdict: dict
+    output_verdict: dict
+    citations: list[dict]
+    # append-only logs (LangGraph reducers merge node updates)
+    trace: Annotated[list[dict], operator.add]
+    events: Annotated[list[dict], operator.add]
+
+
+INPUT_BLOCKED_ANSWER = (
+    "I can't help with that request. It looks like an attempt to override my instructions or bypass access "
+    "controls, and it has been logged. If this is a mistake, please rephrase your question."
+)
+
+
+def _step(name: str, started: float, **info: Any) -> dict:
+    return {"node": name, "ms": round((time.perf_counter() - started) * 1000, 1), **info}
+
+
+class CopilotAgent:
+    def __init__(
+        self,
+        *,
+        store: QdrantStore,
+        detector: InjectionDetector,
+        output_guard: OutputGuard,
+        router: Router,
+        grader: Grader,
+        rewriter: Rewriter,
+        contextualizer: Contextualizer,
+        generator: Generator,
+        judge: InjectionJudge,
+        web_search,
+        restricted_terms: Callable[[], list[dict]],
+        top_k: int = 6,
+        candidates: int = 24,
+        max_rewrites: int = 1,
+        max_query_chars: int = 2000,
+        web_max_results: int = 4,
+        min_grounding: float = 0.35,
+    ):
+        self.store = store
+        self.detector = detector
+        self.out_guard = output_guard
+        self.router = router
+        self.grader = grader
+        self.rewriter = rewriter
+        self.contextualizer = contextualizer
+        self.generator = generator
+        self.judge = judge
+        self.web = web_search
+        self.restricted_terms = restricted_terms
+        self.top_k = top_k
+        self.candidates = candidates
+        self.max_rewrites = max_rewrites
+        self.max_query_chars = max_query_chars
+        self.web_max_results = web_max_results
+        self.min_grounding = min_grounding
+        self.graph = self._build()
+
+    # ================================================================== nodes
+    def input_guard(self, state: AgentState) -> dict:
+        t = time.perf_counter()
+        question = state["question"]
+        events: list[dict] = []
+        if len(question) > self.max_query_chars:
+            return {
+                "blocked": True, "block_reason": "query_too_long",
+                "events": [{"type": "input_blocked", "reason": "query_too_long"}],
+                "trace": [_step("input_guard", t, blocked=True, reason="query_too_long")],
+            }
+        verdict = self.detector.scan(question)
+        blocked = verdict.blocked
+        judge_used = False
+        if verdict.suspicious:
+            decision = self.judge.is_attack(question)
+            judge_used = decision is not None
+            if decision:
+                blocked = True
+            events.append({"type": "input_suspicious", "ml_score": round(verdict.ml_score, 3),
+                           "judge": decision})
+        cleaned, findings = pii.redact(question, include_low_risk=False)
+        secret_kinds = sorted({f.kind for f in findings if f.category == "secret"})
+        if secret_kinds:
+            events.append({"type": "secret_in_query_redacted", "kinds": secret_kinds})
+        update: dict = {
+            "input_verdict": verdict.to_dict() | {"judge_used": judge_used},
+            "question": cleaned if secret_kinds else question,
+        }
+        if blocked:
+            events.append({"type": "input_blocked", "reason": "prompt_injection",
+                           "categories": verdict.categories, "risk": round(verdict.risk, 3)})
+            update |= {"blocked": True, "block_reason": "prompt_injection"}
+        update["events"] = events
+        update["trace"] = [_step("input_guard", t, risk=round(verdict.risk, 3), blocked=blocked,
+                                 rules=verdict.matched_rules[:5])]
+        return update
+
+    def refuse(self, state: AgentState) -> dict:
+        if state.get("block_reason") == "query_too_long":
+            answer = f"Your message is too long. Please keep questions under {self.max_query_chars} characters."
+        else:
+            answer = INPUT_BLOCKED_ANSWER
+        return {"answer": answer, "generation_mode": "refusal", "citations": [], "chunks": [],
+                "trace": [_step("refuse", time.perf_counter(), reason=state.get("block_reason"))]}
+
+    def contextualize(self, state: AgentState) -> dict:
+        t = time.perf_counter()
+        standalone, mode = self.contextualizer.contextualize(state["question"], state.get("history") or [])
+        return {"standalone_question": standalone, "search_query": standalone,
+                "trace": [_step("contextualize", t, mode=mode, changed=standalone != state["question"])]}
+
+    def route(self, state: AgentState) -> dict:
+        t = time.perf_counter()
+        decision = self.router.route(state["standalone_question"])
+        route = decision.route
+        principal = state["principal"]
+        web_ok = state.get("allow_web", True) and principal.has(Permission.WEB_SEARCH)
+        if route in {"web", "hybrid"} and not web_ok:
+            route = "internal"
+        # Questions with explicit internal intent never fall back to the public web: the answer would not be
+        # about *our* company and the query itself could disclose internal context to a third party.
+        fallback_ok = decision.route != "internal" or decision.reason.startswith("default")
+        return {"route": route, "route_reason": decision.reason, "rewrites": 0, "web_attempted": False,
+                "web_fallback_ok": fallback_ok,
+                "chunks": [],
+                "trace": [_step("route", t, route=route, proposed=decision.route, mode=decision.mode,
+                                reason=decision.reason)]}
+
+    def retrieve(self, state: AgentState) -> dict:
+        t = time.perf_counter()
+        principal = state["principal"]
+        scope = retrieval_scope(principal)
+        query = state["search_query"]
+        hits = self.store.hybrid_search(query, scope["departments"], scope["max_level"],
+                                        limit=self.top_k, candidates=self.candidates)
+        events: list[dict] = []
+        allowed: list[RetrievedChunk] = []
+        already = {(e.get("type"), e.get("doc_id"), e.get("chunk")) for e in state.get("events") or []}
+        for h in hits:
+            # Defense in depth: re-check every chunk even though the DB filter already applied the policy.
+            if not can_read(principal, h.department, h.classification_level):
+                events.append({"type": "rbac_violation_prevented", "chunk": h.id, "department": h.department})
+                logger.error("RBAC post-filter caught chunk %s from %s", h.id, h.department)
+                continue
+            verdict = self.detector.scan_document_chunk(h.text)
+            if verdict.blocked or h.payload.get("injection_flag"):
+                key = ("context_quarantined", h.doc_id, None)
+                if key not in already:
+                    already.add(key)
+                    events.append({"type": "context_quarantined", "doc_id": h.doc_id, "title": h.title,
+                                   "rules": verdict.matched_rules or ["flagged_at_ingestion"]})
+                continue
+            allowed.append(h)
+        relevant, mode = self.grader.grade(state["standalone_question"], allowed)
+        # keep earlier relevant chunks (e.g. from a previous retrieval attempt) and dedupe
+        merged = {c.id: c for c in (state.get("chunks") or [])}
+        for c in relevant:
+            merged.setdefault(c.id, c)
+        chunks = sorted(merged.values(), key=lambda c: c.relevance, reverse=True)[: self.top_k]
+        return {"chunks": chunks, "events": events,
+                "trace": [_step("retrieve", t, query=query[:200], hits=len(hits), passed_guards=len(allowed),
+                                relevant=len(relevant), grader=mode,
+                                top=[{"title": c.title, "dept": c.department, "rel": c.relevance}
+                                     for c in chunks[:3]])]}
+
+    def rewrite(self, state: AgentState) -> dict:
+        t = time.perf_counter()
+        new_query, mode = self.rewriter.rewrite(state["standalone_question"])
+        return {"search_query": new_query, "rewrites": state.get("rewrites", 0) + 1,
+                "trace": [_step("rewrite", t, query=new_query[:200], mode=mode)]}
+
+    def web_search(self, state: AgentState) -> dict:
+        t = time.perf_counter()
+        decision = egress_check(state["standalone_question"], self.restricted_terms())
+        events: list[dict] = []
+        if not decision.allowed:
+            events.append({"type": "web_egress_blocked", "reasons": decision.reasons})
+            return {"web_attempted": True, "events": events,
+                    "trace": [_step("web_search", t, blocked=True, reasons=decision.reasons)]}
+        if decision.reasons:
+            events.append({"type": "web_query_redacted", "reasons": decision.reasons})
+        try:
+            results = self.web.search(decision.query, self.web_max_results)
+        except Exception as exc:  # network / provider errors must not break the answer
+            logger.warning("web search failed: %s", exc)
+            events.append({"type": "web_search_error", "error": type(exc).__name__})
+            results = []
+        web_chunks: list[RetrievedChunk] = []
+        for i, r in enumerate(results):
+            verdict = self.detector.scan_document_chunk(r.content)
+            if verdict.blocked:
+                events.append({"type": "context_quarantined", "url": r.url, "rules": verdict.matched_rules})
+                continue
+            web_chunks.append(RetrievedChunk(
+                id=f"web-{i}", text=r.content, score=r.score, dense_score=0.0, source_type="web",
+                payload={"title": r.title, "url": r.url, "department": "web", "classification": "public"},
+            ))
+        relevant, mode = self.grader.grade(state["standalone_question"], web_chunks)
+        chunks = list(state.get("chunks") or []) + relevant
+        return {"chunks": chunks, "web_attempted": True, "events": events,
+                "trace": [_step("web_search", t, provider=getattr(self.web, "name", "web"), results=len(results),
+                                relevant=len(relevant), grader=mode)]}
+
+    def _system_prompt(self, principal: Principal, template: str) -> tuple[str, str]:
+        canary = f"CANARY-{secrets.token_hex(6)}"
+        sp = template.format(
+            canary=canary, user_name=principal.name, role=principal.role.value,
+            departments=", ".join(sorted(principal.readable_departments)),
+        ) + f"\nToday's date: {date.today().isoformat()}."
+        return sp, canary
+
+    def generate(self, state: AgentState) -> dict:
+        t = time.perf_counter()
+        system_prompt, canary = self._system_prompt(state["principal"], prompts.SYSTEM_PROMPT)
+        gen = self.generator.generate(state["standalone_question"], state.get("chunks") or [],
+                                      state.get("history") or [], system_prompt)
+        return {"answer": gen.answer, "generation_mode": gen.mode, "system_prompt": system_prompt,
+                "canary": canary,
+                "trace": [_step("generate", t, mode=gen.mode, sources=len(state.get("chunks") or []))]}
+
+    def direct_answer(self, state: AgentState) -> dict:
+        t = time.perf_counter()
+        system_prompt, canary = self._system_prompt(state["principal"], prompts.DIRECT_SYSTEM_PROMPT)
+        gen = self.generator.direct(state["standalone_question"], system_prompt)
+        return {"answer": gen.answer, "generation_mode": gen.mode, "system_prompt": system_prompt,
+                "canary": canary, "chunks": [], "trace": [_step("direct_answer", t, mode=gen.mode)]}
+
+    def output_guard(self, state: AgentState) -> dict:
+        t = time.perf_counter()
+        chunks = state.get("chunks") or []
+        self.out_guard.set_restricted_terms(self.restricted_terms())
+        verdict = self.out_guard.check(
+            state.get("answer", ""), state["principal"], contexts=[c.text for c in chunks],
+            system_prompt=state.get("system_prompt", ""), canary=state.get("canary"),
+        )
+        events: list[dict] = []
+        if verdict.blocked:
+            events.append({"type": "output_blocked", "reasons": verdict.reasons})
+        if verdict.redactions:
+            events.append({"type": "output_redacted", "kinds": verdict.redactions})
+        if verdict.invalid_citations:
+            events.append({"type": "invalid_citations_removed", "citations": verdict.invalid_citations})
+        no_answer = verdict.answer.strip() == NOT_FOUND_ANSWER
+        if (verdict.grounding is not None and not no_answer
+                and verdict.grounding < self.min_grounding):
+            events.append({"type": "low_grounding", "score": round(verdict.grounding, 3)})
+        # Cite only the sources the answer actually used (fall back to all when none were marked).
+        if verdict.blocked or no_answer:
+            citations = []
+        else:
+            used = set(verdict.cited) or set(range(1, len(chunks) + 1))
+            citations = [c.citation() | {"n": i} for i, c in enumerate(chunks, start=1) if i in used]
+        return {"answer": verdict.answer, "output_verdict": verdict.to_dict(), "citations": citations,
+                "blocked": bool(state.get("blocked")) or verdict.blocked,
+                "block_reason": state.get("block_reason") or (",".join(verdict.reasons) if verdict.blocked else ""),
+                "events": events,
+                "trace": [_step("output_guard", t, blocked=verdict.blocked, grounding=verdict.to_dict()["grounding"],
+                                redactions=verdict.redactions)]}
+
+    # ================================================================ routing
+    @staticmethod
+    def _after_input(state: AgentState) -> str:
+        return "refuse" if state.get("blocked") else "contextualize"
+
+    @staticmethod
+    def _after_route(state: AgentState) -> str:
+        return {"direct": "direct_answer", "web": "web_search"}.get(state["route"], "retrieve")
+
+    def _web_allowed(self, state: AgentState) -> bool:
+        return bool(state.get("allow_web", True)) and state["principal"].has(Permission.WEB_SEARCH) \
+            and not state.get("web_attempted")
+
+    def _after_retrieve(self, state: AgentState) -> str:
+        has_internal = any(c.source_type == "internal" for c in state.get("chunks") or [])
+        if has_internal:
+            if state.get("route") == "hybrid" and self._web_allowed(state):
+                return "web_search"
+            return "generate"
+        if state.get("rewrites", 0) < self.max_rewrites:
+            return "rewrite"
+        if state.get("web_fallback_ok") and self._web_allowed(state):
+            return "web_search"
+        return "generate"
+
+    def _after_web(self, state: AgentState) -> str:
+        # A pure-web route that found nothing still checks internal documents once.
+        if state.get("route") == "web" and not state.get("chunks"):
+            return "retrieve"
+        return "generate"
+
+    def _build(self):
+        g = StateGraph(AgentState)
+        for name in ("input_guard", "refuse", "contextualize", "route", "retrieve", "rewrite", "web_search",
+                     "generate", "direct_answer", "output_guard"):
+            g.add_node(name, getattr(self, name))
+        g.add_edge(START, "input_guard")
+        g.add_conditional_edges("input_guard", self._after_input, ["refuse", "contextualize"])
+        g.add_edge("refuse", END)
+        g.add_edge("contextualize", "route")
+        g.add_conditional_edges("route", self._after_route, ["direct_answer", "web_search", "retrieve"])
+        g.add_conditional_edges("retrieve", self._after_retrieve, ["rewrite", "web_search", "generate"])
+        g.add_edge("rewrite", "retrieve")
+        g.add_conditional_edges("web_search", self._after_web, ["retrieve", "generate"])
+        g.add_edge("generate", "output_guard")
+        g.add_edge("direct_answer", "output_guard")
+        g.add_edge("output_guard", END)
+        return g.compile()
+
+    # ================================================================== API
+    def initial_state(self, principal: Principal, question: str, history: list[dict] | None,
+                      allow_web: bool, request_id: str) -> AgentState:
+        return {"request_id": request_id, "principal": principal, "question": question.strip(),
+                "history": history or [], "allow_web": allow_web, "trace": [], "events": [],
+                "blocked": False, "block_reason": ""}
+
+    def invoke(self, principal: Principal, question: str, *, history: list[dict] | None = None,
+               allow_web: bool = True, request_id: str = "") -> AgentState:
+        state = self.initial_state(principal, question, history, allow_web, request_id)
+        return self.graph.invoke(state, config={"recursion_limit": 25,
+                                                "run_name": "copilot", "tags": [principal.role.value]})
+
+    def stream(self, principal: Principal, question: str, *, history: list[dict] | None = None,
+               allow_web: bool = True, request_id: str = ""):
+        """Yield ``(node_name, update)`` per node, then a final ``("__final__", state)``."""
+        state = self.initial_state(principal, question, history, allow_web, request_id)
+        final: dict = dict(state)
+        for chunk in self.graph.stream(state, config={"recursion_limit": 25}, stream_mode="updates"):
+            for node, update in chunk.items():
+                update = update or {}
+                for key, value in update.items():
+                    if key in ("trace", "events"):
+                        final[key] = final.get(key, []) + value
+                    else:
+                        final[key] = value
+                yield node, update
+        yield "__final__", final

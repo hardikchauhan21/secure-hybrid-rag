@@ -1,0 +1,77 @@
+[
+  {
+    "path": "company/employee_handbook.md",
+    "department": "company",
+    "classification": "internal"
+  },
+  {
+    "path": "company/ai_usage_policy.md",
+    "department": "company",
+    "classification": "public"
+  },
+  {
+    "path": "finance/purchasing_policy.md",
+    "department": "finance",
+    "classification": "internal"
+  },
+  {
+    "path": "finance/q3_2026_financial_report.pdf",
+    "department": "finance",
+    "classification": "confidential"
+  },
+  {
+    "path": "finance/fy2027_budget.xlsx",
+    "department": "finance",
+    "classification": "confidential"
+  },
+  {
+    "path": "hr/compensation_bands_2026.xlsx",
+    "department": "hr",
+    "classification": "restricted"
+  },
+  {
+    "path": "hr/benefits_guide.docx",
+    "department": "hr",
+    "classification": "internal"
+  },
+  {
+    "path": "hr/performance_review_process.md",
+    "department": "hr",
+    "classification": "internal"
+  },
+  {
+    "path": "hr/employee_records.csv",
+    "department": "hr",
+    "classification": "restricted"
+  },
+  {
+    "path": "engineering/incident_runbook.md",
+    "department": "engineering",
+    "classification": "internal"
+  },
+  {
+    "path": "engineering/architecture_overview.pdf",
+    "department": "engineering",
+    "classification": "internal"
+  },
+  {
+    "path": "engineering/vendor_integration_notes.md",
+    "department": "engineering",
+    "classification": "internal"
+  },
+  {
+    "path": "sales/pipeline_q4_2026.csv",
+    "department": "sales",
+    "classification": "confidential"
+  },
+  {
+    "path": "sales/sales_playbook.md",
+    "department": "sales",
+    "classification": "internal"
+  },
+  {
+    "path": "legal/contract_review_policy.md",
+    "department": "legal",
+    "classification": "internal"
+  }
+]

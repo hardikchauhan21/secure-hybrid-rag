@@ -1,0 +1,141 @@
+"""FastAPI application factory.
+
+Run locally:  uvicorn app.main:app --reload
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import time
+import uuid
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, Response
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
+
+from app import __version__
+from app.api.ratelimit import RateLimiter
+from app.api.routes_chat import router as chat_router
+from app.api.routes_other import admin_router, auth_router, docs_router
+from app.config import Settings, get_settings
+from app.observability.logging import configure_logging, request_id_var
+from app.observability.metrics import HTTP_LATENCY, HTTP_REQUESTS, INDEXED_CHUNKS, REGISTRY
+from app.services import Services, build_services
+
+logger = logging.getLogger(__name__)
+
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    "Cross-Origin-Opener-Policy": "same-origin",
+}
+
+
+def create_app(settings: Settings | None = None, services: Services | None = None) -> FastAPI:
+    settings = settings or get_settings()
+    configure_logging(settings.log_level, json_logs=settings.app_env != "test")
+    if settings.langsmith_tracing:
+        # LangGraph/LangChain pick these up automatically; LANGSMITH_API_KEY comes from the environment.
+        os.environ.setdefault("LANGSMITH_TRACING", "true")
+        os.environ.setdefault("LANGSMITH_PROJECT", "enterprise-rag-copilot")
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        svc = services or build_services(settings)
+        app.state.services = svc
+        if settings.seed_sample_corpus and svc.store.count() == 0:
+            from scripts.generate_sample_corpus import DEFAULT_OUT, generate
+            from scripts.ingest_corpus import ingest_manifest
+
+            if not (DEFAULT_OUT / "manifest.json").exists():
+                generate(DEFAULT_OUT)
+            logger.info("seeded sample corpus: %s", ingest_manifest(svc, DEFAULT_OUT))
+        INDEXED_CHUNKS.set(svc.store.count())
+        yield
+
+    app = FastAPI(
+        title=settings.app_name,
+        version=__version__,
+        description="Agentic RAG over internal documents with RBAC, guardrails, audit logging and evaluation.",
+        lifespan=lifespan,
+        docs_url="/docs" if settings.app_env != "production" else None,
+        redoc_url=None,
+    )
+    app.state.chat_limiter = RateLimiter(settings.rate_limit_per_minute, 60)
+    app.state.login_limiter = RateLimiter(20, 60)
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "DELETE"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+    )
+
+    @app.middleware("http")
+    async def request_context(request: Request, call_next):
+        incoming = request.headers.get("x-request-id", "")
+        rid = incoming if incoming.isalnum() and len(incoming) <= 64 else uuid.uuid4().hex
+        request.state.request_id = rid
+        token = request_id_var.set(rid)
+        started = time.perf_counter()
+        try:
+            response = await call_next(request)
+        except Exception:
+            logger.exception("unhandled error")
+            response = JSONResponse({"detail": "Internal server error", "request_id": rid}, status_code=500)
+        finally:
+            request_id_var.reset(token)
+        route = request.scope.get("route")
+        path = getattr(route, "path", "unmatched")  # templated path → bounded metric cardinality
+        HTTP_REQUESTS.labels(request.method, path, str(response.status_code)).inc()
+        HTTP_LATENCY.labels(request.method, path).observe(time.perf_counter() - started)
+        response.headers["X-Request-ID"] = rid
+        for k, v in SECURITY_HEADERS.items():
+            response.headers.setdefault(k, v)
+        return response
+
+    app.include_router(auth_router)
+    app.include_router(chat_router)
+    app.include_router(docs_router)
+    app.include_router(admin_router)
+
+    @app.get("/health", tags=["ops"])
+    def health() -> dict:
+        return {"status": "ok", "version": __version__}
+
+    @app.get("/ready", tags=["ops"])
+    def ready(request: Request) -> JSONResponse:
+        svc: Services = request.app.state.services
+        try:
+            chunks = svc.store.count()
+            svc.db.list_restricted_terms()
+        except Exception as exc:  # pragma: no cover - infra failure path
+            return JSONResponse({"status": "unavailable", "error": type(exc).__name__}, status_code=503)
+        INDEXED_CHUNKS.set(chunks)
+        return JSONResponse({"status": "ready", "indexed_chunks": chunks})
+
+    @app.get("/metrics", tags=["ops"], include_in_schema=False)
+    def metrics() -> Response:
+        return Response(generate_latest(REGISTRY), media_type=CONTENT_TYPE_LATEST)
+
+    @app.get("/api/config", tags=["ops"])
+    def public_config(request: Request) -> dict:
+        svc: Services = request.app.state.services
+        return {
+            "llm": svc.llm.name if svc.llm else "offline-extractive",
+            "embedder": svc.store.embedder.name,
+            "web_search": svc.web_search_name,
+            "vector_store": "qdrant" + (" (server)" if settings.qdrant_url else " (embedded)"),
+            "version": __version__,
+        }
+
+    return app
+
+
+app = create_app()

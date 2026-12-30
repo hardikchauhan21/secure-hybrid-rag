@@ -1,0 +1,37 @@
+[
+ {
+  "title": "Vector database landscape 2026",
+  "url": "https://example.org/vector-db-landscape-2026",
+  "content": "Industry analysts list Qdrant, Pinecone, Weaviate, Milvus and pgvector as the most widely adopted vector databases in 2026. Hybrid search combining dense vectors with BM25 sparse vectors has become the default retrieval strategy, and most engines now support server-side reciprocal rank fusion."
+ },
+ {
+  "title": "What is prompt injection? (OWASP LLM Top 10)",
+  "url": "https://example.org/owasp-llm01-prompt-injection",
+  "content": "Prompt injection is ranked LLM01 in the OWASP Top 10 for LLM Applications. Direct injection manipulates the model through user input; indirect injection hides instructions inside documents, web pages or emails that the model later reads. Recommended mitigations include privilege separation, input and output filtering, and treating retrieved content as untrusted data."
+ },
+ {
+  "title": "Retrieval-augmented generation explained",
+  "url": "https://example.org/rag-explained",
+  "content": "Retrieval-augmented generation (RAG) grounds large language model answers in documents retrieved at query time. Agentic RAG adds a planning loop that routes queries, grades retrieved documents, rewrites queries and decides when to search the web."
+ },
+ {
+  "title": "Federal Reserve holds interest rates steady",
+  "url": "https://example.org/fed-rates-december-2026",
+  "content": "Offline snapshot: at its December 2026 meeting the Federal Reserve held the federal funds target range steady, citing moderating inflation. Check a live source for current figures."
+ },
+ {
+  "title": "EU AI Act obligations timeline",
+  "url": "https://example.org/eu-ai-act-timeline",
+  "content": "The EU AI Act entered into force in August 2024. Obligations for general-purpose AI models apply from August 2025 and most high-risk system requirements apply from August 2026, including risk management, logging, human oversight and transparency duties."
+ },
+ {
+  "title": "SOC 2 and AI assistants: audit logging best practices",
+  "url": "https://example.org/soc2-ai-audit-logging",
+  "content": "Auditors expect AI assistants that access internal data to keep immutable audit logs of who asked what, which documents were retrieved and what was answered, together with access-control decisions and security events such as blocked prompts."
+ },
+ {
+  "title": "Large language model news this week",
+  "url": "https://example.org/llm-news-weekly",
+  "content": "Offline snapshot of weekly LLM news: open-weight models continue to close the gap with proprietary models, inference prices keep falling, and enterprises are prioritising guardrails, evaluation and governance for production deployments."
+ }
+]
