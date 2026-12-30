@@ -14,4 +14,4 @@ python-docx>=1.1
 PyJWT>=2.8
 python-multipart>=0.0.9
 prometheus-client>=0.20
-redis>=5.0             # shared rate limits across replicas (optional at runtime)
+redis>=8.2.1             # shared rate limits across replicas (optional at runtime)
