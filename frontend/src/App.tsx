@@ -23,13 +23,12 @@ export default function App() {
   useEffect(() => {
     setUnauthorizedHandler(signOut);
     api.config().then(setConfig).catch(() => setConfig(null));
-    if (!session.token) {
-      setBooting(false);
-      return;
-    }
     api
-      .me()
-      .then(setUser)
+      .restore()
+      .then((res) => {
+        session.setCsrf(res.csrf_token);
+        setUser(res.authenticated ? res.user : null);
+      })
       .catch(() => session.clear())
       .finally(() => setBooting(false));
   }, [signOut]);
