@@ -8,6 +8,8 @@ thread pool.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import sqlite3
 import threading
@@ -78,7 +80,9 @@ CREATE TABLE IF NOT EXISTS audit_log (
     reasons TEXT NOT NULL DEFAULT '[]',
     doc_ids TEXT NOT NULL DEFAULT '[]',
     latency_ms REAL,
-    details TEXT NOT NULL DEFAULT '{}'
+    details TEXT NOT NULL DEFAULT '{}',
+    prev_hash TEXT,
+    row_hash TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_audit_ts ON audit_log(ts);
 CREATE INDEX IF NOT EXISTS idx_audit_type ON audit_log(event_type);
@@ -104,8 +108,17 @@ def _new_id() -> str:
     return uuid.uuid4().hex
 
 
+_GENESIS = "0" * 64
+_AUDIT_FIELDS = ("ts", "request_id", "user_id", "user_email", "event_type", "severity", "query", "route", "blocked",
+                 "reasons", "doc_ids", "latency_ms", "details")
+
+
 class Database:
-    def __init__(self, path: Path | str):
+    def __init__(self, path: Path | str, audit_key: bytes | None = None):
+        # Audit rows form a hash chain: row_hash = HMAC(key, prev_hash ‖ row). Editing, deleting or
+        # reordering any row breaks every later link (see verify_audit_chain). With a key held
+        # outside the database, someone with write access to the DB alone cannot re-forge the chain.
+        self.audit_key = audit_key or b"audit-chain"
         self.path = str(path)
         if self.path != ":memory:":
             Path(self.path).parent.mkdir(parents=True, exist_ok=True)
@@ -120,6 +133,10 @@ class Database:
             if self.path != ":memory:":
                 conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(SCHEMA)
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(audit_log)").fetchall()}
+            for col in ("prev_hash", "row_hash"):  # migrate databases created before the hash chain
+                if col not in cols:
+                    conn.execute(f"ALTER TABLE audit_log ADD COLUMN {col} TEXT")
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
@@ -332,16 +349,41 @@ class Database:
         latency_ms: float | None = None,
         details: dict | None = None,
     ) -> None:
+        values = (
+            time.time(), request_id, user_id, user_email, event_type, severity,
+            query[:2000] if query else None, route, int(blocked), json.dumps(reasons or []),
+            json.dumps(doc_ids or []), latency_ms, json.dumps(details or {}, default=str),
+        )
         with self.connect() as c:
+            if self._shared is None:
+                c.execute("BEGIN IMMEDIATE")  # serialise writers across processes: one chain, no forks
+            last = c.execute("SELECT row_hash FROM audit_log ORDER BY id DESC LIMIT 1").fetchone()
+            prev = (last[0] if last else None) or _GENESIS
             c.execute(
                 "INSERT INTO audit_log(ts,request_id,user_id,user_email,event_type,severity,query,route,blocked,"
-                "reasons,doc_ids,latency_ms,details) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (
-                    time.time(), request_id, user_id, user_email, event_type, severity,
-                    query[:2000] if query else None, route, int(blocked), json.dumps(reasons or []),
-                    json.dumps(doc_ids or []), latency_ms, json.dumps(details or {}, default=str),
-                ),
+                "reasons,doc_ids,latency_ms,details,prev_hash,row_hash) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (*values, prev, self._audit_hash(prev, values)),
             )
+
+    def _audit_hash(self, prev: str, values: tuple) -> str:
+        payload = json.dumps([prev, *values], separators=(",", ":"), default=str)
+        return hmac.new(self.audit_key, payload.encode(), hashlib.sha256).hexdigest()
+
+    def verify_audit_chain(self) -> dict:
+        """Recompute the chain; report the first broken link (edited, deleted or inserted row)."""
+        with self.connect() as c:
+            rows = c.execute(f"SELECT id,{','.join(_AUDIT_FIELDS)},prev_hash,row_hash FROM audit_log ORDER BY id")\
+                .fetchall()
+        prev, checked, legacy = _GENESIS, 0, 0
+        for r in rows:
+            if r["row_hash"] is None:  # written before the chain existed
+                legacy += 1
+                continue
+            values = tuple(r[f] for f in _AUDIT_FIELDS)
+            if r["prev_hash"] != prev or not hmac.compare_digest(r["row_hash"], self._audit_hash(prev, values)):
+                return {"valid": False, "checked": checked, "first_invalid_id": r["id"], "legacy_rows": legacy}
+            prev, checked = r["row_hash"], checked + 1
+        return {"valid": True, "checked": checked, "first_invalid_id": None, "legacy_rows": legacy}
 
     def list_audit(
         self, *, limit: int = 100, offset: int = 0, event_type: str | None = None, blocked: bool | None = None

@@ -57,6 +57,9 @@ class Settings(BaseSettings):
     # --- embeddings / vector store ----------------------------------------
     embedding_provider: Literal["fastembed", "hash"] = "fastembed"
     embedding_model: str = "BAAI/bge-small-en-v1.5"
+    # Optional cross-encoder (e.g. Xenova/ms-marco-MiniLM-L-6-v2). Off by default: on this corpus it gave no
+    # accuracy gain on dev data and tripled offline latency (docs/IMPROVEMENT_LOG.md, iteration 9).
+    reranker_model: str | None = None
     qdrant_url: str | None = None  # e.g. http://qdrant:6333 ; None -> embedded local mode
     qdrant_api_key: str | None = None
     qdrant_path: Path | None = None  # local persistence dir; ":memory:" used when both unset in tests

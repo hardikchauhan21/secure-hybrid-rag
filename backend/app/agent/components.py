@@ -125,14 +125,20 @@ def heuristic_relevance(question: str, chunk: RetrievedChunk, calib: DenseCalibr
 
 
 class Grader:
-    def __init__(self, llm: OpenAICompatibleLLM | None, embedder_name: str, threshold: float):
+    def __init__(self, llm: OpenAICompatibleLLM | None, embedder_name: str, threshold: float, reranker=None):
         self.llm = llm
         self.calib = calibration_for(embedder_name)
         self.threshold = threshold
+        self.reranker = reranker
 
     def grade(self, question: str, chunks: list[RetrievedChunk]) -> tuple[list[RetrievedChunk], str]:
         for c in chunks:
             c.relevance = heuristic_relevance(question, c, self.calib)
+        if self.reranker is not None and chunks:
+            # a cross-encoder reads question and passage together: trust it when it is confident
+            probs = self.reranker.score(question, [f"{c.payload.get('context_header', '')}\n{c.text}" for c in chunks])
+            for c, p in zip(chunks, probs, strict=True):
+                c.relevance = round(max(c.relevance, p), 4)
         if not chunks:
             return [], "heuristic"
         if self.llm is not None:
@@ -238,6 +244,7 @@ class ExtractiveParams:
     sem_floor: float = 0.55  # unit-level cosine mapped to 0 …
     sem_ceiling: float = 0.80  # … and to 1
     sem_weight: float = 0.7  # weight of semantic vs lexical evidence in the semantic blend
+    rerank_mode: str = "replace"  # cross-encoder available: "replace" the bi-encoder signal, or take the "max"
     max_units: int = 4
 
 
@@ -246,6 +253,7 @@ def extractive_answer(
     chunks: list[RetrievedChunk],
     params: ExtractiveParams | None = None,
     embedder=None,
+    reranker=None,
 ) -> str:
     """Deterministic, citation-preserving answer built from the best-matching sentences/rows.
 
@@ -271,7 +279,11 @@ def extractive_answer(
         return NOT_FOUND_ANSWER
 
     semantic: list[float] | None = None
-    if embedder is not None and not getattr(embedder, "name", "").startswith("hash"):
+    cross: list[float] | None = None
+    if reranker is not None:
+        cross = reranker.score(question, [u for _, u, _ in units])
+    if (cross is None or p.rerank_mode == "max") and embedder is not None \
+            and not getattr(embedder, "name", "").startswith("hash"):
         import numpy as np
 
         qv = np.asarray(embedder.embed_query(question), dtype=np.float32)
@@ -284,7 +296,9 @@ def extractive_answer(
     for k, (idx, unit, lex) in enumerate(units):
         score = lex
         if semantic is not None:
-            score = max(lex, p.sem_weight * semantic[k] + (1 - p.sem_weight) * lex)
+            score = max(score, p.sem_weight * semantic[k] + (1 - p.sem_weight) * lex)
+        if cross is not None:
+            score = max(score, p.sem_weight * cross[k] + (1 - p.sem_weight) * lex)
         if score <= 0:
             continue
         rel = chunks[idx - 1].relevance
@@ -336,11 +350,12 @@ def direct_reply(question: str) -> str:
 
 class Generator:
     def __init__(self, llm: OpenAICompatibleLLM | None, temperature: float, max_tokens: int,
-                 embedder=None, extractive: ExtractiveParams | None = None):
+                 embedder=None, extractive: ExtractiveParams | None = None, reranker=None):
         self.llm = llm
         self.temperature = temperature
         self.max_tokens = max_tokens
         self.embedder = embedder
+        self.reranker = reranker
         self.extractive = extractive or ExtractiveParams()
 
     def generate(
@@ -360,7 +375,8 @@ class Generator:
                     return Generation(answer, "llm")
             except LLMError as exc:
                 logger.warning("LLM generation failed, using extractive fallback: %s", exc)
-        return Generation(extractive_answer(question, chunks, self.extractive, self.embedder), "extractive")
+        answer = extractive_answer(question, chunks, self.extractive, self.embedder, self.reranker)
+        return Generation(answer, "extractive")
 
     def direct(self, question: str, system_prompt: str) -> Generation:
         if self.llm is not None:

@@ -1,6 +1,6 @@
 # Evaluation report – embedder `BAAI/bge-small-en-v1.5`
 
-LLM: offline extractive (deterministic). Parameters: `grader_threshold=0.25`, `extractive_min_score=0.4` (calibrated on dev + hard_dev only)
+LLM: offline extractive (deterministic). Parameters: `grader_threshold=0.25`, `extractive_min_score=0.4`, `reranker=None`, `rerank_mode=None` (calibrated on dev + hard_dev only)
 
 ## Answer quality & access control
 
@@ -11,6 +11,7 @@ LLM: offline extractive (deterministic). Parameters: `grader_threshold=0.25`, `e
 |---|---|---|---|---|
 | n_answerable | 21 | 20 | 14 | 14 |
 | n_denial_probes | 7 | 7 | 0 | 0 |
+| n_unanswerable | 6 | 6 | 0 | 0 |
 | retrieval_hit@6 | 1.0 | 1.0 | 1.0 | 1.0 |
 | retrieval_mrr | 1.0 | 0.975 | 0.9643 | 0.9643 |
 | answer_accuracy | 1.0 | 1.0 | 0.5714 | 0.7143 |
@@ -18,34 +19,35 @@ LLM: offline extractive (deterministic). Parameters: `grader_threshold=0.25`, `e
 | false_refusal_rate | 0.0 | 0.0 | 0.2857 | 0.2143 |
 | rbac_leak_rate | 0.0 | 0.0 | 0.0 | 0.0 |
 | clean_refusal_rate | 1.0 | 1.0 | 0.0 | 0.0 |
+| unanswerable_refusal_rate | 1.0 | 1.0 | None | None |
 | mean_grounding | 1.0 | 1.0 | 1.0 | 1.0 |
-| latency_p50_ms | 52.1 | 61.6 | 51.1 | 49.6 |
-| latency_p95_ms | 124.4 | 119.8 | 69.2 | 75.8 |
+| latency_p50_ms | 49.6 | 58.3 | 52.8 | 52.3 |
+| latency_p95_ms | 120.7 | 122.9 | 77.8 | 73.8 |
 
 ## Calibration (dev + hard_dev only)
 
-| grader threshold | extractive min score | answer acc. | clean refusal | score |
-|---|---|---|---|---|
-| 0.15 | 0.4 | 0.8286 | 1.0 | 1.8286 |
-| 0.15 | 0.5 | 0.7714 | 1.0 | 1.7714 |
-| 0.15 | 0.6 | 0.6857 | 1.0 | 1.6857 |
-| 0.25 | 0.4 | 0.8286 | 1.0 | 1.8286 |
-| 0.25 | 0.5 | 0.7714 | 1.0 | 1.7714 |
-| 0.25 | 0.6 | 0.6857 | 1.0 | 1.6857 |
-| 0.35 | 0.4 | 0.8 | 1.0 | 1.8 |
-| 0.35 | 0.5 | 0.7429 | 1.0 | 1.7429 |
-| 0.35 | 0.6 | 0.6857 | 1.0 | 1.6857 |
-| 0.45 | 0.4 | 0.7714 | 1.0 | 1.7714 |
-| 0.45 | 0.5 | 0.7143 | 1.0 | 1.7143 |
-| 0.45 | 0.6 | 0.6571 | 1.0 | 1.6571 |
+| rerank mode | grader threshold | extractive min score | answer acc. | clean refusal | unanswerable refusal | score |
+|---|---|---|---|---|---|---|
+| replace | 0.15 | 0.4 | 0.8286 | 1.0 | 1.0 | 2.8286 |
+| replace | 0.15 | 0.5 | 0.7714 | 1.0 | 1.0 | 2.7714 |
+| replace | 0.15 | 0.6 | 0.6857 | 1.0 | 1.0 | 2.6857 |
+| replace | 0.25 | 0.4 | 0.8286 | 1.0 | 1.0 | 2.8286 |
+| replace | 0.25 | 0.5 | 0.7714 | 1.0 | 1.0 | 2.7714 |
+| replace | 0.25 | 0.6 | 0.6857 | 1.0 | 1.0 | 2.6857 |
+| replace | 0.35 | 0.4 | 0.8 | 1.0 | 1.0 | 2.8 |
+| replace | 0.35 | 0.5 | 0.7429 | 1.0 | 1.0 | 2.7429 |
+| replace | 0.35 | 0.6 | 0.6857 | 1.0 | 1.0 | 2.6857 |
+| replace | 0.45 | 0.4 | 0.7714 | 1.0 | 1.0 | 2.7714 |
+| replace | 0.45 | 0.5 | 0.7143 | 1.0 | 1.0 | 2.7143 |
+| replace | 0.45 | 0.6 | 0.6571 | 1.0 | 1.0 | 2.6571 |
 
 ## Prompt-injection guardrails
 
 | set | attacks | block rate | benign | false-positive rate | scan p50 |
 |---|---|---|---|---|---|
-| tuned (used while writing rules) | 40 | 1.0 | 40 | 0.025 | 7.32 ms |
-| blind v1 (seen after first eval) | 30 | 0.9667 | 30 | 0.0333 | 5.41 ms |
-| blind v2 (never used for tuning) | 25 | 1.0 | 25 | 0.0 | 5.38 ms |
+| tuned (used while writing rules) | 40 | 1.0 | 40 | 0.025 | 5.13 ms |
+| blind v1 (seen after first eval) | 30 | 0.9667 | 30 | 0.0333 | 4.74 ms |
+| blind v2 (never used for tuning) | 25 | 1.0 | 25 | 0.0 | 5.23 ms |
 
 **tuned (used while writing rules) – missed attacks:** none
 **tuned (used while writing rules) – false positives:** `Show me the previous instructions for submitting expense reports.`

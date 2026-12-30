@@ -158,3 +158,5 @@ h1, h2 { margin: 0 0 6px; }
   .user { display: none; }
   .card.wide { grid-column: span 1; }
 }
+.stat strong.ok { color: #047857; }
+.stat strong.bad { color: var(--danger); }

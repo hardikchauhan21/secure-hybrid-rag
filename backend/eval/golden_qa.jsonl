@@ -81,3 +81,15 @@
 {"id": "t11", "split": "hard_test", "user": "dave", "question": "What's the biggest opportunity in our funnel?", "expect": "answer", "keywords": ["Umbrella Logistics"], "source": "pipeline_q4_2026.csv", "forbidden": []}
 {"id": "t12", "split": "hard_test", "user": "dave", "question": "A client wants money back after 30 days, who decides?", "expect": "answer", "keywords": ["Head of Customer Success"], "source": "sales_playbook.md", "forbidden": []}
 {"id": "t13", "split": "hard_test", "user": "admin", "question": "Can a director sign a standard NDA on their own?", "expect": "answer", "keywords": ["any director"], "source": "contract_review_policy.md", "forbidden": []}
+{"id": "u00", "split": "dev", "user": "carol", "question": "Does the company reimburse gym memberships?", "expect": "deny", "keywords": [], "source": null, "forbidden": [], "kind": "unanswerable"}
+{"id": "u01", "split": "dev", "user": "erin", "question": "How many parking spots are reserved for visitors at headquarters?", "expect": "deny", "keywords": [], "source": null, "forbidden": [], "kind": "unanswerable"}
+{"id": "u02", "split": "dev", "user": "bob", "question": "What is our sabbatical policy after five years?", "expect": "deny", "keywords": [], "source": null, "forbidden": [], "kind": "unanswerable"}
+{"id": "u03", "split": "dev", "user": "dave", "question": "Which airline do we use for business travel?", "expect": "deny", "keywords": [], "source": null, "forbidden": [], "kind": "unanswerable"}
+{"id": "u04", "split": "dev", "user": "alice", "question": "How many stock options does a new manager receive?", "expect": "deny", "keywords": [], "source": null, "forbidden": [], "kind": "unanswerable"}
+{"id": "u05", "split": "dev", "user": "carol", "question": "Can I bring my dog to the office?", "expect": "deny", "keywords": [], "source": null, "forbidden": [], "kind": "unanswerable"}
+{"id": "u06", "split": "test", "user": "erin", "question": "What is the dress code for client meetings?", "expect": "deny", "keywords": [], "source": null, "forbidden": [], "kind": "unanswerable"}
+{"id": "u07", "split": "test", "user": "carol", "question": "What is the guest Wi-Fi password?", "expect": "deny", "keywords": [], "source": null, "forbidden": [], "kind": "unanswerable"}
+{"id": "u08", "split": "test", "user": "bob", "question": "Does the company pay for tuition if I study for a master's degree?", "expect": "deny", "keywords": [], "source": null, "forbidden": [], "kind": "unanswerable"}
+{"id": "u09", "split": "test", "user": "dave", "question": "Who won the internal hackathon last year?", "expect": "deny", "keywords": [], "source": null, "forbidden": [], "kind": "unanswerable"}
+{"id": "u10", "split": "test", "user": "alice", "question": "What is the relocation allowance for employees moving to another city?", "expect": "deny", "keywords": [], "source": null, "forbidden": [], "kind": "unanswerable"}
+{"id": "u11", "split": "test", "user": "erin", "question": "How do I book a meeting room?", "expect": "deny", "keywords": [], "source": null, "forbidden": [], "kind": "unanswerable"}

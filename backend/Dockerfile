@@ -13,8 +13,12 @@ RUN if [ "$INSTALL_DOCLING" = "true" ]; then pip install "docling>=2.0"; fi
 
 # Bake the embedding model into the image so containers start offline and fast.
 ARG EMBEDDING_MODEL=BAAI/bge-small-en-v1.5
+# Optional cross-encoder (opt-in at runtime via RERANKER_MODEL): docker build --build-arg RERANKER_MODEL=...
+ARG RERANKER_MODEL=
 RUN python -c "from fastembed import TextEmbedding; TextEmbedding('${EMBEDDING_MODEL}')" \
  || echo "WARNING: embedding model not pre-downloaded; it will be fetched at runtime"
+RUN if [ -n "$RERANKER_MODEL" ]; then \
+      python -c "from fastembed.rerank.cross_encoder import TextCrossEncoder; TextCrossEncoder('${RERANKER_MODEL}')"; fi
 
 COPY app ./app
 COPY scripts ./scripts

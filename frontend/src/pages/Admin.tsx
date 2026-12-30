@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type AuditEntry, type Stats } from "../api";
+import { api, type AuditChain, type AuditEntry, type Stats } from "../api";
 
 const EVENT_TYPES = [
   "", "chat", "login", "login_failed", "security.input_blocked", "security.output_blocked",
@@ -24,9 +24,11 @@ export default function Admin() {
   const [eventType, setEventType] = useState("");
   const [blockedOnly, setBlockedOnly] = useState(false);
   const [open, setOpen] = useState<number | null>(null);
+  const [chain, setChain] = useState<AuditChain | null>(null);
 
   useEffect(() => {
     api.stats().then(setStats).catch(() => setStats(null));
+    api.verifyAudit().then(setChain).catch(() => setChain(null));
   }, []);
   useEffect(() => {
     api.audit({ event_type: eventType || undefined, blocked: blockedOnly ? true : undefined, limit: 200 })
@@ -55,6 +57,15 @@ export default function Admin() {
           <div className="card stat"><span className="muted small">Index</span>
             <strong>{stats.documents} docs</strong><span className="muted small">{stats.indexed_chunks} chunks</span>
           </div>
+          {chain && (
+            <div className="card stat" title="Each audit row is HMAC-chained to the previous one; any edit or deletion breaks the chain.">
+              <span className="muted small">Audit log integrity</span>
+              <strong className={chain.valid ? "ok" : "bad"}>{chain.valid ? "✓ Verified" : "✗ Tampered"}</strong>
+              <span className="muted small">
+                {chain.valid ? `${chain.checked} chained rows` : `first broken row #${chain.first_invalid_id}`}
+              </span>
+            </div>
+          )}
           <div className="card stat"><span className="muted small">Feedback</span>
             <strong>👍 {stats.feedback.up} · 👎 {stats.feedback.down}</strong>
           </div>

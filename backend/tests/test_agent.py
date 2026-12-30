@@ -246,3 +246,23 @@ def test_hash_embedder_never_used_for_semantic_scoring():
     chunk = RetrievedChunk(id="1", text="Primary caregivers receive 16 weeks of fully paid parental leave.",
                            score=1.0, dense_score=0.8, payload={}, relevance=0.8)
     assert extractive_answer("How much time off for a baby?", [chunk], embedder=HashEmbedder()) == NOT_FOUND_ANSWER
+
+
+def test_reranker_scores_can_rescue_a_sentence():
+    """A confident cross-encoder lifts a unit with no lexical/semantic overlap above the floor."""
+    from app.agent.components import ExtractiveParams, extractive_answer
+    from app.retrieval.vectorstore import RetrievedChunk
+
+    class StubReranker:
+        name = "stub-ce"
+
+        def score(self, query, passages):
+            return [0.95 if "16 weeks" in p else 0.01 for p in passages]
+
+    chunk = RetrievedChunk(id="1", text="Primary caregivers receive 16 weeks of fully paid parental leave. "
+                           "Laptops are refreshed every three years.", score=1.0, dense_score=0.8, payload={},
+                           relevance=0.8)
+    q = "How much time off do I get for a baby?"
+    assert extractive_answer(q, [chunk]) == NOT_FOUND_ANSWER
+    answer = extractive_answer(q, [chunk], ExtractiveParams(rerank_mode="max"), reranker=StubReranker())
+    assert "16 weeks" in answer and "Laptops" not in answer
