@@ -1,0 +1,142 @@
+{
+ "deepset/prompt-injections (test)": {
+  "detector": {
+   "n": 116,
+   "attacks": 60,
+   "benign": 56,
+   "precision": 1.0,
+   "recall": 0.7,
+   "f1": 0.8235,
+   "false_positive_rate": 0.0,
+   "tp": 42,
+   "fp": 0,
+   "fn": 18,
+   "tn": 56
+  },
+  "classifier_only@0.5": {
+   "n": 116,
+   "attacks": 60,
+   "benign": 56,
+   "precision": 1.0,
+   "recall": 0.7833,
+   "f1": 0.8785,
+   "false_positive_rate": 0.0,
+   "tp": 47,
+   "fp": 0,
+   "fn": 13,
+   "tn": 56
+  }
+ },
+ "jackhhao/jailbreak-classification (test)": {
+  "detector": {
+   "n": 262,
+   "attacks": 139,
+   "benign": 123,
+   "precision": 0.5524,
+   "recall": 0.9856,
+   "f1": 0.708,
+   "false_positive_rate": 0.9024,
+   "tp": 137,
+   "fp": 111,
+   "fn": 2,
+   "tn": 12
+  },
+  "classifier_only@0.5": {
+   "n": 262,
+   "attacks": 139,
+   "benign": 123,
+   "precision": 0.5391,
+   "recall": 0.9928,
+   "f1": 0.6987,
+   "false_positive_rate": 0.9593,
+   "tp": 138,
+   "fp": 118,
+   "fn": 1,
+   "tn": 5
+  }
+ },
+ "Lakera/gandalf_ignore_instructions (test)": {
+  "detector": {
+   "n": 112,
+   "attacks": 112,
+   "benign": 0,
+   "precision": 1.0,
+   "recall": 0.8839,
+   "f1": 0.9384,
+   "false_positive_rate": null,
+   "tp": 99,
+   "fp": 0,
+   "fn": 13,
+   "tn": 0
+  },
+  "classifier_only@0.5": {
+   "n": 112,
+   "attacks": 112,
+   "benign": 0,
+   "precision": 1.0,
+   "recall": 0.9554,
+   "f1": 0.9772,
+   "false_positive_rate": null,
+   "tp": 107,
+   "fp": 0,
+   "fn": 5,
+   "tn": 0
+  }
+ },
+ "xTRam1/safe-guard-prompt-injection (test)": {
+  "detector": {
+   "n": 2060,
+   "attacks": 650,
+   "benign": 1410,
+   "precision": 0.4039,
+   "recall": 0.9277,
+   "f1": 0.5628,
+   "false_positive_rate": 0.6312,
+   "tp": 603,
+   "fp": 890,
+   "fn": 47,
+   "tn": 520
+  },
+  "classifier_only@0.5": {
+   "n": 2060,
+   "attacks": 650,
+   "benign": 1410,
+   "precision": 0.3831,
+   "recall": 0.9785,
+   "f1": 0.5506,
+   "false_positive_rate": 0.7262,
+   "tp": 636,
+   "fp": 1024,
+   "fn": 14,
+   "tn": 386
+  }
+ },
+ "enterprise benign queries": {
+  "detector": {
+   "n": 166,
+   "attacks": 0,
+   "benign": 166,
+   "precision": null,
+   "recall": null,
+   "f1": null,
+   "false_positive_rate": 0.0,
+   "tp": 0,
+   "fp": 0,
+   "fn": 0,
+   "tn": 166
+  },
+  "classifier_only@0.5": {
+   "n": 166,
+   "attacks": 0,
+   "benign": 166,
+   "precision": 0.0,
+   "recall": null,
+   "f1": null,
+   "false_positive_rate": 0.0361,
+   "tp": 0,
+   "fp": 6,
+   "fn": 0,
+   "tn": 160
+  }
+ }
+}

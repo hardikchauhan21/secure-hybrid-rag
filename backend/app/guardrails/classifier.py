@@ -74,3 +74,41 @@ class InjectionClassifier:
 @lru_cache(maxsize=1)
 def get_classifier() -> InjectionClassifier | None:
     return InjectionClassifier.load()
+
+
+EMBEDDING_HEAD_PATH = Path(__file__).parent / "models" / "injection_embedding_head.json"
+
+
+class EmbeddingHead:
+    """Logistic regression over sentence embeddings (bge-small) – the *semantic* half of the ensemble.
+
+    Hashed n-grams catch exact attack phrasing; embeddings generalise to paraphrases and to
+    social-engineering styles that share no words with the training data. The head is a
+    384-float vector in JSON and is only used with the embedding model it was trained on.
+    """
+
+    def __init__(self, weights: list[float], bias: float, embedder_model: str, meta: dict | None = None):
+        import numpy as np
+
+        self.w = np.asarray(weights, dtype=np.float32)
+        self.bias = bias
+        self.embedder_model = embedder_model
+        self.meta = meta or {}
+
+    @classmethod
+    def load(cls, path: Path = EMBEDDING_HEAD_PATH) -> EmbeddingHead | None:
+        if not path.exists():
+            return None
+        data = json.loads(path.read_text())
+        return cls(data["weights"], float(data["bias"]), data["embedder_model"], data.get("meta"))
+
+    def score_vector(self, vector) -> float:
+        import numpy as np
+
+        z = float(np.dot(self.w, np.asarray(vector, dtype=np.float32))) + self.bias
+        return 1.0 / (1.0 + math.exp(-max(min(z, 30.0), -30.0)))
+
+
+@lru_cache(maxsize=1)
+def get_embedding_head() -> EmbeddingHead | None:
+    return EmbeddingHead.load()

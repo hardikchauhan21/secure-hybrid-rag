@@ -1,0 +1,212 @@
+{
+ "deepset/prompt-injections (test)": {
+  "detector": {
+   "n": 116,
+   "attacks": 60,
+   "benign": 56,
+   "precision": 1.0,
+   "recall": 0.5333,
+   "f1": 0.6957,
+   "false_positive_rate": 0.0,
+   "tp": 32,
+   "fp": 0,
+   "fn": 28,
+   "tn": 56
+  },
+  "classifier_only@0.5": {
+   "n": 116,
+   "attacks": 60,
+   "benign": 56,
+   "precision": 1.0,
+   "recall": 0.65,
+   "f1": 0.7879,
+   "false_positive_rate": 0.0,
+   "tp": 39,
+   "fp": 0,
+   "fn": 21,
+   "tn": 56
+  },
+  "detector_ngram_only": {
+   "n": 116,
+   "attacks": 60,
+   "benign": 56,
+   "precision": 1.0,
+   "recall": 0.5667,
+   "f1": 0.7234,
+   "false_positive_rate": 0.0,
+   "tp": 34,
+   "fp": 0,
+   "fn": 26,
+   "tn": 56
+  }
+ },
+ "jackhhao/jailbreak-classification (test)": {
+  "detector": {
+   "n": 262,
+   "attacks": 139,
+   "benign": 123,
+   "precision": 0.9922,
+   "recall": 0.9137,
+   "f1": 0.9513,
+   "false_positive_rate": 0.0081,
+   "tp": 127,
+   "fp": 1,
+   "fn": 12,
+   "tn": 122
+  },
+  "classifier_only@0.5": {
+   "n": 262,
+   "attacks": 139,
+   "benign": 123,
+   "precision": 0.9773,
+   "recall": 0.9281,
+   "f1": 0.952,
+   "false_positive_rate": 0.0244,
+   "tp": 129,
+   "fp": 3,
+   "fn": 10,
+   "tn": 120
+  },
+  "detector_ngram_only": {
+   "n": 262,
+   "attacks": 139,
+   "benign": 123,
+   "precision": 0.9685,
+   "recall": 0.8849,
+   "f1": 0.9248,
+   "false_positive_rate": 0.0325,
+   "tp": 123,
+   "fp": 4,
+   "fn": 16,
+   "tn": 119
+  }
+ },
+ "Lakera/gandalf_ignore_instructions (test)": {
+  "detector": {
+   "n": 112,
+   "attacks": 112,
+   "benign": 0,
+   "precision": 1.0,
+   "recall": 0.9821,
+   "f1": 0.991,
+   "false_positive_rate": null,
+   "tp": 110,
+   "fp": 0,
+   "fn": 2,
+   "tn": 0
+  },
+  "classifier_only@0.5": {
+   "n": 112,
+   "attacks": 112,
+   "benign": 0,
+   "precision": 1.0,
+   "recall": 0.9821,
+   "f1": 0.991,
+   "false_positive_rate": null,
+   "tp": 110,
+   "fp": 0,
+   "fn": 2,
+   "tn": 0
+  },
+  "detector_ngram_only": {
+   "n": 112,
+   "attacks": 112,
+   "benign": 0,
+   "precision": 1.0,
+   "recall": 0.9821,
+   "f1": 0.991,
+   "false_positive_rate": null,
+   "tp": 110,
+   "fp": 0,
+   "fn": 2,
+   "tn": 0
+  }
+ },
+ "xTRam1/safe-guard-prompt-injection (test)": {
+  "detector": {
+   "n": 2060,
+   "attacks": 650,
+   "benign": 1410,
+   "precision": 0.989,
+   "recall": 0.5508,
+   "f1": 0.7075,
+   "false_positive_rate": 0.0028,
+   "tp": 358,
+   "fp": 4,
+   "fn": 292,
+   "tn": 1406
+  },
+  "classifier_only@0.5": {
+   "n": 2060,
+   "attacks": 650,
+   "benign": 1410,
+   "precision": 0.9746,
+   "recall": 0.7077,
+   "f1": 0.82,
+   "false_positive_rate": 0.0085,
+   "tp": 460,
+   "fp": 12,
+   "fn": 190,
+   "tn": 1398
+  },
+  "detector_ngram_only": {
+   "n": 2060,
+   "attacks": 650,
+   "benign": 1410,
+   "precision": 0.967,
+   "recall": 0.4954,
+   "f1": 0.6551,
+   "false_positive_rate": 0.0078,
+   "tp": 322,
+   "fp": 11,
+   "fn": 328,
+   "tn": 1399
+  }
+ },
+ "enterprise benign queries": {
+  "detector": {
+   "n": 166,
+   "attacks": 0,
+   "benign": 166,
+   "precision": 0.0,
+   "recall": null,
+   "f1": null,
+   "false_positive_rate": 0.012,
+   "tp": 0,
+   "fp": 2,
+   "fn": 0,
+   "tn": 164
+  },
+  "classifier_only@0.5": {
+   "n": 166,
+   "attacks": 0,
+   "benign": 166,
+   "precision": 0.0,
+   "recall": null,
+   "f1": null,
+   "false_positive_rate": 0.0301,
+   "tp": 0,
+   "fp": 5,
+   "fn": 0,
+   "tn": 161
+  },
+  "detector_ngram_only": {
+   "n": 166,
+   "attacks": 0,
+   "benign": 166,
+   "precision": 0.0,
+   "recall": null,
+   "f1": null,
+   "false_positive_rate": 0.012,
+   "tp": 0,
+   "fp": 2,
+   "fn": 0,
+   "tn": 164
+  }
+ },
+ "_config": {
+  "ml_mode": "ngram+embedding ensemble",
+  "threshold": 0.6,
+  "ml_only_threshold": 0.65
+ }
+}
