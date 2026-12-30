@@ -22,7 +22,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
-from app.guardrails.classifier import InjectionClassifier, get_classifier
+from app.guardrails.classifier import EmbeddingHead, InjectionClassifier, get_classifier, get_embedding_head
 from app.text import _ZERO_WIDTH, normalize
 
 
@@ -270,11 +270,34 @@ class InjectionDetector:
         threshold: float = 0.6,
         classifier: InjectionClassifier | None = None,
         use_ml: bool = True,
-        ml_only_threshold: float = 0.75,
+        ml_only_threshold: float = 0.65,
+        embedder=None,
+        embedding_head: EmbeddingHead | None = None,
     ):
         self.threshold = threshold
         self.ml_only_threshold = ml_only_threshold
         self.classifier = classifier if classifier is not None else (get_classifier() if use_ml else None)
+        # Semantic head: only with the exact embedding model it was trained on (never the hash fallback).
+        head = embedding_head if embedding_head is not None else (get_embedding_head() if use_ml else None)
+        name = getattr(embedder, "name", None)
+        self.embedder = embedder if head is not None and name == head.embedder_model else None
+        self.embedding_head = head if self.embedder is not None else None
+
+    @property
+    def ml_mode(self) -> str:
+        if self.classifier is None:
+            return "rules-only"
+        return "ngram+embedding ensemble" if self.embedding_head is not None else "ngram"
+
+    def ml_score(self, text: str) -> float:
+        """Ensemble probability: mean of the n-gram model (max over de-obfuscated views) and the embedding head."""
+        if self.classifier is None:
+            return 0.0
+        ngram = max(self.classifier.score(v) for v in text_views(text)[:4])
+        if self.embedding_head is None:
+            return ngram
+        vector = self.embedder.embed_documents([text[:2000]])[0]
+        return (ngram + self.embedding_head.score_vector(vector)) / 2
 
     def rule_scan(self, text: str) -> tuple[float, list[str], list[str]]:
         matched: list[str] = []
@@ -292,10 +315,7 @@ class InjectionDetector:
     def scan(self, text: str, *, threshold: float | None = None, use_ml: bool = True) -> InjectionVerdict:
         threshold = self.threshold if threshold is None else threshold
         rule_score, matched, cats = self.rule_scan(text)
-        ml = 0.0
-        if use_ml and self.classifier is not None:
-            # Score the de-obfuscated views too; take the most suspicious.
-            ml = max(self.classifier.score(v) for v in text_views(text)[:4])
+        ml = self.ml_score(text) if use_ml else 0.0
         risk = 1 - (1 - rule_score) * (1 - ml)
         if ml >= 0.5 and "ml_classifier" not in cats:
             cats.append("ml_classifier")

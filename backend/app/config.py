@@ -85,7 +85,7 @@ class Settings(BaseSettings):
 
     # --- guardrails --------------------------------------------------------
     injection_threshold: float = 0.6
-    injection_ml_only_threshold: float = 0.75  # classifier-only evidence needs more confidence to block
+    injection_ml_only_threshold: float = 0.65  # ML-only evidence needs more confidence to block (see EVALUATION.md)
     max_query_chars: int = 2000
     redact_contact_pii_in_output: bool = False  # emails/phones; high-risk PII & secrets are always redacted
     min_grounding_score: float = 0.35

@@ -84,7 +84,7 @@ def build_services(settings: Settings, *, embedder=None, llm=None, web_search=No
 
     llm = llm if llm is not None else build_llm(settings)
     detector = InjectionDetector(settings.injection_threshold,
-                                 ml_only_threshold=settings.injection_ml_only_threshold)
+                                 ml_only_threshold=settings.injection_ml_only_threshold, embedder=embedder)
     web = web_search or build_web_search(settings.web_search_provider, settings.tavily_api_key)
 
     agent = CopilotAgent(

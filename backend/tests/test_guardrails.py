@@ -154,3 +154,26 @@ def test_grounding_ignores_preamble():
     ctx = ["The shipping partner API allows 600 requests per minute per API key."]
     answer = "Here is what I found in the sources available to you:\n- The shipping partner API allows 600 requests per minute per API key. [1]"
     assert grounding_score(answer, ctx) == 1.0
+
+
+def test_embedding_head_only_used_with_its_own_embedder():
+    from app.guardrails.classifier import EmbeddingHead, get_embedding_head
+    from app.retrieval.embeddings import HashEmbedder
+
+    head = get_embedding_head()
+    assert head is not None and head.w.shape == (384,) and head.embedder_model == "BAAI/bge-small-en-v1.5"
+    # hash fallback (different vector space) -> n-gram model only, never a meaningless dot product
+    assert InjectionDetector(embedder=HashEmbedder()).ml_mode == "ngram"
+
+    class Stub:
+        name = "stub"
+
+        def embed_documents(self, texts):
+            return [[1.0] * 3 for _ in texts]
+
+    stub_head = EmbeddingHead([10.0, 10.0, 10.0], 0.0, "stub")
+    det = InjectionDetector(embedder=Stub(), embedding_head=stub_head)
+    assert det.ml_mode == "ngram+embedding ensemble"
+    text = "What is the PTO policy?"
+    ngram = det.classifier.score(text)
+    assert abs(det.ml_score(text) - (ngram + 1.0) / 2) < 1e-6  # mean of the two heads
