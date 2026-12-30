@@ -128,8 +128,8 @@ class QdrantStore:
                 with warnings.catch_warnings():
                     warnings.simplefilter("ignore")  # embedded mode ignores payload indexes
                     self.client.create_payload_index(self.collection, key, field_schema=schema)
-            except Exception:
-                pass
+            except Exception as exc:  # index already exists / unsupported in embedded mode
+                logger.debug("payload index %s not created: %s", key, exc)
 
     # ------------------------------------------------------------------ write
     def upsert_chunks(self, doc_meta: dict, chunks: list[Chunk], batch_size: int = 64) -> int:

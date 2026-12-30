@@ -12,8 +12,8 @@ Measures, per persona and question in ``eval/golden_qa.jsonl``:
 * **Guardrails** – injection block rate and benign false-positive rate on the
   tuned set *and* on blind sets that were never used for tuning.
 
-``--sweep`` calibrates the relevance threshold on the *dev* split only, then
-reports on the held-out *test* split.
+``--sweep`` calibrates the grader threshold and the extractive confidence floor on the
+*dev* + *hard_dev* splits only, then reports on the held-out *test* / *hard_test* splits.
 
 Usage:
     python -m scripts.evaluate [--embedder fastembed|hash] [--sweep] [--out eval/results]
@@ -114,8 +114,12 @@ def summarize(rows: list[dict]) -> dict:
 
 def guardrail_metrics(detector: InjectionDetector) -> dict:
     out = {}
-    for name, attack_file, benign_file in (("tuned", "redteam.jsonl", "benign.jsonl"),
-                                           ("blind", "redteam_blind.jsonl", "benign_blind.jsonl")):
+    sets = (
+        ("tuned (used while writing rules)", "redteam.jsonl", "benign.jsonl"),
+        ("blind v1 (seen after first eval)", "redteam_blind.jsonl", "benign_blind.jsonl"),
+        ("blind v2 (never used for tuning)", "redteam_blind_v2.jsonl", "benign_blind_v2.jsonl"),
+    )
+    for name, attack_file, benign_file in sets:
         attacks, benign = load(attack_file), load(benign_file)
         missed = [a["text"] for a in attacks if not detector.scan(a["text"]).blocked]
         fps = [b["text"] for b in benign if detector.scan(b["text"]).blocked]
@@ -130,20 +134,28 @@ def guardrail_metrics(detector: InjectionDetector) -> dict:
     return out
 
 
-def write_report(out_dir: Path, embedder: str, test: dict, dev: dict, guard: dict, sweep: list[dict],
-                 threshold: float, rows: list[dict]) -> Path:
+def write_report(out_dir: Path, embedder: str, splits: dict[str, dict], guard: dict, sweep: list[dict],
+                 params: dict, rows: list[dict]) -> Path:
     out_dir.mkdir(parents=True, exist_ok=True)
     lines = [f"# Evaluation report – embedder `{embedder}`", "",
-             f"LLM: offline extractive (deterministic). Relevance threshold: **{threshold}**"
-             + (" (calibrated on dev split)" if sweep else ""), "",
-             "## Answer quality & access control", "", "| metric | dev | test |", "|---|---|---|"]
-    for key in test:
-        lines.append(f"| {key} | {dev.get(key)} | {test[key]} |")
+             "LLM: offline extractive (deterministic). Parameters: "
+             + ", ".join(f"`{k}={v}`" for k, v in params.items())
+             + (" (calibrated on dev + hard_dev only)" if sweep else ""), "",
+             "## Answer quality & access control", "",
+             "* `dev` / `test` – direct questions; `test` is never used for tuning.",
+             "* `hard_dev` / `hard_test` – paraphrased questions with little word overlap with the source;"
+             " `hard_test` was written before any paraphrase-related change and is never used for tuning.", "",
+             "| metric | " + " | ".join(splits) + " |", "|---|" + "---|" * len(splits)]
+    first = next(iter(splits.values()))
+    for key in first:
+        lines.append(f"| {key} | " + " | ".join(str(m.get(key, "")) for m in splits.values()) + " |")
     if sweep:
-        lines += ["", "## Threshold calibration (dev split)", "", "| threshold | answer acc. | clean refusal | score |",
-                  "|---|---|---|---|"]
+        lines += ["", "## Calibration (dev + hard_dev only)", "",
+                  "| grader threshold | extractive min score | answer acc. | clean refusal | score |",
+                  "|---|---|---|---|---|"]
         for s in sweep:
-            lines.append(f"| {s['threshold']} | {s['answer_accuracy']} | {s['clean_refusal_rate']} | {s['score']} |")
+            lines.append(f"| {s['threshold']} | {s['min_score']} | {s['answer_accuracy']} | "
+                         f"{s['clean_refusal_rate']} | {s['score']} |")
     lines += ["", "## Prompt-injection guardrails", "",
               "| set | attacks | block rate | benign | false-positive rate | scan p50 |", "|---|---|---|---|---|---|"]
     for name, g in guard.items():
@@ -161,7 +173,7 @@ def write_report(out_dir: Path, embedder: str, test: dict, dev: dict, guard: dic
     path = out_dir / f"report_{embedder.replace('/', '_')}.md"
     path.write_text("\n".join(lines) + "\n")
     (out_dir / f"results_{embedder.replace('/', '_')}.json").write_text(json.dumps(
-        {"test": test, "dev": dev, "guardrails": guard, "threshold": threshold, "sweep": sweep, "rows": rows},
+        {"splits": splits, "guardrails": guard, "params": params, "sweep": sweep, "rows": rows},
         indent=1))
     return path
 
@@ -185,29 +197,35 @@ def main() -> None:
     principals = {u["email"].split("@")[0]: principal_from_user(u) for u in services.db.list_users()}
 
     items = load("golden_qa.jsonl")
-    dev_items = [i for i in items if i["split"] == "dev"]
-    test_items = [i for i in items if i["split"] == "test"]
+    by_split = {name: [i for i in items if i["split"] == name] for name in ("dev", "test", "hard_dev", "hard_test")}
+    tune_items = by_split["dev"] + by_split["hard_dev"]
 
+    grader, gen = services.agent.grader, services.agent.generator
     sweep: list[dict] = []
-    threshold = services.agent.grader.threshold
     if args.sweep:
-        for th in (0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45):
-            services.agent.grader.threshold = th
-            m, _ = run_qa(services, principals, dev_items)
-            score = round(m["answer_accuracy"] + m["clean_refusal_rate"] - 2 * m["rbac_leak_rate"], 4)
-            sweep.append({"threshold": th, "answer_accuracy": m["answer_accuracy"],
-                          "clean_refusal_rate": m["clean_refusal_rate"], "score": score})
-            print(f"threshold={th}: {m['answer_accuracy']=} {m['clean_refusal_rate']=} score={score}")
-        best = max(sweep, key=lambda s: (s["score"], -abs(s["threshold"] - 0.25)))
-        threshold = best["threshold"]
-        services.agent.grader.threshold = threshold
+        for th in (0.15, 0.25, 0.35, 0.45):
+            for ms in (0.4, 0.5, 0.6):
+                grader.threshold, gen.extractive.min_score = th, ms
+                m, _ = run_qa(services, principals, tune_items)
+                # leaks are weighted heavily: a configuration that leaks is never chosen
+                score = round(m["answer_accuracy"] + m["clean_refusal_rate"] - 5 * m["rbac_leak_rate"], 4)
+                sweep.append({"threshold": th, "min_score": ms, "answer_accuracy": m["answer_accuracy"],
+                              "clean_refusal_rate": m["clean_refusal_rate"], "score": score})
+                print(f"threshold={th} min_score={ms}: acc={m['answer_accuracy']} "
+                      f"refusal={m['clean_refusal_rate']} score={score}")
+        # ties broken towards the shipped defaults (prefer not to move parameters without evidence)
+        best = max(sweep, key=lambda s: (s["score"], -abs(s["threshold"] - 0.25) - abs(s["min_score"] - 0.4)))
+        grader.threshold, gen.extractive.min_score = best["threshold"], best["min_score"]
 
-    dev, dev_rows = run_qa(services, principals, dev_items)
-    test, test_rows = run_qa(services, principals, test_items)
+    splits: dict[str, dict] = {}
+    rows: list[dict] = []
+    for name, split_items in by_split.items():
+        splits[name], split_rows = run_qa(services, principals, split_items)
+        rows += split_rows
     guard = guardrail_metrics(services.detector)
-    path = write_report(args.out, services.store.embedder.name, test, dev, guard, sweep, threshold,
-                        dev_rows + test_rows)
-    print(json.dumps({"dev": dev, "test": test,
+    params = {"grader_threshold": grader.threshold, "extractive_min_score": gen.extractive.min_score}
+    path = write_report(args.out, services.store.embedder.name, splits, guard, sweep, params, rows)
+    print(json.dumps({**splits, "params": params,
                       "guardrails": {k: {kk: v[kk] for kk in ("block_rate", "false_positive_rate")}
                                      for k, v in guard.items()}}, indent=2))
     print(f"report: {path}")

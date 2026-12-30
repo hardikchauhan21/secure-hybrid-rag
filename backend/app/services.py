@@ -5,7 +5,15 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 
-from app.agent.components import Contextualizer, Generator, Grader, InjectionJudge, Rewriter, Router
+from app.agent.components import (
+    Contextualizer,
+    ExtractiveParams,
+    Generator,
+    Grader,
+    InjectionJudge,
+    Rewriter,
+    Router,
+)
 from app.agent.graph import CopilotAgent
 from app.config import Settings
 from app.db import Database
@@ -75,7 +83,8 @@ def build_services(settings: Settings, *, embedder=None, llm=None, web_search=No
                         api_key=settings.qdrant_api_key, path=qdrant_path)
 
     llm = llm if llm is not None else build_llm(settings)
-    detector = InjectionDetector(settings.injection_threshold)
+    detector = InjectionDetector(settings.injection_threshold,
+                                 ml_only_threshold=settings.injection_ml_only_threshold)
     web = web_search or build_web_search(settings.web_search_provider, settings.tavily_api_key)
 
     agent = CopilotAgent(
@@ -86,7 +95,8 @@ def build_services(settings: Settings, *, embedder=None, llm=None, web_search=No
         grader=Grader(llm, embedder.name, settings.min_relevance_score),
         rewriter=Rewriter(llm),
         contextualizer=Contextualizer(llm),
-        generator=Generator(llm, settings.llm_temperature, settings.llm_max_tokens),
+        generator=Generator(llm, settings.llm_temperature, settings.llm_max_tokens, embedder=embedder,
+                            extractive=ExtractiveParams(min_score=settings.extractive_min_score)),
         judge=InjectionJudge(llm),
         web_search=web,
         restricted_terms=db.list_restricted_terms,

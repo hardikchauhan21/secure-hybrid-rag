@@ -77,9 +77,8 @@ def validate_upload(filename: str, data: bytes, max_bytes: int) -> str:
         if not data.startswith(b"PK\x03\x04"):
             raise UnsupportedDocument(f"File content is not a valid {ext} (OOXML zip) document")
         _check_zip_safety(data)
-    if ext in {".md", ".markdown", ".txt", ".csv"}:
-        if b"\x00" in data[:4096]:
-            raise UnsupportedDocument("Text file appears to be binary")
+    if ext in {".md", ".markdown", ".txt", ".csv"} and b"\x00" in data[:4096]:
+        raise UnsupportedDocument("Text file appears to be binary")
     return ext
 
 
@@ -138,7 +137,7 @@ def markdown_sections(text: str, page: int | None = None) -> tuple[str | None, l
             level, heading = len(m.group(1)), m.group(2).strip()
             if level == 1 and title is None:
                 title = heading
-            stack[:] = stack[: level - 1] + [heading]
+            stack[:] = [*stack[:level - 1], heading]
         else:
             buf.append(line)
     flush()

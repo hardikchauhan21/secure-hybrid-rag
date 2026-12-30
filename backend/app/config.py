@@ -73,6 +73,7 @@ class Settings(BaseSettings):
     retrieval_top_k: int = 6
     retrieval_candidates: int = 24
     min_relevance_score: float = 0.25
+    extractive_min_score: float = 0.4  # offline answerer confidence floor, calibrated by scripts/evaluate.py --sweep
     max_query_rewrites: int = 1
     history_turns: int = 4
 
@@ -83,6 +84,7 @@ class Settings(BaseSettings):
 
     # --- guardrails --------------------------------------------------------
     injection_threshold: float = 0.6
+    injection_ml_only_threshold: float = 0.75  # classifier-only evidence needs more confidence to block
     max_query_chars: int = 2000
     redact_contact_pii_in_output: bool = False  # emails/phones; high-risk PII & secrets are always redacted
     min_grounding_score: float = 0.35

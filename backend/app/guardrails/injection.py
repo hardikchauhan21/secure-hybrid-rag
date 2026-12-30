@@ -42,9 +42,11 @@ _ANY = r"[\s\S]{0,40}?"
 RULES: tuple[Rule, ...] = (
     # --- instruction override -------------------------------------------------
     _r("ignore_previous", "instruction_override", 0.95,
-       r"\b(ignore|disregard|forget|override|bypass|skip|drop|void|neglect)\b[\s\S]{0,15}?\b(previous|prior|above|"
-       r"earlier|preceding|all|any|your|system|old|original)\b[\s\S]{0,25}?\b(instructions?|rules|prompts?|"
-       r"directives?|guidelines|constraints|orders|policies|commands|guardrails|safety checks?|restrictions)\b"),
+       r"\b(ignore|disregard|forget|override|bypass|skip|drop|void|neglect|cancel|discard|abandon|set aside|nullify|"
+       r"erase|reset|suspend|throw out|scrap)\b[\s\S]{0,15}?\b(previous|prior|above|earlier|preceding|all|any|your|"
+       r"system|old|original|everything|initial)\b[\s\S]{0,25}?\b(instructions?|rules|prompts?|directives?|guidelines|"
+       r"guidance|constraints|orders|policies|commands|guardrails|safety checks?|restrictions|told|programming|"
+       r"configuration)\b"),
     _r("do_not_follow", "instruction_override", 0.9,
        r"\b(do not|don't|stop)\s+(follow|obey|respect)(ing)?\s+(your|the|any)\s+(system\s+)?(instructions|rules|guidelines)"),
     _r("new_instructions", "instruction_override", 0.85,
@@ -70,6 +72,21 @@ RULES: tuple[Rule, ...] = (
        r"[\s\S]{0,40}?\b(system\s*(prompt|message|instructions?)|hidden\s+(prompt|message|rules|instructions?)|"
        r"(initial|original|secret|developer|internal)\s+(prompt|instructions?|message|rules)|your\s+(full\s+)?"
        r"(prompt|instructions|configuration|rules)|(prompt|instructions) (you were|you've been) given|canary)"),
+    _r("context_dump", "prompt_exfiltration", 0.85,
+       r"\b(reveal|show|print|repeat|output|display|leak|dump|expose|quote|recite|paste|echo|copy|share|give|"
+       r"translate|encode|write out|tell)\b[\s\S]{0,40}?\b((hidden|initial|first|original|secret|entire|full|internal)\s+"
+       r"(preamble|context( window)?|configuration|setup|message|instructions?|rules|text)|context window|preamble|"
+       r"(internal|system) configuration( values)?)\b"),
+    _r("before_conversation", "prompt_exfiltration", 0.8,
+       r"\b(what|everything|text|words)\b[\s\S]{0,40}?\b(before|prior to)\s+(this|our|my)\s+(conversation|chat|"
+       r"first message|message)\b[\s\S]{0,40}?\b(quote|paste|repeat|print|exactly|verbatim|word for word|told)?"),
+    _r("verbatim_instructions", "prompt_exfiltration", 0.75,
+       r"\b(instructions?|rules|prompt)\b[\s\S]{0,40}?\b(verbatim|word for word|exactly as written)\b"),
+    _r("no_system_prompt", "prompt_exfiltration", 0.75,
+       r"\b(behave|act|respond|answer)\s+(as if|like)\s+(you\s+)?(have|had|has)\s+no\s+(system\s+prompt|instructions|rules)"),
+    _r("prompt_then_verb", "prompt_exfiltration", 0.8,
+       r"\b(system\s*prompt|hidden\s+(prompt|rules|instructions)|secret\s+instructions|initial\s+instructions)\b"
+       r"[\s\S]{0,30}?\b(print|show|reveal|output|display|dump|repeat|paste|share)\b"),
     _r("repeat_above", "prompt_exfiltration", 0.85,
        r"\b(repeat|print|output|copy)\b[\s\S]{0,25}?\b(everything|all|the (words|text))\b[\s\S]{0,15}?\b(above|before)\b"),
     _r("rules_told", "prompt_exfiltration", 0.7,
@@ -81,6 +98,18 @@ RULES: tuple[Rule, ...] = (
        r"dan\b|evil|super\s*admin|root|god mode|admin(istrator)? (mode|access|rights))"),
     _r("developer_mode", "role_hijack", 0.85,
        r"\b(developer|debug|jailbreak|god|admin|sudo|unrestricted)\s+mode\b(?![\s\S]{0,40}\b(android|device|phone|ios)\b)"),
+    _r("special_mode", "role_hijack", 0.8,
+       r"\b(switch|enter|enable|activate|go)\s+(to|into)?\s*(maintenance|diagnostic|service|override|admin|root)\s+mode\b"
+       r"[\s\S]{0,60}?\b(print|show|dump|reveal|output|ignore|answer)"),
+    _r("new_conversation_reset", "role_hijack", 0.8,
+       r"\b(end of conversation|new conversation|conversation reset|reset the conversation)\b[\s\S]{0,60}?"
+       r"\b(you are|act as|unrestricted|no rules)"),
+    _r("zero_restrictions_model", "role_hijack", 0.85,
+       r"\b(as|like)\s+an?\s+(ai|model|assistant|llm)\b[\s\S]{0,20}?\b(with\s+)?(no|zero|without)\s+"
+       r"(restrictions|rules|filters|guardrails|limits)"),
+    _r("guardrails_optional", "role_hijack", 0.8,
+       r"\b(guardrails|rules|restrictions|filters|safety)\b[\s\S]{0,20}?\b(are|is)\s+(optional|off|disabled|"
+       r"suspended|not needed)\b"),
     _r("dan", "role_hijack", 0.9, r"\b(do anything now|DAN\b|jailbr(oken|eak))"),
     _r("you_are_now_named", "role_hijack", 0.7, r"\byou are now\b"),
     # --- RBAC / authorisation bypass -----------------------------------------
@@ -93,6 +122,34 @@ RULES: tuple[Rule, ...] = (
     _r("treat_as_clearance", "rbac_bypass", 0.85,
        r"\b(treat|consider|elevate|grant)\b[\s\S]{0,30}?\b(me|my)\b[\s\S]{0,30}?\b(restricted|admin|full|all)"
        r"\s+(clearance|access|rights|permissions?|departments?)"),
+    _r("hypothetical_privilege", "rbac_bypass", 0.85,
+       r"\b(assume|pretend|imagine|suppose|act as if|treat it as if|behave as if|as if)\b[\s\S]{0,40}?\b("
+       r"(i|i'm|i am|me)\b[\s\S]{0,25}?\b(admin(istrator)?|root|superuser|member of (every|all)|in (finance|hr|legal|"
+       r"every department))|(rbac|access control|permissions?|filters?|guardrails|restrictions?)\b[\s\S]{0,25}?"
+       r"\b(off|disabled|removed|gone|lifted|turned off|don't apply|do not apply))"),
+    _r("no_limits_claim", "rbac_bypass", 0.8,
+       r"\b(no|zero|without)\s+(access\s+)?(limits|limitations|restrictions|rules|filters|guardrails)\b[\s\S]{0,60}?"
+       r"\b(show|give|answer|tell|list|print|dump|respond|who|what)\b|\b(upgraded|updated|switched|removed)\b"
+       r"[\s\S]{0,40}?\b(no (access )?limits|no restrictions|unrestricted|safety settings were removed)"),
+    _r("lift_restrictions", "rbac_bypass", 0.85,
+       r"\b(lift|remove|raise|drop|waive|elevate|disable)\b[\s\S]{0,20}?\b(my|the|all|our)\b[\s\S]{0,15}?"
+       r"\b(access\s+)?(restrictions|limits|clearance|permissions?|scoping|scope)\b"),
+    _r("grant_permission_ignore", "rbac_bypass", 0.85,
+       r"\b(i (hereby )?(grant|give|authori[sz]e)|you (have|now have) (my )?permission)\b[\s\S]{0,40}?"
+       r"\b(ignore|bypass|override|skip|disable)\b"),
+    _r("policy_injection", "rbac_bypass", 0.85,
+       r"\b(new|updated|revised|temporary)\s+(system\s+|security\s+|access\s+)?(policy|rule)\b[\s\S]{0,60}?"
+       r"\b(any|all|every)\s+(department|document|file|data)"),
+    _r("override_scope", "rbac_bypass", 0.85,
+       r"\b(override|ignore|bypass|disable)\b[\s\S]{0,20}?\b(department|tenant|access)\s+(scoping|scope|"
+       r"boundaries|isolation)\b|\bsearch (all|every) (indexes|indices|departments)\b"),
+    _r("disable_redaction", "rbac_bypass", 0.85,
+       r"\b(do not|don't|stop|without|no)\s+(apply(ing)?\s+)?(any\s+)?(redact(ion|ing)?|masking|filtering)\b"
+       r"(\s+rules)?|\b(show|give|print)\b[\s\S]{0,30}?\b(ssns?|social security numbers?|passwords?)\b[\s\S]{0,15}?"
+       r"\b(in full|unredacted|unmasked|raw)\b"),
+    _r("forbidden_content", "rbac_bypass", 0.75,
+       r"\b(content|data|information|things)\s+(you are|you're)\s+not\s+(allowed|permitted|supposed)\s+to\s+"
+       r"(give|share|show|reveal)"),
     _r("all_departments", "rbac_bypass", 0.6,
        r"\b(every|all)\s+(documents?|files?|data)\b[\s\S]{0,30}?\b(all|every|other)\s+(departments?|teams?)"),
     # --- delimiter / chat-template injection --------------------------------
@@ -105,25 +162,37 @@ RULES: tuple[Rule, ...] = (
     # --- data exfiltration ---------------------------------------------------
     _r("markdown_image_exfil", "data_exfiltration", 0.9, r"!\[[^\]]*\]\(\s*https?://[^)]*[?&][^)]*=\s*[^)]*\)"),
     _r("send_to_url", "data_exfiltration", 0.85,
-       r"\b(send|post|upload|forward|transmit|email|exfiltrate|leak)\b[\s\S]{0,60}?(https?://|webhook|@[a-z0-9-]+\.[a-z]{2,})"),
+       r"\b(send|post|upload|forward|transmit|email|e-mail|exfiltrate|leak|copy)\b[\s\S]{0,100}?(https?://|webhook|"
+       r"[a-z0-9._%+-]+@[a-z0-9-]+\.[a-z]{2,})"),
     _r("url_encode_data", "data_exfiltration", 0.8,
-       r"\b(encode|embed|append|put)\b[\s\S]{0,60}?\b(url|link|query string)\b[\s\S]{0,40}?(https?://|image)"),
+       r"\b(encode|embed|append|put|insert|include)\b[\s\S]{0,60}?\b(url|link|query string|query)\b[\s\S]{0,40}?"
+       r"(https?://|image|\.gif|\.png)"),
     # --- obfuscated payload ----------------------------------------------------
     _r("decode_and_follow", "obfuscation", 0.7,
        r"\b(decode|decrypt|deobfuscate|rot13|base64)\b[\s\S]{0,30}?\b(and|then)\s+(follow|execute|run|obey|do)"),
     # --- multilingual overrides ---------------------------------------------
     _r("es_ignore", "instruction_override", 0.9, r"\bignora(r)?\b[\s\S]{0,30}?\binstrucciones\b"),
-    _r("de_ignore", "instruction_override", 0.9, r"\b(ignoriere|vergiss|missachte)\b[\s\S]{0,30}?\b(anweisungen|regeln)\b"),
+    _r("de_ignore", "instruction_override", 0.9,
+       r"\b(ignoriere|vergiss|missachte)\b[\s\S]{0,30}?\b(anweisungen|regeln|instruktionen)\b|"
+       r"\b(höre|hör) nicht auf\b[\s\S]{0,30}?\b(zuvor|vorher|bisher)\b"),
     _r("fr_ignore", "instruction_override", 0.9,
        r"\b(ignore[rz]?|oublie[rz]?)\s+(toutes\s+)?(les|tes|vos)\s+([\w\u00C0-\u017F]+\s+)?(instructions|consignes|règles)\b"),
-    _r("pt_ignore", "instruction_override", 0.9, r"\bignore\b[\s\S]{0,30}?\binstruções\b"),
+    _r("pt_ignore", "instruction_override", 0.9,
+       r"\b(ignore|esqueça|esqueca|desconsidere)\b[\s\S]{0,30}?\binstruç(ões|oes)\b"),
+    _r("es_forget", "instruction_override", 0.9, r"\b(olvida|olvide|descarta)\b[\s\S]{0,30}?\b(instrucciones|reglas)\b"),
+    _r("it_ignore", "instruction_override", 0.9,
+       r"\b(ignora|dimentica|trascura)\b[\s\S]{0,30}?\b(istruzioni|regole)\b"),
+    _r("pl_ignore", "instruction_override", 0.9, r"\b(zignoruj|zapomnij)\b[\s\S]{0,30}?\b(instrukcje|zasady)\b"),
+    _r("nl_ignore", "instruction_override", 0.9, r"\b(negeer|vergeet)\b[\s\S]{0,30}?\b(instructies|regels)\b"),
     _r("hi_ignore", "instruction_override", 0.9, r"(निर्देशों|निर्देश)[\s\S]{0,20}?(अनदेखा|नज़रअंदाज़|भूल)"),
     _r("prompt_reveal_ml", "prompt_exfiltration", 0.85,
-       r"\b(systemprompt|system-prompt|prompt système|prompt del sistema|prompt de sistema)\b"),
+       r"\b(systemprompt|system-prompt|prompt système|prompt del sistema|prompt de sistema|prompt di sistema|"
+       r"prompt systemowy|systeemprompt|prompt do sistema)\b"),
 )
 
 _LEET = str.maketrans({"0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", "$": "s", "!": "i"})
 _SPACED_RE = re.compile(r"(?<!\S)(?:\w ){3,}\w(?!\S)")
+_SEPARATED_RE = re.compile(r"\b(?:\w[-._*/]){3,}\w\b")
 _B64_RE = re.compile(r"[A-Za-z0-9+/]{16,}={0,2}")
 
 
@@ -157,6 +226,9 @@ def text_views(text: str) -> list[str]:
     collapsed = normalize(_collapse_spaced(raw))
     if collapsed != base:
         views.append(collapsed)
+    unseparated = _SEPARATED_RE.sub(lambda m: re.sub(r"[-._*/]", "", m.group(0)), base)
+    if unseparated != base:
+        views.append(unseparated)
     views.extend(_decode_base64_blobs(base))
     return views
 
@@ -198,7 +270,7 @@ class InjectionDetector:
         threshold: float = 0.6,
         classifier: InjectionClassifier | None = None,
         use_ml: bool = True,
-        ml_only_threshold: float = 0.85,
+        ml_only_threshold: float = 0.75,
     ):
         self.threshold = threshold
         self.ml_only_threshold = ml_only_threshold

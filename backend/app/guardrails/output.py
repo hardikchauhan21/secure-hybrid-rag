@@ -106,9 +106,10 @@ class OutputGuard:
             verdict.reasons.append("system_prompt_echo")
         lowered = answer.lower()
         for term in self.restricted_terms:
-            if not can_read(principal, term["department"], term["classification"]):
-                if re.search(rf"(?<!\w){re.escape(term['term'].lower())}(?!\w)", lowered):
-                    verdict.reasons.append(f"restricted_term:{term['department']}")
+            if not can_read(principal, term["department"], term["classification"]) and re.search(
+                rf"(?<!\w){re.escape(term['term'].lower())}(?!\w)", lowered
+            ):
+                verdict.reasons.append(f"restricted_term:{term['department']}")
         if verdict.reasons:
             verdict.blocked = True
             verdict.answer = BLOCKED_ANSWER

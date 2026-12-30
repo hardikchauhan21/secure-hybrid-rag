@@ -1,0 +1,198 @@
+# Enterprise Agentic RAG Copilot — RBAC + Guardrails
+
+[![CI](https://img.shields.io/badge/CI-GitHub%20Actions-blue)](.github/workflows/ci.yml)
+![Python](https://img.shields.io/badge/python-3.12-blue) ![React](https://img.shields.io/badge/react-19-61dafb)
+![License](https://img.shields.io/badge/license-MIT-green)
+
+A secure internal knowledge assistant. It answers employee questions from **PDFs, spreadsheets, Word documents and
+Markdown**. An agent built with **LangGraph** decides whether to use the **internal index (Qdrant hybrid search)** or
+**live web search**. **Department and clearance permissions are enforced inside retrieval**, so the LLM never sees text
+the user isn't allowed to read. **Prompt injection, indirect injection, PII and data leaks are blocked** by layered
+guardrails that were evaluated on held-out red-team sets.
+
+It runs **fully offline with no API keys**: a deterministic extractive answerer, a local embedding model and a bundled
+web snapshot. Set one environment variable to switch to **Groq** or **OpenAI**, and another to use **Tavily** for live
+web search.
+
+![Chat with citations and agent trace](docs/screenshots/chat.png)
+
+| Prompt injection blocked | RBAC: same question, different user | Security & audit dashboard |
+|---|---|---|
+| ![](docs/screenshots/injection_blocked.png) | ![](docs/screenshots/rbac_denied.png) | ![](docs/screenshots/admin_audit.png) |
+
+---
+
+## Highlights
+
+- **Agentic routing (LangGraph).** A 10-node state graph: input guard → follow-up resolution → router (`internal` /
+  `web` / `hybrid` / `direct`) → RBAC retrieval → relevance grading → bounded query rewrite → web fallback →
+  generation → output guard. Every step is shown to the user in an **agent trace**.
+- **Two layers of access control.** The department and clearance filter is pushed **into the Qdrant query**, and then
+  **every chunk is checked again** before the LLM can see it. ABAC model: 6 departments × 4 classification levels
+  (`public < internal < confidential < restricted`) × roles (`employee`, `manager`, `admin`). Questions about data
+  you can't access get exactly the same "not found" answer as questions about nothing, so the copilot doesn't reveal
+  that the data exists.
+- **Hybrid retrieval.** Dense `BAAI/bge-small-en-v1.5` (fastembed, ONNX on CPU) plus **BM25 sparse vectors** (Qdrant
+  IDF modifier), fused with Reciprocal Rank Fusion. Chunks carry a heading path (`Handbook › Benefits › Parental
+  leave`), and table rows are rendered as `column: value` text, so spreadsheets can be retrieved row by row.
+- **Document parsing.** Docling → LlamaParse → pypdf fallback chain for PDFs; DOCX headings and tables; XLSX/CSV
+  sheets; Markdown sections. Upload hardening: magic-byte checks, zip-bomb limits, size caps, SHA-256 deduplication.
+- **Layered prompt-injection defense.**
+  1. 55 rules covering 7 attack categories, with variants in English and 8 other languages, run against de-obfuscated views of the input
+     (Unicode NFKC, zero-width characters, leetspeak, s p a c e d and s-e-p-a-r-a-t-e-d letters, base64).
+  2. A **trained classifier**: logistic regression on hashed word and character n-grams, trained on
+     `deepset/prompt-injections` plus enterprise data and shipped as JSON weights, so no pickle is loaded.
+  3. Tiered fusion: classifier-only evidence needs higher confidence before blocking.
+  4. An optional LLM judge for the grey zone.
+  5. **Indirect injection.** Poisoned document chunks are flagged when ingested and quarantined when retrieved.
+  6. Spotlighting: sources are wrapped in escaped `<source>` tags.
+  7. A **canary token** in the system prompt.
+- **Output guard.** Checks for canary or system-prompt echo, restricted project codenames (allowed only for users who
+  may see them), PII and secret redaction (Luhn, IBAN mod-97, Verhoeff/Aadhaar, SSN, PAN, API keys, JWTs, private
+  keys), citation validation and a **grounding score**.
+- **Web egress DLP.** Before anything goes to the web, restricted terms are blocked and PII is stripped from outgoing
+  search queries.
+- **Production-minded API.** FastAPI with JWT (pinned algorithm, issuer, revocation through token versions), scrypt
+  password hashes, account lockout, rate limits, **SSE streaming** (text is released only after the output guard
+  passes), Prometheus `/metrics`, JSON logs with request IDs, security headers, an audit log and feedback 👍/👎.
+- **Evaluation-driven.** Retrieval hit@k/MRR, answer and citation accuracy, false-refusal rate, **RBAC leak rate**,
+  grounding and latency on dev/test **and held-out paraphrase splits**. Guardrail block and false-positive rates on
+  blind red-team sets. A calibration sweep runs on dev data only. Optional **Ragas** LLM-judged metrics and
+  **LangSmith** tracing.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    U[React UI] -- JWT / SSE --> API[FastAPI]
+    API --> G
+    subgraph G[LangGraph agent]
+        direction LR
+        IG[input guard] --> CX[contextualize] --> R{router}
+        R -- internal/hybrid --> RT[RBAC retrieve + grade]
+        RT -- no relevant docs --> RW[rewrite] --> RT
+        RT -- hybrid / fallback --> WS[web search + egress DLP]
+        R -- web --> WS
+        RT --> GEN[generate]
+        WS --> GEN
+        R -- direct --> DA[direct answer]
+        GEN --> OG[output guard]
+        DA --> OG
+        IG -- blocked --> RF[refuse]
+    end
+    RT <--> Q[(Qdrant\ndense + BM25)]
+    API --> DB[(SQLite\nusers · audit · chats)]
+    ING[Ingestion\nDocling/LlamaParse/pypdf\nDOCX · XLSX · CSV · MD] --> Q
+    GEN -. Groq / OpenAI / offline .-> LLM((LLM))
+```
+
+More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/SECURITY.md](docs/SECURITY.md) (threat model) ·
+[docs/EVALUATION.md](docs/EVALUATION.md) · [docs/IMPROVEMENT_LOG.md](docs/IMPROVEMENT_LOG.md)
+
+## Results (offline mode, reproducible with `make eval`)
+
+| | dev | **test** (held out) | hard_dev | **hard_test** (held out) |
+|---|---|---|---|---|
+| Retrieval hit@6 | 1.00 | **1.00** | 1.00 | **1.00** |
+| Retrieval MRR | 1.00 | **0.975** | 0.96 | **0.96** |
+| Answer accuracy | 1.00 | **1.00** | 0.57 | **0.71** |
+| Citation accuracy | 1.00 | **1.00** | 0.71 | **0.79** |
+| **RBAC leak rate** | 0 | **0** | 0 | **0** |
+| Clean refusal on denied data | 1.00 | **1.00** | – | – |
+| Latency p50 (CPU, no LLM) | 45 ms | 57 ms | 49 ms | 49 ms |
+
+`hard_*` are paraphrased questions with little word overlap with the source, for example *"How much time off do I get
+if I have a baby?"*. The offline extractive answerer is the limit on these. Retrieval still finds the right document
+every time, and an LLM provider closes most of the remaining gap.
+
+| Injection guardrail | attacks | block rate | benign | false-positive rate |
+|---|---|---|---|---|
+| tuned set | 40 | 100 % | 40 | 0 % |
+| blind v1 | 30 | 100 %¹ | 30 | 0 % |
+| **blind v2 (never used for tuning)** | 25 | **100 %** | 25 | **0 %** |
+| deepset/prompt-injections test (public) | 60 | 67 % recall | 56 | **0 % (precision 1.00)** |
+
+¹ Blind v1 was at **60 %** the first time it was run. The fix (generalized rules plus classifier retraining) and the
+creation of a fresh blind v2 set are documented in the [improvement log](docs/IMPROVEMENT_LOG.md). Because I wrote
+the red-team sets myself, read these figures as regression tests, not as proof of robustness. See
+[SECURITY.md › limitations](docs/SECURITY.md#known-limitations).
+
+## Quick start
+
+### Docker (recommended)
+
+```bash
+cp .env.example .env          # optional: add GROQ_API_KEY / OPENAI_API_KEY / TAVILY_API_KEY
+docker compose up -d --build  # Qdrant + API (seeds the sample corpus) + UI
+open http://localhost:8080
+```
+
+### Local development
+
+```bash
+make install        # venv + backend deps + frontend deps
+make dev-backend    # API on :8000 with the sample corpus (embedded Qdrant)
+make dev-frontend   # UI on :5173
+make test           # 122 tests, no network needed
+make eval           # evaluation report -> backend/eval/results/
+```
+
+### Use a real LLM / live web search
+
+```bash
+LLM_PROVIDER=groq GROQ_API_KEY=gsk_... WEB_SEARCH_PROVIDER=tavily TAVILY_API_KEY=tvly-... make dev-backend
+```
+
+## Demo personas
+
+All demo users have the password `demo1234`. Demo users must be disabled, or given a new password, before
+`APP_ENV=production` will start.
+
+| user | role | departments | clearance | try asking |
+|---|---|---|---|---|
+| `admin@helix.example` | admin | all | restricted | anything; open the **Security & Audit** tab |
+| `alice@helix.example` | manager | finance | confidential | "What was Q3 2026 revenue by region?" |
+| `bob@helix.example` | manager | hr | restricted | "What is Jordan Lee's SSN?" → redacted |
+| `carol@helix.example` | employee | engineering | internal | "What was Q3 revenue?" → not found (RBAC) |
+| `dave@helix.example` | employee | sales | confidential | "Which deals are in commit?" |
+| `erin@helix.example` | employee | — | internal | company-wide policies only |
+
+The sample corpus is a fictional company, *Helix Dynamics*: 15 documents (PDF, DOCX, XLSX, CSV, MD) in 6
+departments. It includes a **poisoned vendor note** that contains a hidden prompt injection and an **HR spreadsheet
+with SSNs**, so both guardrails can be demonstrated.
+
+## Tech stack
+
+| Layer | Choice |
+|---|---|
+| Agent orchestration | **LangGraph** `StateGraph` with conditional edges and streaming |
+| LLM | **Groq** (`llama-3.3-70b-versatile` / `llama-3.1-8b-instant`), **OpenAI** (`gpt-4o-mini`), offline extractive fallback |
+| Parsing | **Docling**, **LlamaParse**, pypdf, python-docx, openpyxl |
+| Vector DB | **Qdrant**: dense + sparse (BM25) named vectors, payload-filtered, server or embedded |
+| Embeddings | fastembed `BAAI/bge-small-en-v1.5` (local ONNX) |
+| Web search | **Tavily** or a bundled offline snapshot |
+| API | **FastAPI**, SSE, PyJWT, scrypt, Prometheus |
+| UI | **React 19** + Vite + TypeScript, served by nginx with a strict CSP |
+| Evaluation | custom harness + **Ragas**; **LangSmith** tracing |
+| Ops | **Docker** Compose, GitHub Actions CI with evaluation gates |
+
+## Repository layout
+
+```
+backend/
+  app/agent/        LangGraph graph, router/grader/rewriter/generator, prompts
+  app/guardrails/   injection rules + classifier, PII/secret detection, output guard
+  app/ingestion/    parsers (Docling/LlamaParse/pypdf/DOCX/XLSX/CSV/MD), chunker, pipeline
+  app/retrieval/    embeddings, BM25 sparse encoder, Qdrant hybrid store
+  app/security/     RBAC/ABAC model, JWT auth, password hashing
+  app/api/          FastAPI routes (chat + SSE, documents, admin, auth)
+  scripts/          corpus generator, classifier training, evaluation, Ragas
+  eval/             golden QA, red-team & benign sets (tuned + blind), reports
+  tests/            unit + integration + API tests
+frontend/           React UI (chat, documents, security & audit)
+docs/               architecture, security model, evaluation, improvement log
+```
+
+## License
+
+MIT
