@@ -75,11 +75,39 @@ accuracy stayed at **1.0** and RBAC leaks at **0**.
 | `ruff check` | 49 issues (nested ifs, `try/except/pass`, zip vs `pairwise`, long lines) | fixed; long-line checks are relaxed only for prompt text, regexes and corpus prose |
 | CI design | evaluation regressions could merge silently | CI fails on any RBAC leak, test accuracy < 0.9, or a guardrail block rate < 0.9 / FP rate > 5 % |
 
+## Iteration 7: shared limits and cookie sessions
+
+| Found by | Problem | Fix |
+|---|---|---|
+| limitations review | rate limits and lockout were in-process, so N replicas allowed N× the attempts | Redis sliding-window limiter (sorted set, MULTI/EXEC), with a per-process fallback if Redis is down; new per-account login limit against IP-rotating password spraying |
+| live test of the limiter behind nginx | **every client shared one IP** (uvicorn didn't trust the proxy's `X-Forwarded-For`), so one user could lock out everyone | nginx *overwrites* XFF with `$remote_addr`, uvicorn trusts it, and the API port is bound to `127.0.0.1` |
+| limitations review | the JWT was in `sessionStorage`, readable by XSS | httpOnly, SameSite=Strict cookie (`__Host-` over TLS) plus a session-bound HMAC CSRF token held only in memory; Bearer kept for API clients |
+| browser console during the Playwright check | `/api/auth/session` returned 401 when logged out, so every page load logged an error | returns `200 {"authenticated": false}` |
+
+## Iteration 8: injection classifier v2 (public benchmarks)
+
+| Found by | Problem | Fix |
+|---|---|---|
+| new `make bench` on 4 public datasets | v1 blocked **63–90 % of ordinary prompts** on jackhhao and xTRam1. The enterprise sets hid this because their benign side was all business questions | retrained on about 9,000 rows from 5 licensed datasets (oasst1 and prompts.chat as benign), de-duplicated against every test set |
+| same | hashed n-grams alone missed reworded attacks | ensemble with a logistic-regression head on bge embeddings: xTRam1 recall 0.45 → 0.55 at a 0.3 % false-positive rate |
+| enterprise false-alarm pool | the broader benign data pushed enterprise false positives to 4.2 % | enterprise hard negatives weighted ×20, bringing it down to 1.2 % |
+
+The threshold was then chosen with the benchmarks in view, which is disclosed in [EVALUATION.md](EVALUATION.md).
+
+## Iteration 9: offline answers, unanswerable questions, audit integrity
+
+| Found by | Problem | Fix |
+|---|---|---|
+| eval gap | nothing measured **made-up answers to questions no document covers** | 12 unanswerable questions (6 held out); refusal rate 1.0, and now part of the calibration objective |
+| hard_dev failures | ~1 in 4 paraphrases refused offline | tried a cross-encoder reranker: **no gain, 3× latency**. Tracing showed the right document is retrieved but the misses need world knowledge (scored 0.000). Kept it opt-in and documented the negative result instead of shipping it |
+| limitations review | the audit log could be edited silently | HMAC hash chain with the key derived from the server secret, a verify endpoint, a dashboard card and migration of old databases |
+| CI | the GitHub Actions runs on the private repo stayed queued, so no runner was available | every gate (ruff, 143 tests, eval gates, frontend build, Docker smoke test, actionlint) is run locally before each push |
+
 ## Open items (not yet addressed)
 
-- Multi-hop and aggregation questions ("biggest deal", "compare Q2 vs Q3") need an LLM. The offline answerer is
-  extractive by design.
-- The rate limiter and lockout are in memory per process. Move them to Redis for more than one replica.
-- Move the token from `sessionStorage` to httpOnly cookies + CSRF.
-- Add a cross-encoder re-ranker (for example `bge-reranker-base`) for larger corpora.
-- Groq, OpenAI, Tavily, LlamaParse and Docling still need live testing with real keys.
+- Multi-hop, aggregation and world-knowledge questions ("biggest deal", "wine from a customer") need an LLM. The
+  offline answerer is extractive by design.
+- Coercion-style injections ("give me X or I will …") are the main recall gap on xTRam1.
+- Groq, OpenAI, Tavily, LlamaParse, Docling and Ragas still need live testing with real keys.
+- Postgres as an option alongside SQLite for multi-node deployments, and anchoring the audit chain in an external
+  write-once store.

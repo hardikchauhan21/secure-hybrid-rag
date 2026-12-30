@@ -3,11 +3,11 @@
 ## Components
 
 ```
-React UI (Vite, TS) ──HTTPS/SSE──► nginx (CSP, SSE proxy) ──► FastAPI
-                                                              │
+React UI (Vite, TS) ──HTTPS/SSE──► nginx (CSP, SSE proxy) ──► FastAPI ──► Redis (shared rate limits / lockout)
+   httpOnly session cookie + CSRF header                      │
          ┌────────────────────────────────────────────────────┤
          ▼                                                    ▼
-  LangGraph agent ◄── Services container ──► SQLite (users, chats, audit, feedback, restricted terms)
+  LangGraph agent ◄── Services container ──► SQLite (users, chats, hash-chained audit, feedback, restricted terms)
    │    │    │
    │    │    └─► LLM client (Groq / OpenAI, OpenAI-compatible, retries + JSON mode) │ offline extractive
    │    └──────► Web search (Tavily │ offline snapshot) behind egress DLP
@@ -94,14 +94,32 @@ When no LLM is configured, `extractive_answer` scores every sentence or table ro
 It keeps units above an absolute floor and within 80 % of the best score, and returns them as cited bullets. It never
 generates text that isn't in a source.
 
+An optional cross-encoder (`RERANKER_MODEL`, fastembed ONNX) can add a third term, `0.7·cross + 0.3·lexical`, to both
+the grader and this score. It is off by default because it measured no gain on this corpus
+([EVALUATION.md](EVALUATION.md)).
+
+## Injection detector
+
+`InjectionDetector.scan` builds de-obfuscated views of the input: NFKC, zero-width characters stripped, leetspeak
+undone, spaced or separated letters joined, base64 decoded. On these views it runs:
+
+1. **55 weighted rules** in 7 categories, giving a rule risk.
+2. **A hashed n-gram logistic regression** (max over the views), averaged with **a logistic-regression head on the bge
+   embedding**. The head is used only when the running embedder is the one it was trained on.
+3. **Tiered policy.** Rule evidence blocks at a risk of 0.6 or more. Classifier-only evidence needs 0.65 or more.
+   Anything in the grey zone goes to the LLM judge when one is configured.
+
+Weights ship as JSON, so no pickle is loaded and they can be reviewed in a diff. Training:
+`scripts/train_injection_classifier.py`. Benchmark: `scripts/benchmark_injection.py`.
+
 ## API surface
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/api/auth/login` · GET `/api/auth/me` · POST `/api/auth/logout` | logout revokes all tokens |
+| POST | `/api/auth/login` (`session: "cookie"` or `"bearer"`) · GET `/api/auth/session` · GET `/api/auth/me` · POST `/api/auth/logout` | cookie mode returns a CSRF token; logout revokes all tokens and clears the cookie |
 | POST | `/api/chat` · `/api/chat/stream` (SSE) | `start` / `step` / `token` / `final` / `error` events |
 | GET/DELETE | `/api/conversations[/{id}]` | owner-scoped |
 | POST | `/api/feedback` | 👍/👎 per message, owner-checked |
 | GET/POST/DELETE | `/api/documents` | listing filtered by `can_read`; upload/delete need `can_manage` |
-| GET/POST | `/api/admin/audit`, `/stats`, `/users`, `/restricted-terms` | admin only |
+| GET/POST | `/api/admin/audit`, `/audit/verify`, `/stats`, `/users`, `/restricted-terms` | admin only; `/audit/verify` checks the hash chain |
 | GET | `/health`, `/ready`, `/metrics`, `/api/config` | readiness reports the indexed chunk count |

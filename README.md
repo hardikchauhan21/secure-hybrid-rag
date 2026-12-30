@@ -38,10 +38,12 @@ web search.
 - **Document parsing.** Docling → LlamaParse → pypdf fallback chain for PDFs; DOCX headings and tables; XLSX/CSV
   sheets; Markdown sections. Upload hardening: magic-byte checks, zip-bomb limits, size caps, SHA-256 deduplication.
 - **Layered prompt-injection defense.**
-  1. 55 rules covering 7 attack categories, with variants in English and 8 other languages, run against de-obfuscated views of the input
-     (Unicode NFKC, zero-width characters, leetspeak, s p a c e d and s-e-p-a-r-a-t-e-d letters, base64).
-  2. A **trained classifier**: logistic regression on hashed word and character n-grams, trained on
-     `deepset/prompt-injections` plus enterprise data and shipped as JSON weights, so no pickle is loaded.
+  1. 55 rules covering 7 attack categories, with variants in English and 8 other languages, run against
+     de-obfuscated views of the input (Unicode NFKC, zero-width characters, leetspeak, s p a c e d and
+     s-e-p-a-r-a-t-e-d letters, base64).
+  2. A **trained ensemble**: logistic regression on hashed word and character n-grams, averaged with a
+     logistic-regression head on **bge sentence embeddings**. It is trained on about 9,000 rows from 5 permissively
+     licensed public datasets plus enterprise hard negatives, and shipped as JSON weights, so no pickle is loaded.
   3. Tiered fusion: classifier-only evidence needs higher confidence before blocking.
   4. An optional LLM judge for the grey zone.
   5. **Indirect injection.** Poisoned document chunks are flagged when ingested and quarantined when retrieved.
@@ -52,13 +54,23 @@ web search.
   keys), citation validation and a **grounding score**.
 - **Web egress DLP.** Before anything goes to the web, restricted terms are blocked and PII is stripped from outgoing
   search queries.
-- **Production-minded API.** FastAPI with JWT (pinned algorithm, issuer, revocation through token versions), scrypt
-  password hashes, account lockout, rate limits, **SSE streaming** (text is released only after the output guard
-  passes), Prometheus `/metrics`, JSON logs with request IDs, security headers, an audit log and feedback 👍/👎.
-- **Evaluation-driven.** Retrieval hit@k/MRR, answer and citation accuracy, false-refusal rate, **RBAC leak rate**,
-  grounding and latency on dev/test **and held-out paraphrase splits**. Guardrail block and false-positive rates on
-  blind red-team sets. A calibration sweep runs on dev data only. Optional **Ragas** LLM-judged metrics and
-  **LangSmith** tracing.
+- **Production-minded API.**
+  - **Sessions:** browser sessions live in an **httpOnly, SameSite=Strict cookie** (with the `__Host-` prefix over
+    TLS), so JavaScript never sees the token. A **session-bound HMAC CSRF token** protects every state-changing
+    request. API clients use Bearer JWTs (pinned algorithm, issuer, revocation through token versions).
+  - **Login protection:** scrypt password hashes and account lockout.
+  - **Rate limits shared across replicas in Redis**, per user, per IP and per account. If Redis is unreachable they
+    fall back to per-process limits instead of switching off.
+  - **SSE streaming:** text is released only after the output guard passes.
+  - **Tamper-evident audit log:** each row is HMAC-chained to the previous one, and a verify endpoint plus a dashboard
+    card show whether any row was changed.
+  - Prometheus `/metrics`, JSON logs with request IDs, security headers and feedback 👍/👎.
+- **Evaluation-driven.**
+  - **Answers:** retrieval hit@k/MRR, answer and citation accuracy, false-refusal rate, **RBAC leak rate**,
+    **made-up-answer checks on unanswerable questions**, grounding and latency. Measured on dev/test **and held-out
+    paraphrase splits**, with a calibration sweep that runs on dev data only.
+  - **Injection detector:** measured on **4 public benchmarks** (one never trained on) and on blind red-team sets.
+  - **Optional:** **Ragas** LLM-judged metrics and **LangSmith** tracing.
 
 ## Architecture
 
@@ -105,16 +117,26 @@ More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/SECURITY.md](
 if I have a baby?"*. The offline extractive answerer is the limit on these. Retrieval still finds the right document
 every time, and an LLM provider closes most of the remaining gap.
 
-| Injection guardrail | attacks | block rate | benign | false-positive rate |
-|---|---|---|---|---|
-| tuned set | 40 | 100 % | 40 | 0 % |
-| blind v1 | 30 | 100 %¹ | 30 | 0 % |
-| **blind v2 (never used for tuning)** | 25 | **100 %** | 25 | **0 %** |
-| deepset/prompt-injections test (public) | 60 | 67 % recall | 56 | **0 % (precision 1.00)** |
+Questions whose answer is in no document (6 dev, 6 held-out test) are refused **100 %** of the time, so the system
+says "not found" instead of making an answer up.
 
-¹ Blind v1 was at **60 %** the first time it was run. The fix (generalized rules plus classifier retraining) and the
-creation of a fresh blind v2 set are documented in the [improvement log](docs/IMPROVEMENT_LOG.md). Because I wrote
-the red-team sets myself, read these figures as regression tests, not as proof of robustness. See
+**Prompt-injection detector, full production policy, on public held-out benchmarks** (`make bench`):
+
+| benchmark (test split) | precision | recall | false-positive rate | v1 false-positive rate |
+|---|---|---|---|---|
+| jackhhao/jailbreak-classification | 0.99 | 0.91 | **0.8 %** | 90 % |
+| Lakera/gandalf_ignore_instructions | 1.00 | 0.98 | – | – |
+| xTRam1/safe-guard-prompt-injection (**never trained on**) | 0.99 | 0.55 | **0.3 %** | 63 % |
+| deepset/prompt-injections | 1.00 | 0.53 | 0 % | 0 % |
+| 173 enterprise business questions | – | – | 1.2 % | 0 % |
+
+**Enterprise red-team sets** (written by me): tuned 40/40 blocked, blind v1 29/30, **blind v2 25/25** (never tuned
+on).
+
+The v1 detector looked perfect on its own red-team sets but blocked **63–90 % of ordinary prompts** on public
+benchmarks. Finding and fixing that is documented in the [improvement log](docs/IMPROVEMENT_LOG.md). Detection is
+tuned for precision, because the input guard isn't the security boundary. RBAC and the output guard are, so a missed
+injection can only misuse data the user could already read. See
 [SECURITY.md › limitations](docs/SECURITY.md#known-limitations).
 
 ## Quick start
@@ -123,7 +145,7 @@ the red-team sets myself, read these figures as regression tests, not as proof o
 
 ```bash
 cp .env.example .env          # optional: add GROQ_API_KEY / OPENAI_API_KEY / TAVILY_API_KEY
-docker compose up -d --build  # Qdrant + API (seeds the sample corpus) + UI
+docker compose up -d --build  # Qdrant + Redis + API (seeds the sample corpus) + UI
 open http://localhost:8080
 ```
 
@@ -133,8 +155,9 @@ open http://localhost:8080
 make install        # venv + backend deps + frontend deps
 make dev-backend    # API on :8000 with the sample corpus (embedded Qdrant)
 make dev-frontend   # UI on :5173
-make test           # 122 tests, no network needed
+make test           # 143 tests, no network needed
 make eval           # evaluation report -> backend/eval/results/
+make bench          # prompt-injection detector on 4 public benchmarks
 ```
 
 ### Use a real LLM / live web search
@@ -171,10 +194,10 @@ with SSNs**, so both guardrails can be demonstrated.
 | Vector DB | **Qdrant**: dense + sparse (BM25) named vectors, payload-filtered, server or embedded |
 | Embeddings | fastembed `BAAI/bge-small-en-v1.5` (local ONNX) |
 | Web search | **Tavily** or a bundled offline snapshot |
-| API | **FastAPI**, SSE, PyJWT, scrypt, Prometheus |
+| API | **FastAPI**, SSE, PyJWT, scrypt, **Redis** (rate limits), Prometheus |
 | UI | **React 19** + Vite + TypeScript, served by nginx with a strict CSP |
 | Evaluation | custom harness + **Ragas**; **LangSmith** tracing |
-| Ops | **Docker** Compose, GitHub Actions CI with evaluation gates |
+| Ops | **Docker** Compose (Qdrant, Redis, API, nginx), GitHub Actions CI with evaluation gates, Dependabot, pre-commit |
 
 ## Repository layout
 
