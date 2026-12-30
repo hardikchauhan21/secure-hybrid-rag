@@ -1,0 +1,4 @@
+# Optional: LLM-judged evaluation with Ragas (requires an OpenAI/Groq key)
+ragas>=0.2
+langchain-openai>=0.2
+datasets>=2.20

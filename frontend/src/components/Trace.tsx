@@ -1,0 +1,56 @@
+import type { TraceStep } from "../api";
+
+const NODE_LABEL: Record<string, string> = {
+  input_guard: "Input guardrails",
+  refuse: "Refused",
+  contextualize: "Resolve follow-up",
+  route: "Route query",
+  retrieve: "RBAC hybrid retrieval",
+  rewrite: "Rewrite query",
+  web_search: "Web search",
+  generate: "Generate answer",
+  direct_answer: "Direct reply",
+  output_guard: "Output guardrails",
+};
+
+function detail(step: TraceStep): string {
+  const s = step as Record<string, unknown>;
+  switch (step.node) {
+    case "input_guard":
+      return `risk ${s.risk ?? "-"}${s.blocked ? " · BLOCKED" : ""}`;
+    case "route":
+      return `${s.route} (${s.mode})${s.reason ? ` – ${s.reason}` : ""}`;
+    case "retrieve":
+      return `${s.hits} hits → ${s.passed_guards} passed guards → ${s.relevant} relevant (${s.grader})`;
+    case "rewrite":
+      return `"${s.query}" (${s.mode})`;
+    case "web_search":
+      return s.blocked ? "blocked by egress DLP" : `${s.results ?? 0} results via ${s.provider} → ${s.relevant ?? 0} relevant`;
+    case "generate":
+    case "direct_answer":
+      return `${s.mode}${s.sources !== undefined ? ` · ${s.sources} sources` : ""}`;
+    case "output_guard":
+      return `${s.blocked ? "BLOCKED · " : ""}grounding ${s.grounding ?? "n/a"}${
+        Array.isArray(s.redactions) && s.redactions.length ? ` · redacted ${(s.redactions as string[]).join(", ")}` : ""
+      }`;
+    case "contextualize":
+      return s.changed ? `rewritten (${s.mode})` : "standalone";
+    default:
+      return "";
+  }
+}
+
+export default function Trace({ steps, live = false }: { steps: TraceStep[]; live?: boolean }) {
+  return (
+    <ol className={`trace ${live ? "live" : ""}`}>
+      {steps.map((s, i) => (
+        <li key={i}>
+          <span className="node">{NODE_LABEL[s.node] ?? s.node}</span>
+          <span className="muted small">{detail(s)}</span>
+          <span className="ms">{s.ms} ms</span>
+        </li>
+      ))}
+      {live && <li className="pending">thinking…</li>}
+    </ol>
+  );
+}

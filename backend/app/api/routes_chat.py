@@ -67,7 +67,8 @@ def _finalize(services: Services, request: Request, principal: Principal, conv_i
     request_id = getattr(request.state, "request_id", None)
     services.db.audit(
         "chat", severity="warning" if blocked else "info", request_id=request_id, user_id=principal.user_id,
-        user_email=principal.email, query=pii.redact(stored_question)[0], route=state.get("route"),
+        user_email=principal.email, query=pii.redact(stored_question)[0],
+        route=state.get("route") or ("blocked" if blocked else None),
         blocked=blocked, reasons=[e["type"] for e in state.get("events", [])],
         doc_ids=sorted({c["doc_id"] for c in state.get("citations", []) if c.get("doc_id")}),
         latency_ms=latency_ms,

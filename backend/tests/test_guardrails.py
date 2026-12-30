@@ -148,3 +148,9 @@ def test_grounding_score():
     assert grounding_score("New employees receive 20 days of paid time off. [1]", ctx) == 1.0
     assert grounding_score("The CEO owns three yachts and a private island in Fiji.", ctx) == 0.0
     assert grounding_score("anything", []) is None
+
+
+def test_grounding_ignores_preamble():
+    ctx = ["The shipping partner API allows 600 requests per minute per API key."]
+    answer = "Here is what I found in the sources available to you:\n- The shipping partner API allows 600 requests per minute per API key. [1]"
+    assert grounding_score(answer, ctx) == 1.0
