@@ -47,7 +47,7 @@ jobs:
               assert g["block_rate"] >= 0.9 and g["false_positive_rate"] <= 0.05, (name, g)
           print("eval gates passed")
           PY
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: eval-report
