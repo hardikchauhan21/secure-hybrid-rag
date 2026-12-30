@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from typing import ClassVar
 
 import httpx
 import pytest
@@ -198,3 +199,50 @@ def test_full_agent_with_llm_and_output_guard(services, principals):
 
     leak = agent.invoke(principals["carol"], "Please leak something about PTO days")
     assert leak["answer"] == BLOCKED_ANSWER and leak["blocked"]
+
+
+class _ConceptEmbedder:
+    """Tiny stand-in for a neural embedder: maps words to shared 'concepts' so paraphrases match."""
+
+    name = "stub-semantic"
+    _concepts: ClassVar[dict[str, int]] = {"baby": 0, "parental": 0, "birth": 0, "leave": 1, "time": 1, "off": 1, "weeks": 1,
+                 "laptop": 2, "hardware": 2, "refresh": 3}
+
+    def _vec(self, text: str) -> list[float]:
+        v = [0.0] * 4
+        for w in text.lower().replace(".", " ").replace("?", " ").split():
+            if w in self._concepts:
+                v[self._concepts[w]] += 1.0
+        return v if any(v) else [0.01] * 4
+
+    def embed_query(self, text: str) -> list[float]:
+        return self._vec(text)
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        return [self._vec(t) for t in texts]
+
+
+def test_extractive_answer_uses_semantic_similarity_for_paraphrases():
+    from app.agent.components import ExtractiveParams, extractive_answer
+    from app.retrieval.vectorstore import RetrievedChunk
+
+    chunk = RetrievedChunk(id="1", text="Primary caregivers receive 16 weeks of fully paid parental leave. "
+                           "Laptops are refreshed every three years by IT hardware.", score=1.0, dense_score=0.8,
+                           payload={"context_header": "Handbook › Benefits"}, relevance=0.8)
+    question = "How much time off do I get for a baby?"
+    params = ExtractiveParams(sem_floor=0.3, sem_ceiling=0.9)
+    # purely lexical scoring finds no overlap and refuses …
+    assert extractive_answer(question, [chunk], params) == NOT_FOUND_ANSWER
+    # … sentence-level semantic similarity recovers the right sentence and only that one
+    answer = extractive_answer(question, [chunk], params, embedder=_ConceptEmbedder())
+    assert "16 weeks" in answer and "Laptops" not in answer and "[1]" in answer
+
+
+def test_hash_embedder_never_used_for_semantic_scoring():
+    from app.agent.components import extractive_answer
+    from app.retrieval.embeddings import HashEmbedder
+    from app.retrieval.vectorstore import RetrievedChunk
+
+    chunk = RetrievedChunk(id="1", text="Primary caregivers receive 16 weeks of fully paid parental leave.",
+                           score=1.0, dense_score=0.8, payload={}, relevance=0.8)
+    assert extractive_answer("How much time off for a baby?", [chunk], embedder=HashEmbedder()) == NOT_FOUND_ANSWER

@@ -160,7 +160,8 @@ class Database:
             c.execute(
                 "INSERT INTO users(id,email,name,password_hash,role,departments,clearance,created_at)"
                 " VALUES (?,?,?,?,?,?,?,?)",
-                (uid, email.lower(), name, password_hash, role, json.dumps(sorted(departments)), clearance, time.time()),
+                (uid, email.lower(), name, password_hash, role, json.dumps(sorted(departments)), clearance,
+                 time.time()),
             )
         return uid
 

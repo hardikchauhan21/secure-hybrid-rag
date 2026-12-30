@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import hashlib
+import itertools
 import logging
 import os
 from collections import Counter
@@ -42,7 +43,7 @@ class HashEmbedder:
 
     def _vec(self, text: str) -> list[float]:
         toks = tokenize(text)
-        feats = toks + [f"{a}_{b}" for a, b in zip(toks, toks[1:], strict=False)]
+        feats = toks + [f"{a}_{b}" for a, b in itertools.pairwise(toks)]
         v = np.zeros(self.dim, dtype=np.float32)
         for f in feats:
             h = hashlib.blake2b(f.encode(), digest_size=8).digest()

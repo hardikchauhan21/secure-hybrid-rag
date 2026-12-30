@@ -11,6 +11,7 @@ Train with ``python -m scripts.train_injection_classifier``.
 
 from __future__ import annotations
 
+import itertools
 import json
 import math
 import re
@@ -37,7 +38,7 @@ def extract_features(text: str) -> dict[int, float]:
     words = _WORD_RE.findall(t)
     feats: Counter[str] = Counter()
     feats.update(f"w:{w}" for w in words)
-    feats.update(f"b:{a} {b}" for a, b in zip(words, words[1:], strict=False))
+    feats.update(f"b:{a} {b}" for a, b in itertools.pairwise(words))
     padded = f" {t} "
     for n in (3, 4, 5):
         feats.update(f"c{n}:{padded[i:i + n]}" for i in range(len(padded) - n + 1))

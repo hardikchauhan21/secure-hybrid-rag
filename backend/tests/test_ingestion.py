@@ -132,3 +132,13 @@ def test_ingest_flags_poisoned_document(services):
         assert res.flagged_chunks == 1 and res.warnings
     finally:
         services.ingestion.delete(res.doc_id)
+
+
+def test_tokenizer_handles_possessives_and_numbers():
+    from app.text import tokenize
+
+    assert "rossi" in tokenize("Marco Rossi's start date")
+    assert "1200000" in tokenize("Deal value 1,200,000")
+    assert tokenize("The employees' benefits") == tokenize("employee benefit")
+    assert tokenize("approved approves approve") == ["approv"] * 3
+    assert tokenize("policies policy") == ["policy", "policy"]

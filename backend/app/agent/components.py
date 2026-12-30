@@ -115,9 +115,13 @@ def calibration_for(embedder_name: str) -> DenseCalibration:
 
 
 def heuristic_relevance(question: str, chunk: RetrievedChunk, calib: DenseCalibration) -> float:
+    """Blend of lexical coverage and calibrated dense similarity.
+
+    The ``max`` lets a strong *semantic* match pass even with little word overlap (paraphrases).
+    """
     lexical = term_coverage(question, f"{chunk.payload.get('context_header', '')} {chunk.text}")
     dense = calib.scale(chunk.dense_score) if chunk.source_type == "internal" else lexical
-    return round(0.6 * lexical + 0.4 * dense, 4)
+    return round(max(0.6 * lexical + 0.4 * dense, dense), 4)
 
 
 class Grader:
@@ -195,7 +199,8 @@ class Contextualizer:
             try:
                 convo = "\n".join(f"{m['role']}: {m['content'][:500]}" for m in history[-6:])
                 data = self.llm.chat_json(
-                    [{"role": "user", "content": prompts.CONTEXTUALIZE_PROMPT.format(history=convo, question=question)}],
+                    [{"role": "user",
+                      "content": prompts.CONTEXTUALIZE_PROMPT.format(history=convo, question=question)}],
                     fast=True,
                 )
                 q = str(data.get("question", "")).strip()
@@ -224,34 +229,78 @@ def _units(chunk: RetrievedChunk) -> list[str]:
     return [s for s in split_sentences(text) if len(s) > 20]
 
 
+@dataclass
+class ExtractiveParams:
+    """Tunable parameters of the offline answerer (calibrated by ``scripts/evaluate.py --sweep``)."""
+
+    min_score: float = 0.5  # absolute floor: below this, answer "not found"
+    rel_floor: float = 0.8  # keep only units scoring within 80% of the best one
+    sem_floor: float = 0.55  # unit-level cosine mapped to 0 …
+    sem_ceiling: float = 0.80  # … and to 1
+    sem_weight: float = 0.7  # weight of semantic vs lexical evidence in the semantic blend
+    max_units: int = 4
+
+
 def extractive_answer(
-    question: str, chunks: list[RetrievedChunk], max_units: int = 4, min_score: float = 0.5, rel_floor: float = 0.8
+    question: str,
+    chunks: list[RetrievedChunk],
+    params: ExtractiveParams | None = None,
+    embedder=None,
 ) -> str:
-    """Deterministic, citation-preserving answer built from the best-matching sentences/rows."""
+    """Deterministic, citation-preserving answer built from the best-matching sentences/rows.
+
+    Scores every sentence (or table row) by lexical coverage of the question and – when a
+    neural embedder is available – by sentence-level semantic similarity, so paraphrased
+    questions ("how much time off for a baby?") still find "16 weeks of parental leave".
+    """
+    p = params or ExtractiveParams()
     q_terms = content_terms(question)
-    candidates: list[tuple[float, int, str]] = []
+    units: list[tuple[int, str, float]] = []  # (source idx, unit, lexical score)
     for idx, chunk in enumerate(chunks, start=1):
         header_terms = content_terms(chunk.payload.get("context_header", ""))
         for unit in _units(chunk):
             terms = content_terms(unit)
-            if not q_terms or not terms & q_terms:
-                continue
-            coverage = len(q_terms & (terms | header_terms)) / len(q_terms)
-            direct = len(q_terms & terms) / len(q_terms)
-            score = 0.5 * coverage + 0.5 * direct + 0.1 * chunk.relevance - 0.01 * idx
-            candidates.append((score, idx, unit.strip()))
+            if q_terms and terms:
+                coverage = len(q_terms & (terms | header_terms)) / len(q_terms)
+                direct = len(q_terms & terms) / len(q_terms)
+                lex = 0.5 * coverage + 0.5 * direct
+            else:
+                lex = 0.0
+            units.append((idx, unit.strip(), lex))
+    if not units:
+        return NOT_FOUND_ANSWER
+
+    semantic: list[float] | None = None
+    if embedder is not None and not getattr(embedder, "name", "").startswith("hash"):
+        import numpy as np
+
+        qv = np.asarray(embedder.embed_query(question), dtype=np.float32)
+        uv = np.asarray(embedder.embed_documents([u for _, u, _ in units]), dtype=np.float32)
+        cos = uv @ qv / (np.linalg.norm(uv, axis=1) * (np.linalg.norm(qv) or 1.0) + 1e-9)
+        span = max(1e-6, p.sem_ceiling - p.sem_floor)
+        semantic = [float(min(1.0, max(0.0, (c - p.sem_floor) / span))) for c in cos]
+
+    candidates: list[tuple[float, int, str]] = []
+    for k, (idx, unit, lex) in enumerate(units):
+        score = lex
+        if semantic is not None:
+            score = max(lex, p.sem_weight * semantic[k] + (1 - p.sem_weight) * lex)
+        if score <= 0:
+            continue
+        rel = chunks[idx - 1].relevance
+        candidates.append((score + 0.1 * rel - 0.01 * idx, idx, unit))
     candidates.sort(key=lambda c: c[0], reverse=True)
     picked: list[tuple[float, int, str]] = []
     seen: set[str] = set()
     best = candidates[0][0] if candidates else 0.0
     for score, idx, unit in candidates:
         key = unit.lower()[:80]
-        # absolute floor rejects weak keyword overlaps; relative floor keeps only the best-matching rows/sentences
-        if key in seen or score < min_score or score < rel_floor * best:
+        # absolute floor rejects weak matches; relative floor keeps only the best-matching rows/sentences
+        if key in seen or score < p.min_score or score < p.rel_floor * best:
             continue
         seen.add(key)
         picked.append((score, idx, unit))
-        if len(picked) >= max_units:
+        if len(picked) >= p.max_units:
             break
     if not picked:
         return NOT_FOUND_ANSWER
@@ -286,10 +335,13 @@ def direct_reply(question: str) -> str:
 
 
 class Generator:
-    def __init__(self, llm: OpenAICompatibleLLM | None, temperature: float, max_tokens: int):
+    def __init__(self, llm: OpenAICompatibleLLM | None, temperature: float, max_tokens: int,
+                 embedder=None, extractive: ExtractiveParams | None = None):
         self.llm = llm
         self.temperature = temperature
         self.max_tokens = max_tokens
+        self.embedder = embedder
+        self.extractive = extractive or ExtractiveParams()
 
     def generate(
         self, question: str, chunks: list[RetrievedChunk], history: list[dict], system_prompt: str
@@ -308,7 +360,7 @@ class Generator:
                     return Generation(answer, "llm")
             except LLMError as exc:
                 logger.warning("LLM generation failed, using extractive fallback: %s", exc)
-        return Generation(extractive_answer(question, chunks), "extractive")
+        return Generation(extractive_answer(question, chunks, self.extractive, self.embedder), "extractive")
 
     def direct(self, question: str, system_prompt: str) -> Generation:
         if self.llm is not None:

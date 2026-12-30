@@ -12,13 +12,7 @@ import unicodedata
 import zlib
 
 STOPWORDS = frozenset(
-    """a about above after again against all am an and any are as at be because been before being below
-    between both but by can could did do does doing down during each few for from further had has have having
-    he her here hers herself him himself his how i if in into is it its itself just me more most my myself no
-    nor not now of off on once only or other our ours ourselves out over own same she should so some such than
-    that the their theirs them themselves then there these they this those through to too under until up very
-    was we were what when where which while who whom why will with would you your yours yourself yourselves
-    tell please show give list find get know us also may might shall must let ok okay hi hello thanks""".split()
+    ["a", "about", "above", "after", "again", "against", "all", "am", "an", "and", "any", "are", "as", "at", "be", "because", "been", "before", "being", "below", "between", "both", "but", "by", "can", "could", "did", "do", "does", "doing", "down", "during", "each", "few", "for", "from", "further", "had", "has", "have", "having", "he", "her", "here", "hers", "herself", "him", "himself", "his", "how", "i", "if", "in", "into", "is", "it", "its", "itself", "just", "me", "more", "most", "my", "myself", "no", "nor", "not", "now", "of", "off", "on", "once", "only", "or", "other", "our", "ours", "ourselves", "out", "over", "own", "same", "she", "should", "so", "some", "such", "than", "that", "the", "their", "theirs", "them", "themselves", "then", "there", "these", "they", "this", "those", "through", "to", "too", "under", "until", "up", "very", "was", "we", "were", "what", "when", "where", "which", "while", "who", "whom", "why", "will", "with", "would", "you", "your", "yours", "yourself", "yourselves", "tell", "please", "show", "give", "list", "find", "get", "know", "us", "also", "may", "might", "shall", "must", "let", "ok", "okay", "hi", "hello", "thanks"]
 )
 
 _ZERO_WIDTH = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u2060\ufeff\u00ad"), None)
@@ -33,15 +27,26 @@ def normalize(text: str) -> str:
 
 
 def stem(token: str) -> str:
-    """A tiny, predictable suffix stripper (good enough for lexical matching)."""
+    """A tiny, predictable suffix stripper that maps inflections to one key.
+
+    employee/employees → employe, approve/approved/approves → approv, policy/policies → policy.
+    """
     if token.isdigit() or len(token) <= 3:
         return token
-    for suffix, repl in (("ies", "y"), ("sses", "ss"), ("ing", ""), ("edly", ""), ("ed", ""), ("es", ""), ("s", "")):
-        if token.endswith(suffix) and len(token) - len(suffix) >= 3:
-            if suffix == "s" and token.endswith("ss"):
-                return token
-            return token[: -len(suffix)] + repl
-    return token
+    t = token
+    if t.endswith("ies") and len(t) > 4:
+        t = t[:-3] + "y"
+    elif t.endswith("sses") or (t.endswith("es") and t[:-2].endswith(("s", "x", "z", "ch", "sh"))):
+        t = t[:-2]
+    elif t.endswith("s") and not t.endswith(("ss", "us", "is")):
+        t = t[:-1]
+    for suffix in ("ing", "ed"):
+        if t.endswith(suffix) and len(t) - len(suffix) >= 3:
+            t = t[: -len(suffix)]
+            break
+    if t.endswith("e") and len(t) > 4:
+        t = t[:-1]
+    return t
 
 
 def tokenize(text: str, *, keep_stopwords: bool = False) -> list[str]:
@@ -50,6 +55,9 @@ def tokenize(text: str, *, keep_stopwords: bool = False) -> list[str]:
     out = []
     for tok in tokens:
         tok = tok.strip(".'")
+        if tok.endswith("'s"):  # possessive: "rossi's" → "rossi"
+            tok = tok[:-2]
+        tok = tok.replace("'", "")
         if not tok or (not keep_stopwords and tok in STOPWORDS):
             continue
         out.append(stem(tok))
