@@ -2,7 +2,7 @@ PY ?= python3
 VENV ?= .venv
 BIN := $(VENV)/bin
 
-.PHONY: help install dev-backend dev-frontend test lint eval eval-hash train corpus up down ragas
+.PHONY: help install dev-backend dev-frontend test lint eval eval-hash train corpus up down ragas bench
 
 help:            ## Show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -45,3 +45,6 @@ up:              ## Start Qdrant + API + UI with Docker (UI on :8080)
 
 down:            ## Stop the Docker stack
 	docker compose down
+
+bench:           ## Prompt-injection detector on 4 public benchmarks (downloads datasets once)
+	cd backend && HF_HUB_DISABLE_XET=1 ../$(BIN)/python -m scripts.benchmark_injection

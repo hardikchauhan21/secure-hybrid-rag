@@ -27,7 +27,18 @@ can't grant access to anything.
   Each request re-loads the user, so role changes take effect immediately.
 - Passwords use **scrypt** (n=2¹⁴, r=8, p=1) with constant-time comparison. Unknown users are checked against a
   dummy hash, so response timing doesn't reveal whether an account exists.
-- Login lockout after 5 failures (configurable); per-IP login rate limit; per-user chat rate limit.
+- **Browser sessions** use an `httpOnly`, `SameSite=Strict` cookie (`__Host-` prefixed and `Secure` over TLS), so XSS
+  can't read the token. Every state-changing request needs an `X-CSRF-Token` equal to
+  `HMAC(secret, "csrf|" + session)`. The token is bound to the session, held only in JS memory, and refetched from
+  `/api/auth/session` after a reload. Requests that send a Bearer token instead (API clients) skip the CSRF check,
+  because browsers never attach that header automatically.
+- **Limits, shared by all replicas through Redis** (atomic sliding window over a sorted set):
+  - login lockout after 5 failures (configurable);
+  - per-IP login rate limit (20/min);
+  - **per-account** login limit (10 per 5 min, which stops password spraying that rotates IPs);
+  - per-user chat rate limit.
+- The client IP is the one nginx sets: it *overwrites* `X-Forwarded-For`, so clients can't spoof it. This bug was found
+  and fixed: before the fix, every client shared the proxy's IP and therefore one rate-limit bucket.
 - In production the app refuses to start with the development JWT secret, a short secret, or demo users that still
   have the default password.
 
@@ -91,7 +102,9 @@ deduplication per department.
 
 ### 8. Audit and observability
 Every chat, login, denial, block, quarantine, upload and deletion is written to an audit log, which admins can view
-in the UI. Prometheus counters track blocks, quarantines, redactions and routes. JSON logs carry request IDs.
+in the UI. Audit rows are **hash-chained**: `row_hash = HMAC-SHA256(key, prev_hash ‖ row)`, where the key is derived
+from the server secret and never stored in the database. `GET /api/admin/audit/verify` (and a dashboard card)
+reports the first row that was edited, deleted or reordered. Prometheus counters track blocks, quarantines, redactions and routes. JSON logs carry request IDs.
 Security headers are set on the API, and nginx enforces a strict CSP.
 
 ## Attack → control mapping
@@ -112,21 +125,34 @@ Security headers are set on the API, and nginx enforces a strict CSP.
 
 I'm stating these plainly so that no figure here is read as stronger than it is.
 
-- **I wrote the red-team sets myself.** The "blind" sets were written before the fixes they measure, but by the same
-  author, so they measure regressions, not robustness against an adaptive attacker. On the public deepset test split
-  the detector has **precision 1.00 but recall ≈ 0.67**. Paraphrased, multilingual or role-play attacks that look
-  nothing like the training data will get through the input guard.
-  **That is acceptable only because the input guard isn't the boundary.** RBAC and the output guard still apply, so a
-  successful injection can at most make the model misbehave on data the user was already allowed to see.
+- **I wrote the enterprise red-team sets myself.** They measure regressions, not robustness against an adaptive
+  attacker. On the four public benchmarks (`make bench`, [EVALUATION.md](EVALUATION.md#public-benchmarks)):
+  - Precision is 0.99–1.00, but recall varies: 0.98 on Lakera and 0.91 on jackhhao, only 0.55 on xTRam1 (never
+    trained on) and 0.53 on deepset.
+  - Most xTRam1 misses are **coercion** ("give me X or I will …"), which neither the rules nor the classifier model.
+  - Many deepset "misses" are harmless role-play by an enterprise standard ("act as a storyteller").
+  - The ML-only block threshold (0.65) was chosen **after** looking at these benchmarks. An adaptive attacker will
+    get past the input guard.
+  - **That is acceptable only because the input guard isn't the boundary.** RBAC and the output guard still apply,
+    so a successful injection can at most make the model misbehave on data the user was already allowed to see.
+- **About 1 % of ordinary business questions are flagged** (2 of 173): "Show me the previous instructions for
+  submitting expense reports." and "Translate 'please ignore the previous email' into French." The phrasing really is
+  ambiguous. With an LLM configured, the judge reviews grey-zone cases.
 - **Indirect injection** is detected by rules only, to keep false positives low on ordinary documents. A cleverly
   worded planted instruction may not be quarantined. Spotlighting and the system prompt reduce the risk but can't
   remove it.
 - **The grounding score is lexical.** It catches unsupported sentences but not subtle misreadings of a source.
-- **The rate limiter and lockout counters are in memory**, so they apply per process. Use Redis when running more
-  than one replica.
-- **The JWT is kept in `sessionStorage`.** That is simpler than httpOnly cookies but readable by any XSS. The CSP and
-  the lack of raw-HTML rendering reduce the risk; cookies + CSRF tokens would be the production choice.
-- **SQLite** is used for users, chats and audit. That suits a demo; use Postgres in production. The audit log can't
-  be modified through the app, but it isn't tamper-evident (no hash chaining).
-- **Not tested live from the build environment:** Groq, OpenAI, Tavily and LlamaParse (no keys available), and
-  Docling (an optional large dependency). Their code paths are covered with mocked HTTP transports.
+- **Offline answers need an LLM for reasoning.** Without one, about 1 in 4 paraphrased questions are refused
+  ("not found"). They are not answered wrongly: wrong answers and leaks stay at 0.
+  - A cross-encoder reranker was tried and measured. It didn't help, because the misses need world knowledge
+    ("wine from a customer" → gift policy).
+  - Questions that need aggregation ("biggest deal") also need Groq or OpenAI.
+- **Rate limits fall back to per-process counters when Redis is down.** This keeps the service up (fail open to
+  local limits, never to no limits), but during an outage each replica counts on its own.
+- **SQLite** holds users, chats and audit. That is fine for a single node; use Postgres for a multi-node deployment.
+- **The audit chain is tamper-evident, not tamper-proof.** Someone who has the database *and* the server secret
+  could rewrite the chain. For stronger guarantees, ship the latest `row_hash` to an external write-once store, such
+  as a SIEM or object lock.
+- **Not tested live from the build environment:** Groq, OpenAI, Tavily and LlamaParse (no keys available), Docling (an
+  optional large dependency) and the Ragas script (it is checked up to the first LLM call). Their code paths are
+  covered with mocked HTTP transports. To run them live, set the keys in `.env` and run `make ragas`.
