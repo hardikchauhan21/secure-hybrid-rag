@@ -27,7 +27,7 @@ from app.text import content_terms, normalize, split_sentences
 _CITATION_RE = re.compile(r"\[(\d{1,2})\]")
 _META_SENTENCE_RE = re.compile(
     r"^(i (could not|couldn't|can't|cannot|don't|do not)|sorry|unfortunately|note:|sources?:|based on|according to "
-    r"the (provided|available))",
+    r"the (provided|available)|here (is|are) what i found|here's what i found)",
     re.IGNORECASE,
 )
 

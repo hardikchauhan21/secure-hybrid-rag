@@ -48,6 +48,7 @@ class Citation(BaseModel):
     id: str
     doc_id: str | None = None
     title: str | None = None
+    filename: str | None = None
     department: str | None = None
     classification: str | None = None
     page: int | None = None

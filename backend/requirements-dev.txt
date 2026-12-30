@@ -1,0 +1,7 @@
+-r requirements.txt
+pytest>=8.0
+ruff>=0.6
+fpdf2>=2.7          # sample corpus PDF generation
+scikit-learn>=1.4   # classifier training only (inference needs no sklearn)
+scipy>=1.11
+pyarrow>=15         # reading the HF parquet dataset

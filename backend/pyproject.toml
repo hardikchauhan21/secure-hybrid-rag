@@ -1,0 +1,28 @@
+[project]
+name = "enterprise-rag-copilot"
+version = "1.0.0"
+description = "Enterprise Agentic RAG Copilot with RBAC and guardrails"
+requires-python = ">=3.11"
+
+[project.optional-dependencies]
+docling = ["docling>=2.0"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = ["data"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF"]
+ignore = [
+  "S101",   # asserts in tests
+  "S105",   # demo password constants
+  "S311",   # random jitter for retries is not crypto
+  "RUF001", "RUF002", "RUF003",  # intentional unicode (›, …) in text
+  "B008",   # FastAPI Depends() defaults
+  "S608",   # SQL built only from internal column names, values are parameterised
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "B"]
+"scripts/*" = ["S"]

@@ -59,6 +59,7 @@ class RetrievedChunk:
             "id": self.id,
             "doc_id": p.get("doc_id"),
             "title": p.get("title"),
+            "filename": p.get("filename"),
             "department": p.get("department"),
             "classification": p.get("classification"),
             "page": p.get("page"),

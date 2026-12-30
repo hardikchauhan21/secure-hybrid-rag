@@ -109,8 +109,10 @@ def _decode_text(data: bytes) -> str:
 
 
 def _title_from_filename(filename: str) -> str:
-    stem = Path(filename).stem
-    return re.sub(r"[_\-]+", " ", stem).strip().title() or "Untitled"
+    """``fy2027_budget.xlsx`` → ``FY2027 Budget``; ``q3_report`` → ``Q3 Report``."""
+    words = re.sub(r"[_\-]+", " ", Path(filename).stem).split()
+    out = [w.upper() if any(c.isdigit() for c in w) and any(c.isalpha() for c in w) else w.capitalize() for w in words]
+    return " ".join(out) or "Untitled"
 
 
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
