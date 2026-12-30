@@ -114,7 +114,6 @@ export interface PublicConfig {
 }
 
 const BASE = import.meta.env.VITE_API_URL ?? "";
-const TOKEN_KEY = "copilot.token";
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -122,17 +121,26 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Browser session: the access token lives only in an httpOnly, SameSite=Strict cookie that
+ * JavaScript cannot read, so an XSS bug cannot steal it. The CSRF token (an HMAC of the session
+ * token) is kept in memory only and sent on state-changing requests; after a reload it is
+ * fetched again from /api/auth/session.
+ */
+let csrfToken: string | null = null;
+
 export const session = {
-  get token(): string | null {
-    return sessionStorage.getItem(TOKEN_KEY);
-  },
-  set(token: string) {
-    sessionStorage.setItem(TOKEN_KEY, token);
+  setCsrf(token: string | null) {
+    csrfToken = token;
   },
   clear() {
-    sessionStorage.removeItem(TOKEN_KEY);
+    csrfToken = null;
   },
 };
+
+function authHeaders(method: string): Record<string, string> {
+  return method !== "GET" && csrfToken ? { "X-CSRF-Token": csrfToken } : {};
+}
 
 let onUnauthorized: () => void = () => {};
 export function setUnauthorizedHandler(fn: () => void) {
@@ -141,10 +149,10 @@ export function setUnauthorizedHandler(fn: () => void) {
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
-  if (session.token) headers.set("Authorization", `Bearer ${session.token}`);
+  for (const [k, v] of Object.entries(authHeaders((init.method ?? "GET").toUpperCase()))) headers.set(k, v);
   if (init.body && !(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
-  const res = await fetch(`${BASE}${path}`, { ...init, headers });
-  if (res.status === 401 && path !== "/api/auth/login") {
+  const res = await fetch(`${BASE}${path}`, { ...init, headers, credentials: "same-origin" });
+  if (res.status === 401 && path !== "/api/auth/login" && path !== "/api/auth/session") {
     session.clear();
     onUnauthorized();
   }
@@ -163,10 +171,13 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const api = {
   login: (email: string, password: string) =>
-    request<{ access_token: string; user: User }>("/api/auth/login", {
+    request<{ csrf_token: string; user: User }>("/api/auth/login", {
       method: "POST",
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ email, password, session: "cookie" }),
     }),
+  /** Restore the cookie session after a reload (401 when there is none). */
+  restore: () =>
+    request<{ authenticated: boolean; csrf_token: string | null; user: User | null }>("/api/auth/session"),
   me: () => request<User>("/api/auth/me"),
   logout: () => request<void>("/api/auth/logout", { method: "POST" }),
   config: () => request<PublicConfig>("/api/config"),
@@ -207,7 +218,8 @@ export async function streamChat(
   try {
     res = await fetch(`${BASE}/api/chat/stream`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.token ?? ""}` },
+      headers: { "Content-Type": "application/json", ...authHeaders("POST") },
+      credentials: "same-origin",
       body: JSON.stringify(body),
       signal,
     });

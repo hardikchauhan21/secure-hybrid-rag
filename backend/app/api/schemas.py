@@ -10,6 +10,9 @@ from pydantic import BaseModel, Field, field_validator
 class LoginRequest(BaseModel):
     email: str = Field(min_length=3, max_length=254)
     password: str = Field(min_length=1, max_length=256)
+    # "cookie": browser session in an httpOnly cookie (token never exposed to JavaScript) + CSRF token.
+    # "bearer": token in the response body, for API clients and scripts.
+    session: Literal["bearer", "cookie"] = "bearer"
 
 
 class UserOut(BaseModel):
@@ -23,10 +26,17 @@ class UserOut(BaseModel):
 
 
 class LoginResponse(BaseModel):
-    access_token: str
+    access_token: str | None = None  # omitted in cookie mode
     token_type: str = "bearer"
+    csrf_token: str | None = None  # cookie mode: send as X-CSRF-Token on POST/DELETE
     expires_in: int
     user: UserOut
+
+
+class SessionResponse(BaseModel):
+    authenticated: bool
+    user: UserOut | None = None
+    csrf_token: str | None = None
 
 
 class ChatRequest(BaseModel):

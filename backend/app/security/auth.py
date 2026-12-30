@@ -8,6 +8,8 @@ than when the token expires.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import time
 import uuid
 from dataclasses import dataclass
@@ -98,6 +100,18 @@ class AuthService:
         if user["token_version"] != payload["ver"]:
             raise AuthError("Token revoked")
         return principal_from_user(user)
+
+    def csrf_token(self, access_token: str) -> str:
+        """CSRF token bound to one session token: HMAC(secret, token).
+
+        Unlike a plain double-submit cookie, an attacker who can plant cookies (e.g. from a
+        sibling subdomain) still cannot forge a matching header without the server secret.
+        """
+        return hmac.new(self.settings.jwt_secret.encode(), b"csrf|" + access_token.encode(),
+                        hashlib.sha256).hexdigest()
+
+    def verify_csrf(self, access_token: str, header_value: str) -> bool:
+        return bool(header_value) and hmac.compare_digest(self.csrf_token(access_token), header_value)
 
     def revoke_all(self, user_id: str) -> None:
         self.db.bump_token_version(user_id)

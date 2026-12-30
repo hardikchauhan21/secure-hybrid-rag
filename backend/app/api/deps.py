@@ -12,6 +12,13 @@ from app.security.rbac import Permission, Principal
 from app.services import Services
 
 _bearer = HTTPBearer(auto_error=False)
+_SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+CSRF_HEADER = "X-CSRF-Token"
+
+
+def session_cookie_name(settings) -> str:
+    # __Host- prefix: browser enforces Secure, Path=/ and no Domain (no subdomain can set or read it)
+    return "__Host-copilot_session" if settings.cookie_secure else "copilot_session"
 
 
 def get_services(request: Request) -> Services:
@@ -23,11 +30,23 @@ def get_principal(
     creds: HTTPAuthorizationCredentials | None = Depends(_bearer),
     services: Services = Depends(get_services),
 ) -> Principal:
-    if creds is None or creds.scheme.lower() != "bearer":
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not authenticated",
-                            headers={"WWW-Authenticate": "Bearer"})
+    if creds is not None and creds.scheme.lower() == "bearer":
+        token = creds.credentials  # API clients: a header is never sent automatically -> no CSRF risk
+    else:
+        token = request.cookies.get(session_cookie_name(services.settings))
+        if not token:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not authenticated",
+                                headers={"WWW-Authenticate": "Bearer"})
+        # Browsers attach cookies automatically, so state-changing requests must prove same-origin intent.
+        if request.method not in _SAFE_METHODS and not services.auth.verify_csrf(
+            token, request.headers.get(CSRF_HEADER, "")
+        ):
+            services.db.audit("csrf_rejected", severity="warning",
+                              request_id=getattr(request.state, "request_id", None),
+                              details={"path": request.url.path, "method": request.method})
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "CSRF token missing or invalid")
     try:
-        principal = services.auth.principal_from_token(creds.credentials)
+        principal = services.auth.principal_from_token(token)
     except AuthError as exc:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(exc), headers={"WWW-Authenticate": "Bearer"}) from exc
     request.state.principal = principal

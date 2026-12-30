@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     jwt_secret: str = DEV_JWT_SECRET
     jwt_algorithm: str = "HS256"
     access_token_minutes: int = 60
+    cookie_secure: bool | None = None  # Secure + __Host- cookie prefix; defaults to True in production
     seed_demo_users: bool = True
     demo_password: str = "demo1234"
     max_login_attempts: int = 5
@@ -91,6 +92,9 @@ class Settings(BaseSettings):
 
     # --- rate limiting -----------------------------------------------------
     rate_limit_per_minute: int = 30
+    login_rate_limit_per_minute: int = 20  # per client IP
+    login_rate_limit_per_account: int = 10  # per account, per 5 minutes (stuffing from many IPs)
+    redis_url: str | None = None  # e.g. redis://redis:6379/0 -> limits shared by all replicas
 
     # --- observability -----------------------------------------------------
     langsmith_tracing: bool = False
@@ -101,6 +105,8 @@ class Settings(BaseSettings):
             self.sqlite_path = self.data_dir / "copilot.db"
         if self.upload_dir is None:
             self.upload_dir = self.data_dir / "uploads"
+        if self.cookie_secure is None:
+            self.cookie_secure = self.app_env == "production"
         if self.app_env == "production":
             if self.jwt_secret == DEV_JWT_SECRET or len(self.jwt_secret) < 32:
                 raise ValueError("JWT_SECRET must be set to a random value of >= 32 chars in production")

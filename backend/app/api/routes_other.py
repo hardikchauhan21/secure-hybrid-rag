@@ -2,10 +2,18 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile, status
 
-from app.api.deps import get_principal, get_services, require
-from app.api.schemas import DocumentOut, IngestResponse, LoginRequest, LoginResponse, RestrictedTermIn, UserOut
+from app.api.deps import get_principal, get_services, require, session_cookie_name
+from app.api.schemas import (
+    DocumentOut,
+    IngestResponse,
+    LoginRequest,
+    LoginResponse,
+    RestrictedTermIn,
+    SessionResponse,
+    UserOut,
+)
 from app.ingestion.parsers import UnsupportedDocument
 from app.ingestion.pipeline import DuplicateDocument
 from app.security.auth import AuthError, principal_from_user
@@ -19,9 +27,12 @@ admin_router = APIRouter(prefix="/api/admin", tags=["admin"])
 
 # ------------------------------------------------------------------------ auth
 @auth_router.post("/login", response_model=LoginResponse)
-def login(body: LoginRequest, request: Request, services: Services = Depends(get_services)) -> LoginResponse:
+def login(body: LoginRequest, request: Request, response: Response,
+          services: Services = Depends(get_services)) -> LoginResponse:
     ip = request.client.host if request.client else "unknown"
     allowed, retry = request.app.state.login_limiter.check(ip)
+    if allowed:
+        allowed, retry = request.app.state.account_limiter.check(body.email.lower()[:254])
     if not allowed:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many login attempts",
                             headers={"Retry-After": str(int(retry) + 1)})
@@ -35,8 +46,15 @@ def login(body: LoginRequest, request: Request, services: Services = Depends(get
     principal = principal_from_user(user)
     services.db.audit("login", user_id=user["id"], user_email=user["email"],
                       request_id=getattr(request.state, "request_id", None), details={"ip": ip})
-    return LoginResponse(access_token=token.access_token, expires_in=token.expires_in,
-                         user=UserOut(**principal.to_dict()))
+    user_out = UserOut(**principal.to_dict())
+    if body.session == "cookie":
+        settings = services.settings
+        response.set_cookie(session_cookie_name(settings), token.access_token, max_age=token.expires_in,
+                            path="/", secure=bool(settings.cookie_secure), httponly=True, samesite="strict")
+        response.headers["Cache-Control"] = "no-store"
+        return LoginResponse(csrf_token=services.auth.csrf_token(token.access_token),
+                             expires_in=token.expires_in, user=user_out)
+    return LoginResponse(access_token=token.access_token, expires_in=token.expires_in, user=user_out)
 
 
 @auth_router.get("/me", response_model=UserOut)
@@ -44,10 +62,33 @@ def me(principal: Principal = Depends(get_principal)) -> UserOut:
     return UserOut(**principal.to_dict())
 
 
+@auth_router.get("/session", response_model=SessionResponse)
+def session(response: Response, request: Request, services: Services = Depends(get_services)) -> SessionResponse:
+    """Restore a cookie session after a page reload: the user and the session's CSRF token.
+
+    Safe as a GET: the CSRF token is derived from the httpOnly cookie, and a cross-site page
+    cannot read this response (no CORS credentials, SameSite=Strict cookie).
+    """
+    response.headers["Cache-Control"] = "no-store"
+    token = request.cookies.get(session_cookie_name(services.settings))
+    if not token:
+        return SessionResponse(authenticated=False)
+    try:
+        principal = services.auth.principal_from_token(token)
+    except AuthError:
+        return SessionResponse(authenticated=False)
+    return SessionResponse(authenticated=True, user=UserOut(**principal.to_dict()),
+                           csrf_token=services.auth.csrf_token(token))
+
+
 @auth_router.post("/logout", status_code=204)
-def logout(principal: Principal = Depends(get_principal), services: Services = Depends(get_services)) -> None:
-    """Revokes *all* tokens of the user (token-version bump)."""
+def logout(response: Response, principal: Principal = Depends(get_principal),
+           services: Services = Depends(get_services)) -> None:
+    """Revokes *all* tokens of the user (token-version bump) and clears the session cookie."""
     services.auth.revoke_all(principal.user_id)
+    settings = services.settings
+    response.delete_cookie(session_cookie_name(settings), path="/", secure=bool(settings.cookie_secure),
+                           httponly=True, samesite="strict")
 
 
 # ------------------------------------------------------------------- documents

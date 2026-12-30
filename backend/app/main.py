@@ -17,7 +17,7 @@ from fastapi.responses import JSONResponse, Response
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from app import __version__
-from app.api.ratelimit import RateLimiter
+from app.api.ratelimit import build_rate_limiter
 from app.api.routes_chat import router as chat_router
 from app.api.routes_other import admin_router, auth_router, docs_router
 from app.config import Settings, get_settings
@@ -66,15 +66,26 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
         docs_url="/docs" if settings.app_env != "production" else None,
         redoc_url=None,
     )
-    app.state.chat_limiter = RateLimiter(settings.rate_limit_per_minute, 60)
-    app.state.login_limiter = RateLimiter(20, 60)
+    redis_client = None
+    if settings.redis_url:
+        import redis
+
+        redis_client = redis.Redis.from_url(settings.redis_url, socket_timeout=0.5, socket_connect_timeout=0.5)
+    app.state.redis = redis_client
+    app.state.chat_limiter = build_rate_limiter(settings.redis_url, settings.rate_limit_per_minute, 60,
+                                                "rl:chat", client=redis_client)
+    # login: per source IP (spraying) and per account (credential stuffing from many IPs)
+    app.state.login_limiter = build_rate_limiter(settings.redis_url, settings.login_rate_limit_per_minute, 60,
+                                                 "rl:login-ip", client=redis_client)
+    app.state.account_limiter = build_rate_limiter(settings.redis_url, settings.login_rate_limit_per_account, 300,
+                                                   "rl:login-acct", client=redis_client)
 
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_credentials=False,
         allow_methods=["GET", "POST", "DELETE"],
-        allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-ID", "X-CSRF-Token"],
     )
 
     @app.middleware("http")
@@ -118,7 +129,16 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
         except Exception as exc:  # pragma: no cover - infra failure path
             return JSONResponse({"status": "unavailable", "error": type(exc).__name__}, status_code=503)
         INDEXED_CHUNKS.set(chunks)
-        return JSONResponse({"status": "ready", "indexed_chunks": chunks})
+        body: dict = {"status": "ready", "indexed_chunks": chunks}
+        if request.app.state.redis is not None:
+            # limits degrade to per-process when Redis is down, so report it without failing readiness
+            try:
+                body["rate_limit_backend"] = "redis" if request.app.state.redis.ping() else "memory-fallback"
+            except Exception:
+                body["rate_limit_backend"] = "memory-fallback"
+        else:
+            body["rate_limit_backend"] = "memory"
+        return JSONResponse(body)
 
     @app.get("/metrics", tags=["ops"], include_in_schema=False)
     def metrics() -> Response:

@@ -23,7 +23,7 @@ export default function Login({ config, onLogin }: { config: PublicConfig | null
     try {
       const creds = override ?? { email, password };
       const res = await api.login(creds.email, creds.password);
-      session.set(res.access_token);
+      session.setCsrf(res.csrf_token);
       onLogin(res.user);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Cannot reach the server");

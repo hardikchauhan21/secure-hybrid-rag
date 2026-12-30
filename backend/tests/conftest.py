@@ -64,5 +64,22 @@ def tokens(client) -> dict:
     return out
 
 
+@pytest.fixture
+def make_app_client(tmp_path):
+    """Fresh app + services (no corpus) with setting overrides, for tests that change global state."""
+    clients = []
+
+    def _make(**overrides):
+        svc = build_services(make_settings(tmp_path, **overrides), embedder=HashEmbedder())
+        c = TestClient(create_app(svc.settings, services=svc))
+        c.__enter__()
+        clients.append(c)
+        return c, svc
+
+    yield _make
+    for c in clients:
+        c.__exit__(None, None, None)
+
+
 def auth(token: str) -> dict:
     return {"Authorization": f"Bearer {token}"}
