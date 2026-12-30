@@ -165,6 +165,13 @@ def audit_log(limit: int = 100, offset: int = 0, event_type: str | None = None, 
                                   event_type=event_type, blocked=blocked)
 
 
+@admin_router.get("/audit/verify")
+def verify_audit(_: Principal = Depends(require(Permission.VIEW_AUDIT)),
+                 services: Services = Depends(get_services)) -> dict:
+    """Recompute the audit hash chain: detects edited, deleted or re-ordered audit rows."""
+    return services.db.verify_audit_chain()
+
+
 @admin_router.get("/stats")
 def stats(_: Principal = Depends(require(Permission.VIEW_AUDIT)),
           services: Services = Depends(get_services)) -> dict:

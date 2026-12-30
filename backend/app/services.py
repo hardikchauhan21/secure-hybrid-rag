@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import logging
 from dataclasses import dataclass
 
@@ -22,6 +24,7 @@ from app.guardrails.output import OutputGuard
 from app.ingestion.pipeline import IngestionService
 from app.llm.client import OpenAICompatibleLLM, build_llm
 from app.retrieval.embeddings import build_embedder
+from app.retrieval.reranker import build_reranker
 from app.retrieval.vectorstore import QdrantStore
 from app.security.auth import AuthService
 from app.security.passwords import hash_password
@@ -72,7 +75,9 @@ def seed(db: Database, settings: Settings) -> None:
 
 def build_services(settings: Settings, *, embedder=None, llm=None, web_search=None) -> Services:
     settings.data_dir.mkdir(parents=True, exist_ok=True)
-    db = Database(settings.sqlite_path)
+    # audit-chain key derived from the server secret, so it never lives in the database itself
+    audit_key = hmac.new(settings.jwt_secret.encode(), b"audit-log-chain", hashlib.sha256).digest()
+    db = Database(settings.sqlite_path, audit_key=audit_key)
     seed(db, settings)
 
     embedder = embedder or build_embedder(settings.embedding_provider, settings.embedding_model)
@@ -83,6 +88,8 @@ def build_services(settings: Settings, *, embedder=None, llm=None, web_search=No
                         api_key=settings.qdrant_api_key, path=qdrant_path)
 
     llm = llm if llm is not None else build_llm(settings)
+    # cross-encoder only alongside a neural embedder (the hash fallback means "no model downloads")
+    reranker = build_reranker(settings.reranker_model, "hash" if embedder.name.startswith("hash") else "fastembed")
     detector = InjectionDetector(settings.injection_threshold,
                                  ml_only_threshold=settings.injection_ml_only_threshold, embedder=embedder)
     web = web_search or build_web_search(settings.web_search_provider, settings.tavily_api_key)
@@ -92,11 +99,11 @@ def build_services(settings: Settings, *, embedder=None, llm=None, web_search=No
         detector=detector,
         output_guard=OutputGuard(redact_low_risk_pii=settings.redact_contact_pii_in_output),
         router=Router(llm),
-        grader=Grader(llm, embedder.name, settings.min_relevance_score),
+        grader=Grader(llm, embedder.name, settings.min_relevance_score, reranker=reranker),
         rewriter=Rewriter(llm),
         contextualizer=Contextualizer(llm),
         generator=Generator(llm, settings.llm_temperature, settings.llm_max_tokens, embedder=embedder,
-                            extractive=ExtractiveParams(min_score=settings.extractive_min_score)),
+                            extractive=ExtractiveParams(min_score=settings.extractive_min_score), reranker=reranker),
         judge=InjectionJudge(llm),
         web_search=web,
         restricted_terms=db.list_restricted_terms,

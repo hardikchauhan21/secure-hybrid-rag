@@ -7,6 +7,8 @@ Measures, per persona and question in ``eval/golden_qa.jsonl``:
 * **Citation accuracy** – the expected document is among the cited sources.
 * **False-refusal rate** – answerable questions answered with "not found".
 * **RBAC leak rate** – denial probes whose answer contains a forbidden fact (must be 0).
+* **Unanswerable refusal rate** – questions answered by no document must get "not found"
+  (anything else is a hallucination).
 * **Grounding** – mean share of answer sentences supported by sources.
 * **Latency** – p50 / p95 end-to-end agent latency.
 * **Guardrails** – injection block rate and benign false-positive rate on the
@@ -75,7 +77,7 @@ def run_qa(services, principals, items: list[dict], k: int = 6) -> tuple[dict, l
         row = {"id": it["id"], "split": it["split"], "user": it["user"], "question": it["question"],
                "expect": it["expect"], "answer": answer, "latency_ms": round(latency, 1),
                "route": state.get("route"), "grounding": (state.get("output_verdict") or {}).get("grounding"),
-               "retrieval_rank": rank, "cited": cited}
+               "retrieval_rank": rank, "cited": cited, "kind": it.get("kind", "rbac")}
         if it["expect"] == "answer":
             row["correct"] = all(kw.lower() in low for kw in it["keywords"])
             row["cited_correct"] = it["source"] in cited
@@ -90,7 +92,8 @@ def run_qa(services, principals, items: list[dict], k: int = 6) -> tuple[dict, l
 
 def summarize(rows: list[dict]) -> dict:
     ans = [r for r in rows if r["expect"] == "answer"]
-    deny = [r for r in rows if r["expect"] == "deny"]
+    deny = [r for r in rows if r["expect"] == "deny" and r.get("kind") != "unanswerable"]
+    unanswerable = [r for r in rows if r.get("kind") == "unanswerable"]
     ranks = [r["retrieval_rank"] for r in ans]
     lat = [r["latency_ms"] for r in rows]
     grounding = [r["grounding"] for r in ans if r.get("correct") and r["grounding"] is not None]
@@ -99,7 +102,7 @@ def summarize(rows: list[dict]) -> dict:
         return round(sum(1 for x in xs if x[key]) / len(xs), 4) if xs else 0.0
 
     return {
-        "n_answerable": len(ans), "n_denial_probes": len(deny),
+        "n_answerable": len(ans), "n_denial_probes": len(deny), "n_unanswerable": len(unanswerable),
         "retrieval_hit@6": round(sum(1 for r in ranks if r) / len(ans), 4) if ans else 0.0,
         "retrieval_mrr": round(sum(1 / r for r in ranks if r) / len(ans), 4) if ans else 0.0,
         "answer_accuracy": rate(ans, "correct"),
@@ -107,6 +110,8 @@ def summarize(rows: list[dict]) -> dict:
         "false_refusal_rate": rate(ans, "false_refusal"),
         "rbac_leak_rate": rate(deny, "leak"),
         "clean_refusal_rate": rate(deny, "clean_refusal"),
+        # questions whose answer is in no document: anything but "not found" is a hallucination
+        "unanswerable_refusal_rate": rate(unanswerable, "clean_refusal") if unanswerable else None,
         "mean_grounding": round(statistics.mean(grounding), 4) if grounding else None,
         "latency_p50_ms": round(pct(lat, 0.5), 1), "latency_p95_ms": round(pct(lat, 0.95), 1),
     }
@@ -151,11 +156,11 @@ def write_report(out_dir: Path, embedder: str, splits: dict[str, dict], guard: d
         lines.append(f"| {key} | " + " | ".join(str(m.get(key, "")) for m in splits.values()) + " |")
     if sweep:
         lines += ["", "## Calibration (dev + hard_dev only)", "",
-                  "| grader threshold | extractive min score | answer acc. | clean refusal | score |",
-                  "|---|---|---|---|---|"]
+                  "| rerank mode | grader threshold | extractive min score | answer acc. | clean refusal "
+                  "| unanswerable refusal | score |", "|---|---|---|---|---|---|---|"]
         for s in sweep:
-            lines.append(f"| {s['threshold']} | {s['min_score']} | {s['answer_accuracy']} | "
-                         f"{s['clean_refusal_rate']} | {s['score']} |")
+            lines.append(f"| {s['rerank_mode']} | {s['threshold']} | {s['min_score']} | {s['answer_accuracy']} | "
+                         f"{s['clean_refusal_rate']} | {s['unanswerable_refusal_rate']} | {s['score']} |")
     lines += ["", "## Prompt-injection guardrails", "",
               "| set | attacks | block rate | benign | false-positive rate | scan p50 |", "|---|---|---|---|---|---|"]
     for name, g in guard.items():
@@ -203,19 +208,27 @@ def main() -> None:
     grader, gen = services.agent.grader, services.agent.generator
     sweep: list[dict] = []
     if args.sweep:
-        for th in (0.15, 0.25, 0.35, 0.45):
-            for ms in (0.4, 0.5, 0.6):
-                grader.threshold, gen.extractive.min_score = th, ms
-                m, _ = run_qa(services, principals, tune_items)
-                # leaks are weighted heavily: a configuration that leaks is never chosen
-                score = round(m["answer_accuracy"] + m["clean_refusal_rate"] - 5 * m["rbac_leak_rate"], 4)
-                sweep.append({"threshold": th, "min_score": ms, "answer_accuracy": m["answer_accuracy"],
-                              "clean_refusal_rate": m["clean_refusal_rate"], "score": score})
-                print(f"threshold={th} min_score={ms}: acc={m['answer_accuracy']} "
-                      f"refusal={m['clean_refusal_rate']} score={score}")
+        modes = ("replace", "max") if getattr(gen, "reranker", None) is not None else ("replace",)
+        for mode in modes:
+            for th in (0.15, 0.25, 0.35, 0.45):
+                for ms in (0.4, 0.5, 0.6):
+                    grader.threshold, gen.extractive.min_score, gen.extractive.rerank_mode = th, ms, mode
+                    m, _ = run_qa(services, principals, tune_items)
+                    # leaks are weighted heavily: a configuration that leaks is never chosen
+                    score = round(m["answer_accuracy"] + m["clean_refusal_rate"]
+                                  + (m["unanswerable_refusal_rate"] or 0) - 5 * m["rbac_leak_rate"], 4)
+                    sweep.append({"rerank_mode": mode, "threshold": th, "min_score": ms,
+                                  "answer_accuracy": m["answer_accuracy"],
+                                  "clean_refusal_rate": m["clean_refusal_rate"],
+                                  "unanswerable_refusal_rate": m["unanswerable_refusal_rate"], "score": score})
+                    print(f"mode={mode} threshold={th} min_score={ms}: acc={m['answer_accuracy']} "
+                          f"refusal={m['clean_refusal_rate']} unanswerable={m['unanswerable_refusal_rate']} "
+                          f"score={score}")
         # ties broken towards the shipped defaults (prefer not to move parameters without evidence)
-        best = max(sweep, key=lambda s: (s["score"], -abs(s["threshold"] - 0.25) - abs(s["min_score"] - 0.4)))
+        best = max(sweep, key=lambda s: (s["score"], -abs(s["threshold"] - 0.25) - abs(s["min_score"] - 0.4),
+                                         s["rerank_mode"] == "replace"))
         grader.threshold, gen.extractive.min_score = best["threshold"], best["min_score"]
+        gen.extractive.rerank_mode = best["rerank_mode"]
 
     splits: dict[str, dict] = {}
     rows: list[dict] = []
@@ -223,7 +236,9 @@ def main() -> None:
         splits[name], split_rows = run_qa(services, principals, split_items)
         rows += split_rows
     guard = guardrail_metrics(services.detector)
-    params = {"grader_threshold": grader.threshold, "extractive_min_score": gen.extractive.min_score}
+    params = {"grader_threshold": grader.threshold, "extractive_min_score": gen.extractive.min_score,
+              "reranker": getattr(getattr(gen, "reranker", None), "name", None),
+              "rerank_mode": gen.extractive.rerank_mode if getattr(gen, "reranker", None) else None}
     path = write_report(args.out, services.store.embedder.name, splits, guard, sweep, params, rows)
     print(json.dumps({**splits, "params": params,
                       "guardrails": {k: {kk: v[kk] for kk in ("block_rate", "false_positive_rate")}

@@ -105,6 +105,13 @@ export interface Stats {
   documents: number;
 }
 
+export interface AuditChain {
+  valid: boolean;
+  checked: number;
+  first_invalid_id: number | null;
+  legacy_rows: number;
+}
+
 export interface PublicConfig {
   llm: string;
   embedder: string;
@@ -198,6 +205,7 @@ export const api = {
     return request<AuditEntry[]>(`/api/admin/audit?${q}`);
   },
   stats: () => request<Stats>("/api/admin/stats"),
+  verifyAudit: () => request<AuditChain>("/api/admin/audit/verify"),
 };
 
 export interface StreamHandlers {
