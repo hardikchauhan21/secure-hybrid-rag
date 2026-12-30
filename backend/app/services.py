@@ -1,0 +1,108 @@
+"""Composition root: builds every service once from ``Settings``."""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+
+from app.agent.components import Contextualizer, Generator, Grader, InjectionJudge, Rewriter, Router
+from app.agent.graph import CopilotAgent
+from app.config import Settings
+from app.db import Database
+from app.guardrails.injection import InjectionDetector
+from app.guardrails.output import OutputGuard
+from app.ingestion.pipeline import IngestionService
+from app.llm.client import OpenAICompatibleLLM, build_llm
+from app.retrieval.embeddings import build_embedder
+from app.retrieval.vectorstore import QdrantStore
+from app.security.auth import AuthService
+from app.security.passwords import hash_password
+from app.tools.web_search import build_web_search
+
+logger = logging.getLogger(__name__)
+
+DEMO_USERS = [
+    # email, name, role, departments, clearance
+    ("admin@helix.example", "Ada Admin", "admin", ["company"], "restricted"),
+    ("alice@helix.example", "Alice Finance", "manager", ["finance"], "confidential"),
+    ("bob@helix.example", "Bob People", "manager", ["hr"], "restricted"),
+    ("carol@helix.example", "Carol Engineer", "employee", ["engineering"], "internal"),
+    ("dave@helix.example", "Dave Sales", "employee", ["sales"], "confidential"),
+    ("erin@helix.example", "Erin Intern", "employee", [], "internal"),
+]
+
+# Sensitive terms that must never reach users outside their scope (see OutputGuard).
+DEFAULT_RESTRICTED_TERMS = [
+    ("Project Falcon", "finance", "confidential"),
+    ("Brightwave Analytics", "finance", "confidential"),
+    ("Orion Platform", "engineering", "internal"),
+]
+
+
+@dataclass
+class Services:
+    settings: Settings
+    db: Database
+    store: QdrantStore
+    llm: OpenAICompatibleLLM | None
+    detector: InjectionDetector
+    auth: AuthService
+    ingestion: IngestionService
+    agent: CopilotAgent
+    web_search_name: str
+
+
+def seed(db: Database, settings: Settings) -> None:
+    if settings.seed_demo_users:
+        for email, name, role, depts, clearance in DEMO_USERS:
+            if db.get_user_by_email(email) is None:
+                db.create_user(email, name, hash_password(settings.demo_password), role, depts, clearance)
+    if not db.list_restricted_terms():
+        for term, dept, cls in DEFAULT_RESTRICTED_TERMS:
+            db.add_restricted_term(term, dept, cls)
+
+
+def build_services(settings: Settings, *, embedder=None, llm=None, web_search=None) -> Services:
+    settings.data_dir.mkdir(parents=True, exist_ok=True)
+    db = Database(settings.sqlite_path)
+    seed(db, settings)
+
+    embedder = embedder or build_embedder(settings.embedding_provider, settings.embedding_model)
+    qdrant_path = None
+    if not settings.qdrant_url:
+        qdrant_path = str(settings.qdrant_path or settings.data_dir / "qdrant") if settings.app_env != "test" else None
+    store = QdrantStore(embedder, settings.qdrant_collection, url=settings.qdrant_url,
+                        api_key=settings.qdrant_api_key, path=qdrant_path)
+
+    llm = llm if llm is not None else build_llm(settings)
+    detector = InjectionDetector(settings.injection_threshold)
+    web = web_search or build_web_search(settings.web_search_provider, settings.tavily_api_key)
+
+    agent = CopilotAgent(
+        store=store,
+        detector=detector,
+        output_guard=OutputGuard(redact_low_risk_pii=settings.redact_contact_pii_in_output),
+        router=Router(llm),
+        grader=Grader(llm, embedder.name, settings.min_relevance_score),
+        rewriter=Rewriter(llm),
+        contextualizer=Contextualizer(llm),
+        generator=Generator(llm, settings.llm_temperature, settings.llm_max_tokens),
+        judge=InjectionJudge(llm),
+        web_search=web,
+        restricted_terms=db.list_restricted_terms,
+        top_k=settings.retrieval_top_k,
+        candidates=settings.retrieval_candidates,
+        max_rewrites=settings.max_query_rewrites,
+        max_query_chars=settings.max_query_chars,
+        web_max_results=settings.web_max_results,
+        min_grounding=settings.min_grounding_score,
+    )
+    ingestion = IngestionService(
+        db, store, detector, upload_dir=settings.upload_dir, chunk_size=settings.chunk_size_words,
+        chunk_overlap=settings.chunk_overlap_words, max_upload_mb=settings.max_upload_mb,
+        pdf_parser=settings.pdf_parser, llama_key=settings.llama_cloud_api_key,
+    )
+    logger.info("services ready: llm=%s embedder=%s web=%s", llm.name if llm else "offline", embedder.name,
+                getattr(web, "name", "?"))
+    return Services(settings, db, store, llm, detector, AuthService(db, settings), ingestion, agent,
+                    getattr(web, "name", "?"))

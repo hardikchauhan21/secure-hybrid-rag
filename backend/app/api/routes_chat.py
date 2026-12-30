@@ -1,0 +1,171 @@
+"""Chat, streaming, conversations and feedback endpoints."""
+
+from __future__ import annotations
+
+import json
+import logging
+import time
+from collections.abc import Iterator
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import StreamingResponse
+
+from app.api.deps import get_services, require
+from app.api.ratelimit import RateLimiter
+from app.api.schemas import ChatRequest, ChatResponse, FeedbackRequest
+from app.guardrails import pii
+from app.observability.metrics import observe_agent_run
+from app.security.rbac import Permission, Principal
+from app.services import Services
+
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/api", tags=["chat"])
+
+
+def _limiter(request: Request) -> RateLimiter:
+    return request.app.state.chat_limiter
+
+
+def _check_rate(request: Request, principal: Principal) -> None:
+    allowed, retry = _limiter(request).check(principal.user_id)
+    if not allowed:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Rate limit exceeded",
+                            headers={"Retry-After": str(int(retry) + 1)})
+
+
+def _prepare(services: Services, principal: Principal, body: ChatRequest) -> tuple[str, list[dict]]:
+    if body.conversation_id:
+        conv = services.db.get_conversation(body.conversation_id, principal.user_id)
+        if conv is None:  # also covers other users' conversations (no IDOR, no existence oracle)
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Conversation not found")
+        conv_id = conv["id"]
+    else:
+        title, _ = pii.redact(body.question, include_low_risk=True)
+        conv_id = services.db.create_conversation(principal.user_id, title[:80])
+    n = services.settings.history_turns * 2
+    history = [
+        {"role": m["role"], "content": m["content"]}
+        for m in services.db.get_messages(conv_id, limit=n)
+        if not m["metadata"].get("blocked")  # never feed refused turns back into the model
+    ]
+    return conv_id, history
+
+
+def _finalize(services: Services, request: Request, principal: Principal, conv_id: str, state: dict,
+              started: float) -> ChatResponse:
+    latency_ms = round((time.perf_counter() - started) * 1000, 1)
+    verdict = state.get("output_verdict") or {}
+    blocked = bool(state.get("blocked"))
+    meta = {
+        "citations": state.get("citations", []), "route": state.get("route"), "blocked": blocked,
+        "events": state.get("events", []), "trace": state.get("trace", []), "grounding": verdict.get("grounding"),
+        "generation_mode": state.get("generation_mode"),
+    }
+    stored_question = state.get("question", "")
+    services.db.add_message(conv_id, "user", stored_question, {"blocked": blocked})
+    message_id = services.db.add_message(conv_id, "assistant", state.get("answer", ""), meta)
+    request_id = getattr(request.state, "request_id", None)
+    services.db.audit(
+        "chat", severity="warning" if blocked else "info", request_id=request_id, user_id=principal.user_id,
+        user_email=principal.email, query=pii.redact(stored_question)[0], route=state.get("route"),
+        blocked=blocked, reasons=[e["type"] for e in state.get("events", [])],
+        doc_ids=sorted({c["doc_id"] for c in state.get("citations", []) if c.get("doc_id")}),
+        latency_ms=latency_ms,
+        details={"input": state.get("input_verdict"), "output": verdict, "mode": state.get("generation_mode")},
+    )
+    for event in state.get("events", []):
+        if event["type"] in {"input_blocked", "output_blocked", "rbac_violation_prevented", "context_quarantined",
+                             "web_egress_blocked"}:
+            services.db.audit(f"security.{event['type']}", severity="warning", request_id=request_id,
+                              user_id=principal.user_id, user_email=principal.email, blocked=True, details=event)
+    observe_agent_run(state, latency_ms / 1000)
+    return ChatResponse(
+        conversation_id=conv_id, message_id=message_id, answer=state.get("answer", ""),
+        citations=state.get("citations", []), route=state.get("route"), route_reason=state.get("route_reason"),
+        blocked=blocked, block_reason=state.get("block_reason") or None,
+        generation_mode=state.get("generation_mode"), grounding=verdict.get("grounding"),
+        events=state.get("events", []), trace=state.get("trace", []), input_verdict=state.get("input_verdict"),
+        latency_ms=latency_ms,
+    )
+
+
+@router.post("/chat", response_model=ChatResponse)
+def chat(body: ChatRequest, request: Request, principal: Principal = Depends(require(Permission.CHAT)),
+         services: Services = Depends(get_services)) -> ChatResponse:
+    _check_rate(request, principal)
+    started = time.perf_counter()
+    conv_id, history = _prepare(services, principal, body)
+    state = services.agent.invoke(principal, body.question, history=history, allow_web=body.allow_web,
+                                  request_id=getattr(request.state, "request_id", ""))
+    return _finalize(services, request, principal, conv_id, state, started)
+
+
+def _sse(event: str, data: dict) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, default=str)}\n\n"
+
+
+@router.post("/chat/stream")
+def chat_stream(body: ChatRequest, request: Request, principal: Principal = Depends(require(Permission.CHAT)),
+                services: Services = Depends(get_services)) -> StreamingResponse:
+    """Server-Sent Events: ``step`` per agent node, then ``token`` chunks, then ``final``.
+
+    The answer is only released *after* the output guardrails ran, so a partially
+    streamed answer can never leak something the guard would have blocked.
+    """
+    _check_rate(request, principal)
+    started = time.perf_counter()
+    conv_id, history = _prepare(services, principal, body)
+
+    def events() -> Iterator[str]:
+        final_state: dict = {}
+        try:
+            yield _sse("start", {"conversation_id": conv_id})
+            for node, update in services.agent.stream(principal, body.question, history=history,
+                                                      allow_web=body.allow_web,
+                                                      request_id=getattr(request.state, "request_id", "")):
+                if node == "__final__":
+                    final_state = update
+                    continue
+                for step in update.get("trace", []):
+                    yield _sse("step", step)
+            response = _finalize(services, request, principal, conv_id, final_state, started)
+            answer = response.answer
+            for i in range(0, len(answer), 24):
+                yield _sse("token", {"text": answer[i:i + 24]})
+            yield _sse("final", response.model_dump())
+        except Exception:
+            logger.exception("streaming chat failed")
+            yield _sse("error", {"detail": "Internal error while answering"})
+
+    return StreamingResponse(events(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@router.get("/conversations")
+def list_conversations(principal: Principal = Depends(require(Permission.CHAT)),
+                       services: Services = Depends(get_services)) -> list[dict]:
+    return services.db.list_conversations(principal.user_id)
+
+
+@router.get("/conversations/{conversation_id}")
+def get_conversation(conversation_id: str, principal: Principal = Depends(require(Permission.CHAT)),
+                     services: Services = Depends(get_services)) -> dict:
+    conv = services.db.get_conversation(conversation_id, principal.user_id)
+    if conv is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Conversation not found")
+    return {**conv, "messages": services.db.get_messages(conversation_id)}
+
+
+@router.delete("/conversations/{conversation_id}", status_code=204)
+def delete_conversation(conversation_id: str, principal: Principal = Depends(require(Permission.CHAT)),
+                        services: Services = Depends(get_services)) -> None:
+    if not services.db.delete_conversation(conversation_id, principal.user_id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Conversation not found")
+
+
+@router.post("/feedback", status_code=204)
+def feedback(body: FeedbackRequest, principal: Principal = Depends(require(Permission.CHAT)),
+             services: Services = Depends(get_services)) -> None:
+    if services.db.message_owner(body.message_id) != principal.user_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Message not found")
+    services.db.upsert_feedback(body.message_id, principal.user_id, body.rating, body.comment)
