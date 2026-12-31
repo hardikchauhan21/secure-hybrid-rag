@@ -1,0 +1,87 @@
+{
+ "summary": {
+  "faithfulness": 1.0,
+  "faithfulness_scored": 6,
+  "answer_relevancy": 0.8534,
+  "answer_relevancy_scored": 6,
+  "llm_context_precision_without_reference": 0.9583,
+  "llm_context_precision_without_reference_scored": 6,
+  "keyword_answer_accuracy": 1.0,
+  "n": 6
+ },
+ "rows": [
+  {
+   "user_input": "How many unused PTO days carry over to next year?",
+   "retrieved_contexts": [
+    "New employees receive 20 days of paid time off (PTO) per year. After three years of service the allowance increases to 25 days per year.\nUp to 5 unused PTO days carry over to the next calendar year; any additional unused days expire on December 31.\nHelix observes 11 paid company holidays each year, published in the annual holiday calendar.",
+    "Expense reports must be submitted within 30 days of the purchase through the expense portal.\nAny single expense above $500 requires manager approval before reimbursement. Reimbursements are paid in the next payroll cycle.",
+    "Helix follows a hybrid model: employees work from the office on Tuesday, Wednesday and Thursday and may work remotely on Monday and Friday.\nFully remote employees receive a remote work stipend of $75 per month for internet and home office costs."
+   ],
+   "response": "Unused PTO days carry over to the next calendar year up to a maximum of 5 unused days.",
+   "faithfulness": 1.0,
+   "answer_relevancy": 0.8829014879973572,
+   "llm_context_precision_without_reference": 0.9999999999
+  },
+  {
+   "user_input": "What is the remote work stipend?",
+   "retrieved_contexts": [
+    "Helix follows a hybrid model: employees work from the office on Tuesday, Wednesday and Thursday and may work remotely on Monday and Friday.\nFully remote employees receive a remote work stipend of $75 per month for internet and home office costs.",
+    "New employees receive 20 days of paid time off (PTO) per year. After three years of service the allowance increases to 25 days per year.\nUp to 5 unused PTO days carry over to the next calendar year; any additional unused days expire on December 31.\nHelix observes 11 paid company holidays each year, published in the annual holiday calendar."
+   ],
+   "response": "The remote work stipend for fully remote employees at Helix Dynamics is $75 per month for internet and home office costs.",
+   "faithfulness": 1.0,
+   "answer_relevancy": 0.8428413280863207,
+   "llm_context_precision_without_reference": 0.9999999999
+  },
+  {
+   "user_input": "What is the maximum value of a gift I can accept from a vendor?",
+   "retrieved_contexts": [
+    "Employees may accept gifts from vendors or customers only up to a value of $100. Gifts above $100 must be declined or reported to Legal.\nSuspected phishing emails must be reported with the Report Phishing button or forwarded to security@helix.example.",
+    "The shipping partner API allows 600 requests per minute per API key. Webhooks are retried up to 8 times with exponential backoff."
+   ],
+   "response": "According to the Helix Dynamics Employee Handbook, employees may accept gifts from vendors or customers only up to a value of $100. Gifts above $100 must be declined or reported to Legal.",
+   "faithfulness": 1.0,
+   "answer_relevancy": 0.8486920242645808,
+   "llm_context_precision_without_reference": 0.9999999999
+  },
+  {
+   "user_input": "Which expenses need manager approval?",
+   "retrieved_contexts": [
+    "Expense reports must be submitted within 30 days of the purchase through the expense portal.\nAny single expense above $500 requires manager approval before reimbursement. Reimbursements are paid in the next payroll cycle.",
+    "Sales managers may approve discounts of up to 15 percent. Discounts above 15 percent require approval from the VP of Sales.\nMulti-year contracts may include an additional 5 percent discount when paid annually in advance.",
+    "Helix follows a hybrid model: employees work from the office on Tuesday, Wednesday and Thursday and may work remotely on Monday and Friday.\nFully remote employees receive a remote work stipend of $75 per month for internet and home office costs.",
+    "Refunds beyond the standard 30-day policy require approval from the Head of Customer Success."
+   ],
+   "response": "According to the Helix Dynamics Employee Handbook, any single expense above $500 requires manager approval before reimbursement.",
+   "faithfulness": 1.0,
+   "answer_relevancy": 0.6712592475287426,
+   "llm_context_precision_without_reference": 0.9166666666361111
+  },
+  {
+   "user_input": "Can I paste confidential data into public AI chatbots?",
+   "retrieved_contexts": [
+    "Employees may use Helix Copilot for internal questions. Public AI chatbots must never receive confidential or restricted data.",
+    "Helix uses four classification levels: public, internal, confidential and restricted.\nInternal information may be shared with any employee. Confidential information is limited to the owning department.\nRestricted information is limited to named individuals with restricted clearance.",
+    "Write specific questions, include the time period you care about, and always verify cited sources before sharing an answer externally."
+   ],
+   "response": "No, according to the Responsible AI Usage Policy, public AI chatbots must never receive confidential or restricted data.",
+   "faithfulness": 1.0,
+   "answer_relevancy": 0.8770663170904718,
+   "llm_context_precision_without_reference": 0.9999999999
+  },
+  {
+   "user_input": "What was total revenue in Q3 2026?",
+   "retrieved_contexts": [
+    "Helix Dynamics delivered total revenue of $48.2 million in Q3 2026, an increase of 18 percent year over year.\nGross margin was 71.4 percent and operating margin improved to 12.6 percent, up from 10.9 percent in Q2 2026.",
+    "Cash and equivalents ended the quarter at $96.5 million. For Q4 2026 we expect revenue between $50 million and $52 million. Key risks include enterprise deal slippage and foreign exchange volatility in EMEA.",
+    "North America revenue was $27.9 million. EMEA revenue was $14.1 million. APAC revenue was $6.2 million and grew fastest at 31 percent year over year.",
+    "Project Falcon, the planned acquisition of Brightwave Analytics, is in due diligence and is expected to close in Q1 2027 subject to regulatory approval. Details are confidential to Finance.",
+    "Table: Assumptions\nColumns: Assumption, Value\nAssumption: Revenue growth FY2027; Value: 21%\nAssumption: Merit increase pool; Value: 3.5%"
+   ],
+   "response": "Total revenue in Q3 2026 was $48.2 million.",
+   "faithfulness": 1.0,
+   "answer_relevancy": 0.997423964961659,
+   "llm_context_precision_without_reference": 0.8333333332916666
+  }
+ ]
+}

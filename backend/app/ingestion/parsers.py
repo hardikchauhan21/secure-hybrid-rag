@@ -59,6 +59,7 @@ class Section:
     kind: str = "text"  # "text" | "table"
     header: list[str] = field(default_factory=list)
     rows: list[str] = field(default_factory=list)
+    cells: list[list[str]] = field(default_factory=list)  # table rows as raw cell values, aligned with header
     ocr_confidence: float | None = None  # set when the text was read from an image
 
 
@@ -160,14 +161,17 @@ def markdown_sections(text: str, page: int | None = None) -> tuple[str | None, l
 def _table_section(name: str, header: list[str], rows: list[list[str]]) -> Section | None:
     header = [h.strip() or f"column_{i + 1}" for i, h in enumerate(header)]
     rendered: list[str] = []
+    raw: list[list[str]] = []
     for row in rows:
-        cells = [f"{h}: {v.strip()}" for h, v in zip(header, row, strict=False) if v and v.strip()]
+        values = [(v or "").strip() for v in row[: len(header)]]
+        cells = [f"{h}: {v}" for h, v in zip(header, values, strict=False) if v]
         if cells:
             rendered.append("; ".join(cells))
+            raw.append(values + [""] * (len(header) - len(values)))
     if not rendered:
         return None
     summary = f"Table '{name}' with {len(rendered)} rows and columns: {', '.join(header)}."
-    return Section(text=summary, heading=name, sheet=name, kind="table", header=header, rows=rendered)
+    return Section(text=summary, heading=name, sheet=name, kind="table", header=header, rows=rendered, cells=raw)
 
 
 def _cell_str(value: object) -> str:

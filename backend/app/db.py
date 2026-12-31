@@ -95,6 +95,16 @@ CREATE TABLE IF NOT EXISTS feedback (
     created_at REAL NOT NULL,
     UNIQUE(message_id, user_id)
 );
+-- Spreadsheet tables as parsed cells, for exact calculations ("biggest deal"). A table is only
+-- read for documents whose chunks the user was already allowed to retrieve.
+CREATE TABLE IF NOT EXISTS doc_tables (
+    doc_id TEXT NOT NULL,
+    sheet TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    header TEXT NOT NULL,
+    rows TEXT NOT NULL,
+    PRIMARY KEY(doc_id, sheet)
+);
 CREATE TABLE IF NOT EXISTS restricted_terms (
     term TEXT NOT NULL,
     department TEXT NOT NULL,
@@ -255,7 +265,30 @@ class Database:
 
     def delete_document(self, doc_id: str) -> None:
         with self.connect() as c:
+            c.execute("DELETE FROM doc_tables WHERE doc_id=?", (doc_id,))
             c.execute("DELETE FROM documents WHERE id=?", (doc_id,))
+
+    def add_tables(self, doc_id: str, tables: list[dict]) -> None:
+        """Store a document's tables: ``[{"sheet": str, "header": [...], "rows": [[...], ...]}]``."""
+        with self.connect() as c:
+            c.executemany(
+                "INSERT OR REPLACE INTO doc_tables(doc_id, sheet, position, header, rows) VALUES (?,?,?,?,?)",
+                [(doc_id, t["sheet"], i, json.dumps(t["header"]), json.dumps(t["rows"]))
+                 for i, t in enumerate(tables)],
+            )
+
+    def get_tables(self, doc_ids: list[str]) -> list[dict]:
+        """Tables of these documents, with each document's title, filename and access labels."""
+        if not doc_ids:
+            return []
+        marks = ",".join("?" * len(doc_ids))
+        with self.connect() as c:
+            rows = c.execute(
+                f"SELECT t.doc_id, t.sheet, t.header, t.rows, d.title, d.filename, d.department, d.classification "
+                f"FROM doc_tables t JOIN documents d ON d.id = t.doc_id WHERE t.doc_id IN ({marks}) "
+                f"ORDER BY t.doc_id, t.position", list(dict.fromkeys(doc_ids)),
+            ).fetchall()
+        return [dict(r) | {"header": json.loads(r["header"]), "rows": json.loads(r["rows"])} for r in rows]
 
     # ---------------------------------------------------------- conversations
     def create_conversation(self, user_id: str, title: str) -> str:

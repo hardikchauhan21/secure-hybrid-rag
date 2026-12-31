@@ -183,7 +183,7 @@ def write_report(out_dir: Path, embedder: str, splits: dict[str, dict], guard: d
     return path
 
 
-SPLITS = ("dev", "test", "hard_dev", "hard_test")
+SPLITS = ("dev", "test", "hard_dev", "hard_test", "calc_dev", "calc_test")
 
 
 def main() -> None:

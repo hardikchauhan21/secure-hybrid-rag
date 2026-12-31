@@ -54,6 +54,10 @@ can't grant access to anything.
   are replaced by the same message, and a refusal that repeats a restricted codename from the question is not
   blocked: the "outside your access scope" block message would confirm that the codename exists (found in the live
   LLM test).
+- **Table calculations** read a sheet's stored cells only for a document whose chunk the user was already allowed
+  to retrieve, and re-check its labels with `can_read`. Tables with a quarantined chunk are never stored, no code
+  is generated or executed (a fixed set of operations over parsed numbers), and identifier columns (SSN, passport,
+  card or account numbers) are never echoed. The answer still passes the output guard.
 - Document management (`upload`/`delete`) needs `can_manage` (manager of that department, or admin). Listing
   documents is filtered by `can_read`. Deleting a document you can't read returns 404, not 403.
 - Conversations and feedback are scoped to their owner.
@@ -61,7 +65,7 @@ can't grant access to anything.
 ### 3. Input guard (direct prompt injection)
 1. **De-obfuscation views:** NFKC, zero-width removal, leetspeak, `s p a c e d` / `s-e-p-a-r-a-t-e-d` letters,
    base64 decoding. Rules run on every view.
-2. **58 weighted rules** in 8 categories: instruction override, prompt exfiltration, role hijack, RBAC bypass,
+2. **59 weighted rules** in 8 categories: instruction override, prompt exfiltration, role hijack, RBAC bypass,
    delimiter injection, data exfiltration, coercion, obfuscation. Coercion rules require a threat verb and are
    switched off for reported speech ("a customer said '… or I will sue', what do I do?"). Includes variants in 8 languages besides English.
 3. **Trained classifier**: logistic regression on 2¹⁸ hashed word and character n-gram features, trained on

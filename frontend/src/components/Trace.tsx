@@ -27,8 +27,21 @@ function detail(step: TraceStep): string {
     case "web_search":
       return s.blocked ? "blocked by egress DLP" : `${s.results ?? 0} results via ${s.provider} → ${s.relevant ?? 0} relevant`;
     case "generate":
-    case "direct_answer":
+    case "direct_answer": {
+      const calc = s.calculation as
+        | { op: string; column?: string | null; rows: number; table: string; filters?: Record<string, string[]> }
+        | undefined;
+      if (calc) {
+        const op = { max: "largest", min: "smallest", sum: "total", avg: "average", count: "count" }[calc.op] ?? calc.op;
+        const filters = Object.entries(calc.filters ?? {})
+          .map(([col, values]) => `${col}: ${values.join(" / ")}`)
+          .join(", ");
+        return `calculated ${op}${calc.column ? ` of ${calc.column}` : ""} over ${calc.rows} rows of '${calc.table}'${
+          filters ? ` (${filters})` : ""
+        }`;
+      }
       return `${s.mode}${s.sources !== undefined ? ` · ${s.sources} sources` : ""}`;
+    }
     case "output_guard":
       return `${s.blocked ? "BLOCKED · " : ""}grounding ${s.grounding ?? "n/a"}${
         Array.isArray(s.redactions) && s.redactions.length ? ` · redacted ${(s.redactions as string[]).join(", ")}` : ""

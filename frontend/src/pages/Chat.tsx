@@ -70,7 +70,11 @@ function AssistantMessage({ m, onRate }: { m: Msg; onRate: (r: 1 | -1) => void }
           <Sources citations={m.citations ?? []} highlight={highlight} />
           <div className="meta">
             {m.route && <span className={`pill route-${m.route}`}>{m.route}</span>}
-            {m.mode && <span className="pill subtle">{m.mode}</span>}
+            {m.mode && (
+              <span className="pill subtle" title={m.mode === "table" ? "Calculated over every row of the cited sheet" : undefined}>
+                {m.mode === "table" ? "calculated from table" : m.mode}
+              </span>
+            )}
             {typeof m.grounding === "number" && (
               <span className="pill subtle" title="Share of answer sentences supported by the cited sources">
                 grounding {(m.grounding * 100).toFixed(0)}%

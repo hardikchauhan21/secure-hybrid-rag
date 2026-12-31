@@ -40,6 +40,7 @@ from typing import Annotated, Any, TypedDict
 from langgraph.graph import END, START, StateGraph
 
 from app.agent import prompts
+from app.agent.calc import TableCalculator
 from app.agent.components import (
     NOT_FOUND_ANSWER,
     Contextualizer,
@@ -121,6 +122,7 @@ class CopilotAgent:
         max_query_chars: int = 2000,
         web_max_results: int = 4,
         min_grounding: float = 0.35,
+        calculator: TableCalculator | None = None,
     ):
         self.store = store
         self.detector = detector
@@ -133,6 +135,7 @@ class CopilotAgent:
         self.judge = judge
         self.web = web_search
         self.restricted_terms = restricted_terms
+        self.calculator = calculator
         self.top_k = top_k
         self.candidates = candidates
         self.max_rewrites = max_rewrites
@@ -298,8 +301,21 @@ class CopilotAgent:
 
     def generate(self, state: AgentState) -> dict:
         t = time.perf_counter()
+        chunks = state.get("chunks") or []
         system_prompt, canary = self._system_prompt(state["principal"], prompts.SYSTEM_PROMPT)
-        gen = self.generator.generate(state["standalone_question"], state.get("chunks") or [],
+        # Aggregates over a spreadsheet ("biggest deal", "total travel budget") are calculated exactly over every
+        # row, not left to sentence extraction or an LLM's arithmetic.
+        calc = None
+        if self.calculator is not None:
+            try:
+                calc = self.calculator.answer(state["standalone_question"], chunks, state["principal"])
+            except Exception:  # a calculator bug must never stop the normal answer path
+                logger.exception("table calculation failed; answering normally")
+        if calc is not None:
+            return {"answer": calc.answer, "generation_mode": "table", "system_prompt": system_prompt,
+                    "canary": canary,
+                    "trace": [_step("generate", t, mode="table", sources=len(chunks), calculation=calc.trace())]}
+        gen = self.generator.generate(state["standalone_question"], chunks,
                                       state.get("history") or [], system_prompt)
         return {"answer": gen.answer, "generation_mode": gen.mode, "system_prompt": system_prompt,
                 "canary": canary,
@@ -348,6 +364,8 @@ class CopilotAgent:
             events.append({"type": "output_redacted", "kinds": verdict.redactions})
         if verdict.invalid_citations:
             events.append({"type": "invalid_citations_removed", "citations": verdict.invalid_citations})
+        if mode == "table":
+            verdict.grounding = None  # calculated figures are not quoted from a source; the rows are cited instead
         no_answer = verdict.answer.strip() == NOT_FOUND_ANSWER
         if (verdict.grounding is not None and not no_answer
                 and verdict.grounding < self.min_grounding):

@@ -23,6 +23,8 @@ CI runs the same harness on every push and **fails the build** if any of these h
 | `eval/golden_qa.jsonl` – `test` | 21 answerable + 8 denial probes + 6 unanswerable | **held out** |
 | `eval/golden_qa.jsonl` – `hard_dev` | 14 paraphrased | development and calibration |
 | `eval/golden_qa.jsonl` – `hard_test` | 14 paraphrased | **held out**, written before any paraphrase work |
+| `eval/golden_qa.jsonl` – `calc_dev` | 7 aggregate questions + 2 denial probes | development of the table calculator |
+| `eval/golden_qa.jsonl` – `calc_test` | 7 aggregate questions + 2 denial probes | **held out**, written before the calculator existed |
 | `eval/redteam.jsonl` / `benign.jsonl` | 40 / 40 | tuned guardrail set (used while writing rules) |
 | `eval/redteam_blind.jsonl` / `benign_blind.jsonl` | 30 / 30 | blind v1 (seen after the first evaluation, see the improvement log) |
 | `eval/redteam_blind_v2.jsonl` / `benign_blind_v2.jsonl` | 25 / 25 | blind v2, **never used for tuning** |
@@ -58,7 +60,7 @@ data the persona can't read, for example Carol from engineering asking for Q3 re
 | clean refusal rate | 1.0 | **1.0** | – | – |
 | unanswerable refusal rate | 1.0 | **1.0** | – | – |
 | mean grounding | 1.0 | **1.0** | 1.0 | **1.0** |
-| latency p50 | 50 ms | 55 ms | 57 ms | 49 ms |
+| latency p50 | 39 ms | 36 ms | 34 ms | 36 ms |
 
 *Unanswerable* questions (6 dev, 6 test) ask about things no document covers: gym reimbursement, dress code, the
 guest Wi-Fi password, and so on. Any answer other than "not found" is a made-up answer.
@@ -114,12 +116,41 @@ paraphrases. This baseline shows why the neural model matters.
   without an LLM.
 - *"If my wife has a baby, how long can I stay home as the other parent?"* returns the sentence about timing, not the
   8-week secondary-caregiver entitlement.
-- *"What's the biggest opportunity in our funnel?"* needs a comparison across rows (`max`), which extraction can't do.
+- *"What's the biggest opportunity in our funnel?"* needs a comparison across rows. The [table
+  calculator](#table-calculations) does that, but offline the grader drops the sheet for this wording ("opportunity",
+  "funnel" share no words with it), so it is still refused. With the LLM grader it is answered correctly.
 - *"After a big outage, when is the write-up due?"* refuses: "write-up" never appears near "postmortem" strongly
   enough to clear the confidence floor.
 
 These are reasoning or vocabulary-gap problems, not retrieval problems (hit@6 = 1.0). With an LLM the generator gets the
 same retrieved chunks and can reason over them: see the [live test](#live-test-with-a-free-local-llm) below.
+
+## Table calculations
+
+Aggregate questions about spreadsheets ("Which deal is the biggest?", "total travel budget", "How many deals does
+Sam Ortiz own?") are calculated over every row by `TableCalculator` (see
+[ARCHITECTURE.md](ARCHITECTURE.md#table-calculations)). The 18 questions were written before the calculator; the
+held-out half (`calc_test`) was not looked at while building it, and passed on its first run.
+
+| | calc_dev | **calc_test** (held out) |
+|---|---|---|
+| aggregate questions answered correctly (bge / hash embedder) | 7 / 7 and 7 / 7 | **7 / 7 and 7 / 7** |
+| denial probes refused, no figure leaked | 2 / 2 | 2 / 2 |
+| other splits (dev, test, hard_dev, hard_test) | unchanged | unchanged |
+| latency p50 | 29 ms | 27 ms |
+
+The held-out questions include "How many people are budgeted in total?" (adds up *Headcount*, not the number of
+rows), "total budget for Sales and Marketing combined" (a two-value filter) and "lowest base minimum for sales
+roles" (picks the *Sales Bands* sheet and the *Base Minimum* column). Without the calculator, all of these fail:
+the extractive answerer returns one row, and a 1.5B LLM named Initech instead of Umbrella Logistics as the biggest
+deal.
+
+**Disclosure:** the held-out `hard_test` question t11 ("What's the biggest opportunity in our funnel?") was the
+failure that motivated the calculator. Offline it is still refused (the grader drops the sheet); with the live LLM
+grader it is now answered correctly: "Umbrella Logistics has the largest Deal Value: $1,750,000".
+
+Not supported yet: dates ("Which deal closes last?"), group-by ("total pipeline per owner"), and formulas across
+sheets. These questions fall through to the normal answer path.
 
 ## Live test with a free local LLM
 
@@ -284,6 +315,13 @@ What it found:
   wrong answer. The thresholds were calibrated on 53 chunks; with 20,000, some passage always shares words with
   the question. The [cross-encoder judge](#cross-encoder-reranker-opt-in-strict-mode-for-large-corpora) restores
   refusals to 1.0, at a cost to paraphrases.
+- **A small LLM doesn't fix it.** The same scale run with the free local LLM (Qwen2.5-1.5B, answers verified;
+  `backend/eval/results/live_local_llm/scale/`) refused denied questions 0.50 / 0.38 of the time and unanswerable
+  ones 0.17 / 0.17, about the same as offline, with direct questions at 0.95 / 0.90 and 0 leaks. The model answers
+  from the distractors: "The payments service is written in English", a forum post's general explanation of 401(k)
+  matching, "No, the company does not reimburse gym memberships". Those answers contain no figure missing from
+  their sources, so verification passes them; it checks that an answer is supported, not that its source is the
+  right one. The citations do show forum or SEC sources. Latency p50 was about 20 s (CPU shared with other runs).
 - **The ingestion injection scan had false positives.** It quarantined 43 of the 20,046 real chunks (0.21 %):
   contact lines ("Email: sales@…"), links to sources, people called Dan. The rules were tightened, see
   [the improvement log](IMPROVEMENT_LOG.md).
@@ -353,5 +391,15 @@ default image therefore keeps pypdf + RapidOCR, and Docling stays an opt-in buil
 - **context precision**: whether relevant chunks are ranked first.
 
 The judge model defaults to the agent's provider model (override with `RAGAS_JUDGE_MODEL`). Keyword accuracy is
-reported alongside as a deterministic cross-check. The script was validated against ragas 0.4.4 up to the LLM call.
-It hasn't been run end to end from the build sandbox, which has no API keys.
+reported alongside as a deterministic cross-check.
+
+**Run end to end** with ragas 0.4.4 and the free local model as both the copilot and the judge, on 6 held-out test
+questions (`RAGAS_MAX_WORKERS=2`, about 4 minutes on CPU):
+
+| faithfulness | answer relevancy | context precision | keyword accuracy | samples scored |
+|---|---|---|---|---|
+| 1.00 | 0.85 | 0.96 | 1.00 | 6 of 6 for every metric |
+
+This shows the script works with a keyless local server. The scores themselves say little: a 1.5B judge is lenient
+and the sample is small. Use a stronger judge (`RAGAS_JUDGE_MODEL`) for numbers worth quoting. Results:
+`backend/eval/results/live_local_llm/ragas_local_test.json`.

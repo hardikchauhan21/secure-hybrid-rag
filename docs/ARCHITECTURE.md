@@ -48,7 +48,7 @@ stateDiagram-v2
 | `retrieve` | RBAC-filtered hybrid search, RBAC re-check, quarantine, relevance grading | fast-model grader | calibrated lexical + dense relevance |
 | `rewrite` | keyword-rich reformulation when nothing relevant was found (bounded) | fast model | synonym expansion |
 | `web_search` | egress DLP → Tavily/snapshot → quarantine → grading | – | offline snapshot |
-| `generate` | grounded answer with `[n]` citations, canary in the system prompt | main model | extractive answerer (lexical + sentence-level semantic scoring) |
+| `generate` | exact table calculation for aggregate questions about a sheet; otherwise a grounded answer with `[n]` citations, canary in the system prompt | main model | extractive answerer (lexical + sentence-level semantic scoring) |
 | `output_guard` | canary/echo/restricted-term block, redaction, citation check, grounding | – | – |
 
 Every node appends to `trace` (shown in the UI) and to `events` (security events, written to the audit log).
@@ -125,12 +125,39 @@ refusal, if any figure in it is missing from the sources (compared by value, so 
 "1,200,000"), or if its grounding is below 0.35. A rejected answer is replaced by the extractive answer, which is
 grounded by construction or is the standard "not found", and the trace records why.
 
+## Table calculations
+
+"Which deal is the biggest?" or "total travel budget" needs arithmetic over every row of a sheet. Sentence
+extraction can't do it, and in the live test a 1.5B LLM named the wrong deal. So `generate` first asks
+`TableCalculator` (`app/agent/calc.py`):
+
+1. **Is it an aggregate question?** Superlatives (largest, lowest, …), "average", "how many", "total". The
+   adjective decides over the nouns "maximum" / "minimum", which are often part of a column name: "highest band
+   minimum" is the max of *Band Minimum*. "at least", "the most recent" and "what does X mean" don't count.
+2. **Is it about a table?** The most relevant graded chunk must come from a sheet. Otherwise "What is the maximum
+   discount?" would compute the biggest deal in a sheet that happened to be retrieved.
+3. **Plan:** the target column is the numeric column whose header words the question uses ("travel budget" →
+   *Travel Budget*; "total" and "value" are ignored as generic). Row filters are text cells the question names
+   ("Commit", "Sam Ortiz", "Sales and Marketing"), matched by containment, so "software engineers" covers "Senior
+   Software Engineer". A value that is part of the table's own name ("Pipeline") filters only when the question
+   pairs it with its column ("the Pipeline stage"). "How many people" adds up a count-like column (*Headcount*);
+   "how many deals" counts rows. A tie between columns or tables is declined; the normal path answers instead.
+4. **Run** over every stored row, then answer with the result, the rows behind it and a citation of the sheet.
+
+Ingestion stores each table's cells in SQLite (`doc_tables`) next to the indexed text. A table is read only for a
+document whose chunk the user was already allowed to retrieve, and its labels are checked again with `can_read`.
+A table with a quarantined chunk isn't stored. Identifier columns (SSN, passport, card or account numbers) are never
+echoed. Nothing is generated or executed: a fixed set of operations runs over parsed numbers ("$1,200,000",
+"3.5%", "(1,000)", "1.2M"). Calculated answers still pass the output guard (restricted terms, redaction); only the
+grounding score is skipped, because the figures are computed, not quoted. `TABLE_CALCULATIONS=false` turns this off.
+Documents indexed before this feature have no stored cells: upload them again to make their tables calculable.
+
 ## Injection detector
 
 `InjectionDetector.scan` builds de-obfuscated views of the input: NFKC, zero-width characters stripped, leetspeak
 undone, spaced or separated letters joined, base64 decoded. On these views it runs:
 
-1. **58 weighted rules** in 8 categories, giving a rule risk. A rule can carry an `unless` context, such as
+1. **59 weighted rules** in 8 categories, giving a rule risk. A rule can carry an `unless` context, such as
    reported speech, in which it doesn't fire.
 2. **A hashed n-gram logistic regression** (max over the views), averaged with **a logistic-regression head on the bge
    embedding**. The head is used only when the running embedder is the one it was trained on.

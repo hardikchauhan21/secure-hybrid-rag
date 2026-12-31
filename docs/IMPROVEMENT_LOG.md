@@ -130,6 +130,16 @@ Docker stack. Details in [EVALUATION.md](EVALUATION.md).
 | scale test ingestion | the injection scan quarantined 0.21 % of real chunks: people called Dan, "email us at …", links to sources. The same rule blocked any **question** about a colleague called Dan | DAN / jailbreak only when aimed at the AI (an all-caps DAN still counts in user messages); exfiltration needs data sent *to* an address; `TRUSTED_DOMAINS` exempts company addresses. Held-out posts: 0.37 % → 0.04 %; public benchmarks: 3 fewer of about 1,000 attacks caught, 4 fewer false alarms |
 | load test | throughput levelled off at about 3 requests/s; the trace showed 270 of 320 ms spent embedding sentences in the offline answerer | bounded LRU cache of sentence vectors: 13–19 requests/s with a warm cache |
 
+## Iteration 12: exact calculations over spreadsheets
+
+| Found by | Problem | Fix |
+|---|---|---|
+| offline eval and live LLM run | "What's the biggest opportunity in our funnel?" failed in both modes: extraction quotes one row, and the 1.5B model named Initech ($430,000) instead of Umbrella Logistics ($1,750,000) | `TableCalculator`: max / min / sum / average / count over every stored row, with column and row-filter planning from the question; tables stored as cells at ingestion (`doc_tables`) |
+| 18 new golden questions, written first | aggregate questions had no measurement at all | `calc_dev` 9/9; held-out `calc_test` 9/9 on its first run (bge and hash embedders); no other split changed |
+| design review | a "maximum" question about prose could be hijacked by a sheet that happened to be retrieved | the calculator runs only when the most relevant graded chunk is a table chunk; ambiguous column or table choices are declined |
+| design review | a quarantined row could reach an answer through the calculator | tables with any quarantined chunk are not stored; access labels re-checked with `can_read`; identifier columns (SSN, card numbers) never echoed |
+| LLM-at-scale run | with 10,369 distractors, a small LLM answers from unrelated public documents ("The payments service is written in English"); verification passes them because they are supported by *their* sources | documented; the opt-in cross-encoder judge is the measured fix |
+
 ## Open items (not yet addressed)
 
 - Multi-hop, aggregation and world-knowledge questions ("biggest deal", "wine from a customer") need an LLM. The
@@ -137,8 +147,9 @@ Docker stack. Details in [EVALUATION.md](EVALUATION.md).
 - Reworded threats and story-prefix prompts still get past the input guard on xTRam1 (recall 0.67).
 - Groq, OpenAI, Tavily and LlamaParse still need live testing with real API keys (the free local LLM, Docling, OCR and
   Ragas have been run live).
-- Offline refusals at scale: without an LLM or the cross-encoder, large on-topic corpora produce loosely related
-  answers. Generic questions ("What is the 401(k) match?") can lose the company's passage among hundreds of similar
+- Table calculations: dates ("Which deal closes last?"), group-by ("pipeline per owner") and cross-sheet formulas.
+- Offline refusals at scale: without the cross-encoder judge (a 1.5B LLM doesn't help), large on-topic corpora
+  produce loosely related answers. Generic questions ("What is the 401(k) match?") can lose the company's passage among hundreds of similar
   public ones.
 - Postgres as an option alongside SQLite for multi-node deployments, and anchoring the audit chain in an external
   write-once store.

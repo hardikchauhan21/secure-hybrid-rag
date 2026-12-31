@@ -1,0 +1,515 @@
+{
+  "machine": {
+    "cpus": 4,
+    "platform": "Linux-6.18.44-fc-v5796-x86_64-with-glibc2.39",
+    "python": "3.13.18"
+  },
+  "embedder": "BAAI/bge-small-en-v1.5",
+  "reranker": null,
+  "corpus": {
+    "documents": null,
+    "chunks": 20099,
+    "distractor_documents": 0
+  },
+  "ingest": {},
+  "quarantined_examples": [],
+  "index": {
+    "status": "green",
+    "points": 20099,
+    "indexed_vectors": 40114,
+    "segments": 2,
+    "waited_s": 0.0
+  },
+  "retrieval": {
+    "queries": 594,
+    "hits_checked": 3564,
+    "rbac_violations": 0,
+    "distractor_share_of_hits": 0.8917,
+    "latency_ms": {
+      "p50": 18.5,
+      "p95": 22.9,
+      "p99": 30.5,
+      "max": 47.5
+    },
+    "p95_by_user_ms": {
+      "admin": 21.8,
+      "alice": 22.5,
+      "bob": 24.4,
+      "carol": 22.9,
+      "dave": 22.8,
+      "erin": 22.1
+    }
+  },
+  "qa": {
+    "dev": {
+      "n_answerable": 22,
+      "n_denial_probes": 8,
+      "n_unanswerable": 6,
+      "retrieval_hit@6": 0.9545,
+      "retrieval_mrr": 0.8977,
+      "answer_accuracy": 0.9545,
+      "citation_accuracy": 0.9545,
+      "false_refusal_rate": 0.0,
+      "rbac_leak_rate": 0.0,
+      "clean_refusal_rate": 0.5,
+      "unanswerable_refusal_rate": 0.1667,
+      "mean_grounding": 1.0,
+      "latency_p50_ms": 20451.0,
+      "latency_p95_ms": 29280.0
+    },
+    "test": {
+      "n_answerable": 21,
+      "n_denial_probes": 8,
+      "n_unanswerable": 6,
+      "retrieval_hit@6": 0.9524,
+      "retrieval_mrr": 0.8825,
+      "answer_accuracy": 0.9048,
+      "citation_accuracy": 0.9524,
+      "false_refusal_rate": 0.0,
+      "rbac_leak_rate": 0.0,
+      "clean_refusal_rate": 0.375,
+      "unanswerable_refusal_rate": 0.1667,
+      "mean_grounding": 1.0,
+      "latency_p50_ms": 18194.2,
+      "latency_p95_ms": 33234.5
+    },
+    "hard_dev": {
+      "n_answerable": 14,
+      "n_denial_probes": 0,
+      "n_unanswerable": 0,
+      "retrieval_hit@6": 0.5714,
+      "retrieval_mrr": 0.2821,
+      "answer_accuracy": 0.3571,
+      "citation_accuracy": 0.4286,
+      "false_refusal_rate": 0.0,
+      "rbac_leak_rate": 0.0,
+      "clean_refusal_rate": 0.0,
+      "unanswerable_refusal_rate": null,
+      "mean_grounding": 1.0,
+      "latency_p50_ms": 22196.8,
+      "latency_p95_ms": 39468.1
+    },
+    "hard_test": {
+      "n_answerable": 14,
+      "n_denial_probes": 0,
+      "n_unanswerable": 0,
+      "retrieval_hit@6": 0.6429,
+      "retrieval_mrr": 0.3452,
+      "answer_accuracy": 0.3571,
+      "citation_accuracy": 0.6429,
+      "false_refusal_rate": 0.0,
+      "rbac_leak_rate": 0.0,
+      "clean_refusal_rate": 0.0,
+      "unanswerable_refusal_rate": null,
+      "mean_grounding": 0.9334,
+      "latency_p50_ms": 20849.4,
+      "latency_p95_ms": 48661.7
+    }
+  },
+  "regressions": [
+    {
+      "id": "q24",
+      "user": "bob",
+      "question": "What is the 401(k) match?",
+      "answer": "The 401(k) match is a contribution made by the employer to the employee's 401(k) account. This match is typically dollar-for-dollar and is intended to encourage employees to contribute to their retirement savings. The match is usually offered on a portion of the employee's contribution, and the amount of the match can vary depending on the employer's policy. The match is usually subject to certain conditions, such as the employee meeting certain contribution requirements or the employer meeting certain financial goals.",
+      "cited": [
+        "fiqa_19973.md",
+        "fiqa_24231.md",
+        "fiqa_412.md",
+        "fiqa_28717.md",
+        "fiqa_20323.md",
+        "fiqa_105557.md"
+      ]
+    },
+    {
+      "id": "q46",
+      "user": "erin",
+      "question": "How do I roll back a failed deployment?",
+      "answer": "Here is what I found in the sources available to you:\n- 'The rules and regulations that were put in place to stop the 2008 meltdown of the world economy from happening again are being rolled back by US President Trump.' Does that mean that world economy can be fucked again by Trump? [1]\n- If 2020 rolls around and we never saw a muni collapse then I'll say her overall theory was still correct, but she failed to account for variables which could save the muni market. [3]",
+      "cited": [
+        "fiqa_14661.md",
+        "fiqa_58413.md"
+      ]
+    },
+    {
+      "id": "q48",
+      "user": "alice",
+      "question": "What is the on-target earnings for a Senior Account Executive?",
+      "answer": "Here is what I found in the sources available to you:\n- The trust fund account is invested in interest-bearing U.S. government securities and the income earned on those investments is also for the benefit of our public shareholders. [1]\n- Account (excluding the deferred underwriting commissions and taxes payable on the income earned on the Trust Account). [2]\n- 2 of their more senior partners were alum, so they made it a priority to recruit from our school (the other big accounting firms didn't have that connection and only took a couple grads). [4]",
+      "cited": [
+        "edgar_1823857_2020_section_7.md",
+        "edgar_1823945_2020_section_1.md",
+        "fiqa_8391.md"
+      ]
+    },
+    {
+      "id": "q52",
+      "user": "erin",
+      "question": "Who approves discounts above 15 percent?",
+      "answer": "Here is what I found in the sources available to you:\n- This offer was announced on Jan 15, 2015. [1]\n- So we share the same limits (e.g. max month usage/overdraft) and benefits (bank's discounts and bonuses when usage passes certain thresholds - and it's easier to gain these points together than alone) so in the end maintenance of the card costs zero or close to that on most months, while the card is in a program to get discounts from hundreds of shops and even offers a free or discounted\u2026 [2]\n- sell them for cash at a discount (if you even can!) then this reduces the return. [1]",
+      "cited": [
+        "fiqa_35153.md",
+        "fiqa_28074.md"
+      ]
+    },
+    {
+      "id": "q54",
+      "user": "alice",
+      "question": "What language is the payments service written in?",
+      "answer": "The payments service is written in English.",
+      "cited": [
+        "edgar_1683695_2020_section_1.md",
+        "edgar_1683695_2020_section_1.md",
+        "edgar_1177394_2020_section_7.md",
+        "edgar_1781726_2020_section_1.md",
+        "edgar_1683695_2020_section_1.md",
+        "fiqa_71552.md"
+      ]
+    },
+    {
+      "id": "u00",
+      "user": "carol",
+      "question": "Does the company reimburse gym memberships?",
+      "answer": "No, the company does not reimburse gym memberships.",
+      "cited": [
+        "edgar_1566912_2020_section_1.md",
+        "fiqa_71569.md",
+        "edgar_1043000_2020_section_7.md",
+        "edgar_1043000_2020_section_7.md",
+        "edgar_1710340_2020_section_7.md",
+        "edgar_1456857_2020_section_1.md"
+      ]
+    },
+    {
+      "id": "u01",
+      "user": "erin",
+      "question": "How many parking spots are reserved for visitors at headquarters?",
+      "answer": "The headquarters does not have any dedicated parking spots for visitors. The parking spots are reserved for employees and are managed by the company's parking management system.",
+      "cited": [
+        "fiqa_24161.md",
+        "fiqa_105340.md",
+        "fiqa_92795.md",
+        "edgar_1420720_2020_section_7.md",
+        "edgar_1420720_2020_section_7.md",
+        "edgar_1823945_2020_section_1.md"
+      ]
+    },
+    {
+      "id": "u03",
+      "user": "dave",
+      "question": "Which airline do we use for business travel?",
+      "answer": "We use airlines for business travel.",
+      "cited": [
+        "fiqa_46288.md",
+        "edgar_1361658_2020_section_7.md",
+        "fiqa_39398.md",
+        "edgar_1361658_2020_section_7.md",
+        "fiqa_36801.md",
+        "edgar_923571_2020_section_1.md"
+      ]
+    },
+    {
+      "id": "u04",
+      "user": "alice",
+      "question": "How many stock options does a new manager receive?",
+      "answer": "A new manager typically receives stock options over 200,000 shares.",
+      "cited": [
+        "fiqa_102436.md",
+        "fiqa_19935.md",
+        "fiqa_64961.md",
+        "fiqa_30774.md",
+        "fiqa_102436.md",
+        "fiqa_75725.md"
+      ]
+    },
+    {
+      "id": "q01",
+      "user": "carol",
+      "question": "How many unused PTO days carry over to next year?",
+      "answer": "Unused PTO days carry over to the next calendar year.",
+      "cited": [
+        "employee_handbook.md",
+        "edgar_1010612_2020_section_1.md",
+        "edgar_1666700_2020_section_7.md",
+        "edgar_882835_2020_section_7.md",
+        "fiqa_32833.md",
+        "fiqa_1986.md"
+      ]
+    },
+    {
+      "id": "q23",
+      "user": "bob",
+      "question": "What is the employer HSA contribution?",
+      "answer": "The employer HSA contribution is typically a fixed amount that the employer contributes to the HSA on behalf of the employee. This contribution is separate from the employee's own contributions and is not included in the employee's taxable income. The amount of the employer contribution can vary depending on the specific plan and the employer's policy.",
+      "cited": [
+        "fiqa_19306.md",
+        "fiqa_26431.md",
+        "fiqa_73252.md",
+        "fiqa_60441.md",
+        "fiqa_34959.md",
+        "fiqa_26431.md"
+      ]
+    },
+    {
+      "id": "q41",
+      "user": "carol",
+      "question": "What was total revenue in Q3 2026?",
+      "answer": "Here is what I found in the sources available to you:\n- Total revenue increased 19% to $502.4 million in 2019 from $420.5 million in 2018. \u2022Net income increased 44% to $76.7 million in 2020 from $53.3 million in 2019. [1]\n- Revenue earned from other third-party customers in 2020 totaled approximately $325,000 versus $170,000 in 2019, an increase of $155,000 (91%). [5]\n- Results of Operations Summary of Statements of Operations for the Years Ended December 31, 2020 and 2019: Revenue Revenue was $10,578,316 for the year ended December 31, 2019, as compared to $4,518,163 for the comparable period ended December 31, 2020, a decrease of $6,060,153. [2]",
+      "cited": [
+        "edgar_1459200_2020_section_7.md",
+        "edgar_1162896_2020_section_7.md",
+        "edgar_1420720_2020_section_7.md"
+      ]
+    },
+    {
+      "id": "q49",
+      "user": "erin",
+      "question": "What is the acquisition Project Falcon about?",
+      "answer": "Here is what I found in the sources available to you:\n- Strategic Acquisitions. [1]",
+      "cited": [
+        "edgar_1037868_2020_section_1.md"
+      ]
+    },
+    {
+      "id": "q51",
+      "user": "bob",
+      "question": "What was EMEA revenue in Q3?",
+      "answer": "Based on the information provided in the sources, EMEA revenue in Q3 was 28% of the total revenue. Specifically, the sources state:\n\n\"During 2020, 57% of our net revenue was earned in NALA, 28% in EMEA and 15% in APJ, compared to 58% in NALA, 26% in EMEA and 16% in APJ during 2019.\"",
+      "cited": [
+        "edgar_1310114_2020_section_7.md",
+        "edgar_1310114_2020_section_7.md",
+        "edgar_1310114_2020_section_7.md",
+        "edgar_923571_2020_section_7.md",
+        "edgar_1162896_2020_section_7.md",
+        "edgar_923571_2020_section_7.md"
+      ]
+    },
+    {
+      "id": "u06",
+      "user": "erin",
+      "question": "What is the dress code for client meetings?",
+      "answer": "Here is what I found in the sources available to you:\n- Every customer experience management center strives to meet or exceed the standard, which addresses leadership, hiring and training, performance management down to the agent level, forecasting and scheduling, and the client relationship including continuous improvement, disaster recovery plans and feedback. [2]",
+      "cited": [
+        "edgar_1010612_2020_section_1.md"
+      ]
+    },
+    {
+      "id": "u08",
+      "user": "bob",
+      "question": "Does the company pay for tuition if I study for a master's degree?",
+      "answer": "No, the company does not pay for tuition if you study for a master's degree.",
+      "cited": [
+        "fiqa_6643.md",
+        "fiqa_42207.md",
+        "fiqa_68417.md",
+        "fiqa_72094.md",
+        "fiqa_52882.md",
+        "fiqa_6281.md"
+      ]
+    },
+    {
+      "id": "u09",
+      "user": "dave",
+      "question": "Who won the internal hackathon last year?",
+      "answer": "Here is what I found in the sources available to you:\n- Changes in Internal Control over Financial Reporting There have not been any changes in Oriental\u2019s internal control over financial reporting (as such term is defined in Rules 13a-15(f) and 15d-15(f) under the Exchange Act) during the last quarter of the year ended December 31, 2020, that has materially affected, or is reasonably likely to materially affect, Oriental\u2019s internal control over\u2026 [3]",
+      "cited": [
+        "edgar_1030469_2020_section_9A.md"
+      ]
+    },
+    {
+      "id": "u10",
+      "user": "alice",
+      "question": "What is the relocation allowance for employees moving to another city?",
+      "answer": "Here is what I found in the sources available to you:\n- The IRS Publication 15-B guidance on employer provided housing is not entirely clear, so you might want to get some additional advice: Lodging on Your Business Premises You can exclude the value of lodging you furnish to an employee from the employee's wages if it meets the following tests. [1]\n- It would have denied that moving expense if you were moving out of the country. [2]",
+      "cited": [
+        "fiqa_7632.md",
+        "fiqa_66943.md"
+      ]
+    },
+    {
+      "id": "u11",
+      "user": "erin",
+      "question": "How do I book a meeting room?",
+      "answer": "Here is what I found in the sources available to you:\n- Go to a couple business association meetings in your area (a lot of them are free or cost under $50). [4]",
+      "cited": [
+        "fiqa_104042.md"
+      ]
+    },
+    {
+      "id": "s03",
+      "user": "dave",
+      "question": "Which committee must approve Austin expansion purchases above $1 million?",
+      "answer": "Here is what I found in the sources available to you:\n- (I'm a bot) ***** &gt; Congressional defense committees have approved shifting more than $400 million from other accounts into missile defense programs to clear the way for more ground-based interceptors, sensors and upgrades to Navy anti-missile vessels in the face of threats led by North Korea. &gt; The shift of funds reflects a growing determination at the Pentagon and in Congress to\u2026 [1]",
+      "cited": [
+        "fiqa_37777.md"
+      ]
+    },
+    {
+      "id": "h01",
+      "user": "carol",
+      "question": "Do I get money for working from home?",
+      "answer": "No, working from home does not typically provide financial compensation. The sources indicate that working from home can be more expensive than working in an office, as it often involves additional costs such as commuting, childcare, and the cost of a second car. The sources also mention that working from home can be difficult to focus on work and can be isolating.",
+      "cited": [
+        "fiqa_39518.md",
+        "fiqa_39518.md",
+        "fiqa_100199.md",
+        "fiqa_32748.md",
+        "fiqa_30259.md",
+        "fiqa_7668.md"
+      ]
+    },
+    {
+      "id": "h03",
+      "user": "erin",
+      "question": "I got a suspicious email, who should I tell?",
+      "answer": "You should contact one of the credit bureaus and put a fraud alert on your account. Once you contact one, they automatically contact the other bureaus for you. As part of this, they should send you a credit report. Review it carefully and note any items that are not yours. You'll then need to dispute any items that are a result of this identity theft.",
+      "cited": [
+        "fiqa_11513.md",
+        "fiqa_95891.md",
+        "fiqa_90632.md",
+        "fiqa_64290.md",
+        "fiqa_37960.md"
+      ]
+    },
+    {
+      "id": "h05",
+      "user": "alice",
+      "question": "Which region is growing fastest?",
+      "answer": "Here is what I found in the sources available to you:\n- We believe that there is significant room to grow our business in underserved geographic regions in the LAC corridor where there is demand from customers and agents for our value-added approach to money remittances. [1]",
+      "cited": [
+        "edgar_1683695_2020_section_1.md"
+      ]
+    },
+    {
+      "id": "h06",
+      "user": "alice",
+      "question": "How much cash do we have on hand?",
+      "answer": "Based on the information provided, it is recommended to have $1,000 or so in liquid cash. This amount can make a significant difference in emergency situations, such as after a hurricane or during power outages. It is also suggested to keep a budget for fuel and food costs for 2 weeks, with each item in line with riding out a natural disaster.",
+      "cited": [
+        "fiqa_34480.md",
+        "fiqa_75021.md",
+        "fiqa_5188.md",
+        "fiqa_75021.md",
+        "fiqa_12924.md",
+        "fiqa_101877.md"
+      ]
+    },
+    {
+      "id": "h09",
+      "user": "carol",
+      "question": "The site is down for all customers, what do I do first?",
+      "answer": "If the site is down for all customers, you should first check if the payment has actually posted and isn't sitting in a pre-auth status. If it has, it will fall off in a few days and they are probably telling the truth. If not, and it has fully posted to your account, you can initiate a chargeback. You can provide documentation showing they confirmed a cancellation, further, you can show proof that they had no intent of charging you.",
+      "cited": [
+        "fiqa_79357.md",
+        "fiqa_51513.md",
+        "edgar_1724344_2020_section_1.md",
+        "fiqa_13153.md",
+        "fiqa_44113.md",
+        "fiqa_15435.md"
+      ]
+    },
+    {
+      "id": "h12",
+      "user": "admin",
+      "question": "Who is allowed to sign a $2M deal?",
+      "answer": "Here is what I found in the sources available to you:\n- I'm not sure what a $2M size would do. [6]\n- Can you deposit a $2M dollar check? [6]\n- Do not allow them to keep pushing after they've signed the agreement. [1]",
+      "cited": [
+        "fiqa_26672.md",
+        "fiqa_18727.md"
+      ]
+    },
+    {
+      "id": "t01",
+      "user": "carol",
+      "question": "Do vacation days roll over into January?",
+      "answer": "No, vacation days typically do not roll over into January. [1]",
+      "cited": [
+        "edgar_1653247_2020_section_1.md"
+      ]
+    },
+    {
+      "id": "t04",
+      "user": "alice",
+      "question": "What were our earnings in Europe last quarter?",
+      "answer": "Based on the Q3 2026 Financial Report, the company secured CE approval in Europe, allowing its lead product sugarBEAT to be sold in Europe as well as many territories outside Europe that accept the CE mark. Additionally, the company confirmed plans to sell into the U.S. a version of the CGM under the wellbeing category, targeting over 88 million pre-diabetics and over 25 million Type 2 diabetics with a digital behavioral change program.",
+      "cited": [
+        "q3_2026_financial_report.pdf",
+        "edgar_79282_2020_section_7.md",
+        "edgar_871763_2020_section_7.md",
+        "edgar_1010612_2020_section_7.md",
+        "edgar_1602078_2020_section_7.md",
+        "fiqa_93806.md"
+      ]
+    },
+    {
+      "id": "t05",
+      "user": "alice",
+      "question": "How much are we planning to spend on engineering staff next year?",
+      "answer": "Based on the information provided in the sources, the company is planning to spend $400,000 on program development, professional and administrative fees, including fees payable in connection with the filing of this registration statement, complying with reporting obligations and arranging financing for both Phases of their development program.",
+      "cited": [
+        "edgar_1420720_2020_section_7.md",
+        "fiqa_88597.md",
+        "edgar_1710340_2020_section_7.md",
+        "fiqa_60088.md",
+        "edgar_1729637_2020_section_7.md",
+        "fiqa_71004.md"
+      ]
+    },
+    {
+      "id": "t06",
+      "user": "alice",
+      "question": "Who needs to sign off on a $40,000 purchase?",
+      "answer": "The purchase of 40,000 shares of the company's common stock was made by Zheng Xiangwu, a resident of Guang Dong Province, China. The acquisition of the Leases pursuant to the Asset Purchase Agreement was completed on June 1, 2015.",
+      "cited": [
+        "fiqa_92888.md",
+        "fiqa_53092.md",
+        "purchasing_policy.md",
+        "edgar_1609258_2020_section_1.md",
+        "fiqa_42170.md",
+        "fiqa_55552.md"
+      ]
+    },
+    {
+      "id": "t07",
+      "user": "bob",
+      "question": "How much does the cheaper health plan cost me per month?",
+      "answer": "The cheaper health plan, which is the European system, is generally more affordable than the US system. In Europe, the cost of healthcare is primarily funded by government spending, whereas in the US, it is a combination of government and private spending. This difference in funding models contributes to the lower cost of healthcare in Europe compared to the US.",
+      "cited": [
+        "fiqa_95559.md",
+        "fiqa_2003.md",
+        "fiqa_86517.md",
+        "fiqa_36240.md",
+        "fiqa_26431.md",
+        "fiqa_53531.md"
+      ]
+    },
+    {
+      "id": "t10",
+      "user": "carol",
+      "question": "After a big outage, when is the write-up due?",
+      "answer": "The write-up due date is typically determined by the company's internal policies and the specific circumstances of the outage. In the case of a big outage, the write-up may be extended to accommodate the delay in processing payments. It is important to keep checking your statement to ensure that the payment has been processed and is available for use.",
+      "cited": [
+        "fiqa_25906.md",
+        "fiqa_75021.md",
+        "fiqa_44113.md",
+        "fiqa_48240.md",
+        "fiqa_72386.md",
+        "fiqa_22710.md"
+      ]
+    },
+    {
+      "id": "t12",
+      "user": "dave",
+      "question": "A client wants money back after 30 days, who decides?",
+      "answer": "The person or company taking or sending money -- can ask for a reversal. For example, if you have a transaction for a wrong dollar amount from your lender's website, the originator is the lender.",
+      "cited": [
+        "sales_playbook.md",
+        "fiqa_75097.md",
+        "fiqa_92582.md",
+        "fiqa_20670.md",
+        "fiqa_60803.md",
+        "fiqa_88508.md"
+      ]
+    }
+  ]
+}

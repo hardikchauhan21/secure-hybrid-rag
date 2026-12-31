@@ -9,9 +9,9 @@ from pathlib import Path
 
 from app.db import Database
 from app.guardrails.injection import InjectionDetector
-from app.ingestion.chunker import chunk_document
+from app.ingestion.chunker import Chunk, chunk_document
 from app.ingestion.ocr import OcrOptions
-from app.ingestion.parsers import parse_document, validate_upload
+from app.ingestion.parsers import ParsedDocument, parse_document, validate_upload
 from app.retrieval.vectorstore import QdrantStore
 from app.security.rbac import DEPARTMENTS, Classification
 
@@ -34,6 +34,35 @@ class IngestResult:
     parser: str
     flagged_chunks: int = 0
     warnings: list[str] = field(default_factory=list)
+
+
+MAX_TABLE_CELLS = 500_000  # larger tables stay searchable, they are just not used for calculations
+
+
+def calculation_tables(parsed: ParsedDocument, chunks: list[Chunk]) -> tuple[list[dict], list[str]]:
+    """Tables to keep as cells for exact calculations, and warnings for the ones left out.
+
+    A table with any quarantined chunk is left out entirely: its rows must not reach an answer through
+    the calculator when the same rows are excluded from retrieval.
+    """
+    flagged = {c.metadata.get("sheet") for c in chunks if c.metadata.get("injection_flag")}
+    tables: list[dict] = []
+    notes: list[str] = []
+    names: set[str] = set()
+    for section in parsed.sections:
+        if section.kind != "table" or not section.cells:
+            continue
+        name = section.sheet or section.heading or "Table"
+        if name in names:
+            name = f"{name} ({len(names) + 1})"
+        names.add(name)
+        if section.sheet in flagged:
+            notes.append(f"Table '{name}' has quarantined rows, so it is not used for calculations.")
+        elif len(section.cells) * max(1, len(section.header)) > MAX_TABLE_CELLS:
+            notes.append(f"Table '{name}' is too large for calculations (over {MAX_TABLE_CELLS:,} cells).")
+        else:
+            tables.append({"sheet": name, "header": section.header, "rows": section.cells})
+    return tables, notes
 
 
 class IngestionService:
@@ -99,6 +128,8 @@ class IngestionService:
             warnings.append(
                 f"{flagged} chunk(s) contain prompt-injection patterns; they are quarantined at retrieval time."
             )
+        tables, notes = calculation_tables(parsed, chunks)
+        warnings += notes
 
         doc_id = hashlib.sha256(f"{department}:{sha}".encode()).hexdigest()[:32]
         meta = {
@@ -110,14 +141,20 @@ class IngestionService:
             "classification_level": int(level),
         }
         self.store.upsert_chunks(meta, chunks)
+        added = False
         try:
             self.db.add_document(
                 id=doc_id, title=parsed.title, filename=safe_name, department=department,
                 classification=level.label, sha256=sha, size_bytes=len(data), num_chunks=len(chunks),
                 parser=parsed.parser, uploaded_by=uploaded_by,
             )
+            added = True
+            if tables:
+                self.db.add_tables(doc_id, tables)
         except Exception:
             self.store.delete_document(doc_id)  # keep DB and index consistent
+            if added:
+                self.db.delete_document(doc_id)
             raise
         self.upload_dir.mkdir(parents=True, exist_ok=True)
         (self.upload_dir / f"{doc_id}{ext}").write_bytes(data)

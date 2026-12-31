@@ -7,6 +7,7 @@ import hmac
 import logging
 from dataclasses import dataclass
 
+from app.agent.calc import TableCalculator
 from app.agent.components import (
     Contextualizer,
     ExtractiveParams,
@@ -111,6 +112,7 @@ def build_services(settings: Settings, *, embedder=None, llm=None, web_search=No
         judge=InjectionJudge(llm),
         web_search=web,
         restricted_terms=db.list_restricted_terms,
+        calculator=TableCalculator(db.get_tables) if settings.table_calculations else None,
         top_k=settings.retrieval_top_k,
         candidates=settings.retrieval_candidates,
         max_rewrites=settings.max_query_rewrites,

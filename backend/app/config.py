@@ -105,6 +105,9 @@ class Settings(BaseSettings):
     # Reject LLM answers that refuse, cite figures absent from the sources, or score below
     # min_grounding_score, and use the extractive answer instead (see Generator.verify).
     verify_llm_answers: bool = True
+    # Answer "biggest / total / average / how many" questions about spreadsheets by calculating over every row
+    # (app/agent/calc.py), instead of quoting a sentence or trusting an LLM's arithmetic.
+    table_calculations: bool = True
 
     # --- rate limiting -----------------------------------------------------
     rate_limit_per_minute: int = 30

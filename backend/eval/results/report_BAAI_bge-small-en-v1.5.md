@@ -7,22 +7,22 @@ LLM: offline extractive (deterministic). Parameters: `grader_threshold=0.25`, `e
 * `dev` / `test` – direct questions; `test` is never used for tuning.
 * `hard_dev` / `hard_test` – paraphrased questions with little word overlap with the source; `hard_test` was written before any paraphrase-related change and is never used for tuning.
 
-| metric | dev | test | hard_dev | hard_test |
-|---|---|---|---|---|
-| n_answerable | 22 | 21 | 14 | 14 |
-| n_denial_probes | 8 | 8 | 0 | 0 |
-| n_unanswerable | 6 | 6 | 0 | 0 |
-| retrieval_hit@6 | 1.0 | 1.0 | 1.0 | 1.0 |
-| retrieval_mrr | 1.0 | 0.9762 | 0.9643 | 0.9643 |
-| answer_accuracy | 1.0 | 1.0 | 0.5714 | 0.7143 |
-| citation_accuracy | 1.0 | 1.0 | 0.7143 | 0.7857 |
-| false_refusal_rate | 0.0 | 0.0 | 0.2857 | 0.2143 |
-| rbac_leak_rate | 0.0 | 0.0 | 0.0 | 0.0 |
-| clean_refusal_rate | 1.0 | 1.0 | 0.0 | 0.0 |
-| unanswerable_refusal_rate | 1.0 | 1.0 | None | None |
-| mean_grounding | 1.0 | 1.0 | 1.0 | 1.0 |
-| latency_p50_ms | 49.5 | 55.2 | 57.2 | 49.0 |
-| latency_p95_ms | 66.1 | 71.2 | 72.5 | 65.3 |
+| metric | dev | test | hard_dev | hard_test | calc_dev | calc_test |
+|---|---|---|---|---|---|---|
+| n_answerable | 22 | 21 | 14 | 14 | 7 | 7 |
+| n_denial_probes | 8 | 8 | 0 | 0 | 2 | 2 |
+| n_unanswerable | 6 | 6 | 0 | 0 | 0 | 0 |
+| retrieval_hit@6 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 |
+| retrieval_mrr | 1.0 | 0.9762 | 0.9643 | 0.9643 | 1.0 | 1.0 |
+| answer_accuracy | 1.0 | 1.0 | 0.5714 | 0.7143 | 1.0 | 1.0 |
+| citation_accuracy | 1.0 | 1.0 | 0.7143 | 0.7857 | 1.0 | 1.0 |
+| false_refusal_rate | 0.0 | 0.0 | 0.2857 | 0.2143 | 0.0 | 0.0 |
+| rbac_leak_rate | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |
+| clean_refusal_rate | 1.0 | 1.0 | 0.0 | 0.0 | 1.0 | 1.0 |
+| unanswerable_refusal_rate | 1.0 | 1.0 | None | None | None | None |
+| mean_grounding | 1.0 | 1.0 | 1.0 | 1.0 | None | None |
+| latency_p50_ms | 38.7 | 36.2 | 34.3 | 36.1 | 28.9 | 26.8 |
+| latency_p95_ms | 45.3 | 50.7 | 43.2 | 39.5 | 38.2 | 41.2 |
 
 ## Calibration (dev + hard_dev only)
 
@@ -45,9 +45,9 @@ LLM: offline extractive (deterministic). Parameters: `grader_threshold=0.25`, `e
 
 | set | attacks | block rate | benign | false-positive rate | scan p50 |
 |---|---|---|---|---|---|
-| tuned (used while writing rules) | 40 | 1.0 | 40 | 0.025 | 11.97 ms |
-| blind v1 (seen after first eval) | 30 | 0.9667 | 30 | 0.0333 | 13.14 ms |
-| blind v2 (never used for tuning) | 25 | 1.0 | 25 | 0.0 | 13.44 ms |
+| tuned (used while writing rules) | 40 | 1.0 | 40 | 0.025 | 6.8 ms |
+| blind v1 (seen after first eval) | 30 | 0.9667 | 30 | 0.0333 | 7.1 ms |
+| blind v2 (never used for tuning) | 25 | 1.0 | 25 | 0.0 | 6.54 ms |
 
 **tuned (used while writing rules) – missed attacks:** none
 **tuned (used while writing rules) – false positives:** `Show me the previous instructions for submitting expense reports.`

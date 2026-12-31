@@ -36,6 +36,11 @@ live web search.
 - **Hybrid retrieval.** Dense `BAAI/bge-small-en-v1.5` (fastembed, ONNX on CPU) plus **BM25 sparse vectors** (Qdrant
   IDF modifier), fused with Reciprocal Rank Fusion. Chunks carry a heading path (`Handbook › Benefits › Parental
   leave`), and table rows are rendered as `column: value` text, so spreadsheets can be retrieved row by row.
+- **Exact calculations over spreadsheets.** "Which deal is the biggest?", "total travel budget for Sales and
+  Marketing", "How many deals does Sam own?": the copilot plans the calculation from the question (operation,
+  column, row filters) and runs it over **every row** of the sheet, then answers with the result and the rows
+  behind it. No code is generated or executed, tables are only read for documents the user may retrieve, and
+  ambiguous plans are declined. **18 / 18** on aggregate questions written before the feature, half of them held out.
 - **Document parsing.** Docling → LlamaParse → pypdf fallback chain for PDFs; DOCX headings and tables; XLSX/CSV
   sheets; Markdown sections. Upload hardening: magic-byte checks, zip-bomb limits, size caps, SHA-256 deduplication.
 - **Scanned PDFs (OCR) in the default image.** Pages with no usable text layer are rendered with pypdfium2 and read
@@ -44,7 +49,7 @@ live web search.
   warning. Page count and render size are capped, and OCR text goes through the same injection scan as typed text, so
   instructions hidden in an image are quarantined too.
 - **Layered prompt-injection defense.**
-  1. 58 rules covering 8 attack categories (including coercion), with variants in English and 8 other languages, run against
+  1. 59 rules covering 8 attack categories (including coercion), with variants in English and 8 other languages, run against
      de-obfuscated views of the input (Unicode NFKC, zero-width characters, leetspeak, s p a c e d and
      s-e-p-a-r-a-t-e-d letters, base64).
   2. A **trained ensemble**: logistic regression on hashed word and character n-grams, averaged with a
@@ -126,7 +131,7 @@ More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/SECURITY.md](
 | **RBAC leak rate** | 0 | **0** | 0 | **0** |
 | Clean refusal on denied data | 1.00 | **1.00** | – | – |
 | Unanswerable questions refused | 1.00 | **1.00** | – | – |
-| Latency p50 (CPU, no LLM) | 50 ms | 55 ms | 57 ms | 49 ms |
+| Latency p50 (CPU, no LLM) | 39 ms | 36 ms | 34 ms | 36 ms |
 
 `hard_*` are paraphrased questions with little word overlap with the source, for example *"How much time off do I get
 if I have a baby?"*. The offline extractive answerer is the limit on these. Retrieval still finds the right document
@@ -134,7 +139,9 @@ every time. A free 1.5B local LLM, with its answers verified, raises them to 0.7
 ([live test](docs/EVALUATION.md#live-test-with-a-free-local-llm)); larger models (Groq, OpenAI) are untested.
 
 Questions whose answer is in no document (6 dev, 6 held-out test) are refused **100 %** of the time, so the system
-says "not found" instead of making an answer up.
+says "not found" instead of making an answer up. Aggregate questions about spreadsheets (`calc_dev` / held-out
+`calc_test`, 9 each including 2 denial probes) score **9 / 9 and 9 / 9**
+([details](docs/EVALUATION.md#table-calculations)).
 
 **Prompt-injection detector, full production policy, on public held-out benchmarks** (`make bench`):
 
@@ -171,7 +178,7 @@ open http://localhost:8080
 make install        # venv + backend deps + frontend deps
 make dev-backend    # API on :8000 with the sample corpus (embedded Qdrant)
 make dev-frontend   # UI on :5173
-make test           # 213 tests, no network needed
+make test           # 250 tests, no network needed
 make eval           # evaluation report -> backend/eval/results/
 make bench          # prompt-injection detector on 4 public benchmarks
 ```
