@@ -273,7 +273,7 @@ and without the cache, load tests with a local LLM and offline, and Chromium.
 ## Iteration 21: questions in other languages
 
 Answer Hindi and Spanish questions from English documents ([MULTILINGUAL.md](MULTILINGUAL.md)). Three setups
-measured on 58 translated golden questions, 25 attacks and 20 benign prompts per language; 20 tests; Chromium.
+measured on 58 translated golden questions, 25 attacks and 20 benign prompts per language; 25 tests; Chromium.
 
 | Found by | Problem | Fix |
 |---|---|---|
@@ -288,6 +288,7 @@ measured on 58 translated golden questions, 25 attacks and 20 benign prompts per
 | design review | conversation history in Spanish confused the English follow-up resolver | history keeps the English question and answer next to what was shown |
 | design review | the answer cache could serve one language's rendering to another | the language is part of the cache key |
 | live check | a redundant "question_translated" badge next to the language pill | hidden; the pill says it |
+| CI log | the Docker build argument `TRANSLATION_LANGUAGES="hi es"` was read as the JSON-list setting and the model download fell back to first use | language lists accept `hi es`, `hi,es` or JSON, and reject anything but language codes |
 
 
 

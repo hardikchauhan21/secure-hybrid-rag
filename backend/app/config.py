@@ -7,13 +7,14 @@ development JWT secret or seeded demo users.
 
 from __future__ import annotations
 
+import json
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from app.security.rbac import DEPARTMENTS
 
@@ -181,8 +182,9 @@ class Settings(BaseSettings):
     # downloaded from Hugging Face on first use), answered by the English pipeline, the answer translated back
     # only where the English→X model is reliable.
     translation: bool = True
-    translation_languages: list[str] = Field(default_factory=lambda: ["hi", "es"])  # evaluated; others configurable
-    answer_translation_languages: list[str] = Field(default_factory=lambda: ["es"])  # en→hi is too unreliable
+    # "hi,es", "hi es" or a JSON list
+    translation_languages: Annotated[list[str], NoDecode] = Field(default_factory=lambda: ["hi", "es"])
+    answer_translation_languages: Annotated[list[str], NoDecode] = Field(default_factory=lambda: ["es"])  # not en→hi
     translation_beams: int = Field(4, ge=1, le=8)
     translation_offline: bool = False  # only use models already downloaded (HF_HOME); never fetch
     # --- document sync (folders, Git repositories, S3 buckets) ------------------------------------
@@ -207,6 +209,17 @@ class Settings(BaseSettings):
 
     # --- observability -----------------------------------------------------
     langsmith_tracing: bool = False
+
+    @field_validator("translation_languages", "answer_translation_languages", mode="before")
+    @classmethod
+    def _language_list(cls, v):
+        if isinstance(v, str):
+            v = json.loads(v) if v.strip().startswith("[") else v.replace(",", " ").split()
+        langs = [str(x).strip().lower() for x in v]
+        bad = [x for x in langs if not x.isalpha() or not 2 <= len(x) <= 3]
+        if bad:
+            raise ValueError(f"not language codes: {bad}")
+        return langs
 
     @model_validator(mode="after")
     def _derive_and_validate(self) -> Settings:

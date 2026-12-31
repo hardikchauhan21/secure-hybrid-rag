@@ -98,8 +98,8 @@ names) left in Latin script. Treat the scores as regression tests, not as a meas
 | Setting | Default | |
 |---|---|---|
 | `TRANSLATION` | `true` | off: every question is answered as typed |
-| `TRANSLATION_LANGUAGES` | `["hi","es"]` | any OPUS-MT pair `Xenova/opus-mt-{lang}-en` works (fr, de, it, pt, ru, zh, ja, ar…); only hi and es are evaluated |
-| `ANSWER_TRANSLATION_LANGUAGES` | `["es"]` | answers machine-translated with `Xenova/opus-mt-en-{lang}`; others get hand-written fixed sentences and English facts |
+| `TRANSLATION_LANGUAGES` | `hi,es` | any OPUS-MT pair `Xenova/opus-mt-{lang}-en` works (fr, de, it, pt, ru, zh, ja, ar…); only hi and es are evaluated |
+| `ANSWER_TRANSLATION_LANGUAGES` | `es` | answers machine-translated with `Xenova/opus-mt-en-{lang}`; others get hand-written fixed sentences and English facts |
 | `TRANSLATION_BEAMS` | `4` | 1 is greedy: about 2× faster, slightly worse |
 | `TRANSLATION_OFFLINE` | `false` | only use models already downloaded |
 
@@ -120,7 +120,7 @@ in the repository; they are downloaded at build or run time.
 
 ## Tests
 
-`backend/tests/test_multilingual.py` (20 tests) uses a stand-in phrase-table translator, so CI downloads nothing:
+`backend/tests/test_multilingual.py` (25 tests) uses a stand-in phrase-table translator, so CI downloads nothing:
 detection, protected tokens, figure-safe answer translation, a model that fails to load, an attack the English rules
 catch only after translation, the cache keeping languages apart, what the API stores and returns, and a Spanish
 follow-up resolved against the English history. One more test runs the real models when they are downloaded.

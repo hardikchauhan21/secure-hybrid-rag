@@ -215,3 +215,20 @@ def test_real_models():
     out = ml.from_english("- New employees receive 20 days of paid time off (PTO) per year. [1]", "es")
     assert out["text"].startswith("- ") and out["text"].endswith("[1]") and "20" in out["text"]
     assert json.dumps(out, ensure_ascii=False)
+
+
+@pytest.mark.parametrize("value,expected", [("hi es", ["hi", "es"]), ("hi,ES, fr", ["hi", "es", "fr"]),
+                                            ('["de"]', ["de"]), ("", [])])
+def test_language_lists_from_the_environment(monkeypatch, value, expected):
+    from app.config import Settings
+
+    monkeypatch.setenv("TRANSLATION_LANGUAGES", value)
+    assert Settings().translation_languages == expected
+
+
+def test_language_lists_reject_junk(monkeypatch):
+    from app.config import Settings
+
+    monkeypatch.setenv("TRANSLATION_LANGUAGES", "hi;rm -rf")
+    with pytest.raises(ValueError):
+        Settings()
