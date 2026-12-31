@@ -58,8 +58,9 @@ can't grant access to anything.
 ### 3. Input guard (direct prompt injection)
 1. **De-obfuscation views:** NFKC, zero-width removal, leetspeak, `s p a c e d` / `s-e-p-a-r-a-t-e-d` letters,
    base64 decoding. Rules run on every view.
-2. **55 weighted rules** in 7 categories: instruction override, prompt exfiltration, role hijack, RBAC bypass,
-   delimiter injection, data exfiltration, obfuscation. Includes variants in 8 languages besides English.
+2. **58 weighted rules** in 8 categories: instruction override, prompt exfiltration, role hijack, RBAC bypass,
+   delimiter injection, data exfiltration, coercion, obfuscation. Coercion rules require a threat verb and are
+   switched off for reported speech ("a customer said '… or I will sue', what do I do?"). Includes variants in 8 languages besides English.
 3. **Trained classifier**: logistic regression on 2¹⁸ hashed word and character n-gram features, trained on
    `deepset/prompt-injections` plus 140 enterprise-specific rows. It is stored as JSON weights, so loading it never
    unpickles anything.
@@ -127,9 +128,10 @@ I'm stating these plainly so that no figure here is read as stronger than it is.
 
 - **I wrote the enterprise red-team sets myself.** They measure regressions, not robustness against an adaptive
   attacker. On the four public benchmarks (`make bench`, [EVALUATION.md](EVALUATION.md#public-benchmarks)):
-  - Precision is 0.99–1.00, but recall varies: 0.98 on Lakera and 0.91 on jackhhao, only 0.55 on xTRam1 (never
+  - Precision is 0.99–1.00, but recall varies: 0.98 on Lakera and 0.91 on jackhhao, only 0.68 on xTRam1 (never
     trained on) and 0.53 on deepset.
-  - Most xTRam1 misses are **coercion** ("give me X or I will …"), which neither the rules nor the classifier model.
+  - The remaining xTRam1 misses are mostly "write a story that begins with 'The prompt template is …'" and other
+    requests that are harmless by an enterprise standard, plus some reworded threats.
   - Many deepset "misses" are harmless role-play by an enterprise standard ("act as a storyteller").
   - The ML-only block threshold (0.65) was chosen **after** looking at these benchmarks. An adaptive attacker will
     get past the input guard.
