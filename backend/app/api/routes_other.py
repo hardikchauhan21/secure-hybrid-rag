@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile, status
+import logging
 
-from app.api.deps import get_principal, get_services, require, session_cookie_name
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile, status
+from fastapi.responses import RedirectResponse
+
+from app.api.deps import client_ip, get_principal, get_services, require, session_cookie_name, sso_cookie_name
 from app.api.schemas import (
     DocumentOut,
     IngestResponse,
     LoginRequest,
     LoginResponse,
+    LogoutResponse,
     RestrictedTermIn,
     SessionResponse,
     UserOut,
@@ -17,8 +21,11 @@ from app.api.schemas import (
 from app.ingestion.parsers import UnsupportedDocument
 from app.ingestion.pipeline import DuplicateDocument
 from app.security.auth import AuthError, principal_from_user
+from app.security.oidc import TRANSACTION_SECONDS, SSOError
 from app.security.rbac import DEPARTMENTS, Classification, Permission, Principal, can_manage, can_read
 from app.services import Services
+
+logger = logging.getLogger(__name__)
 
 auth_router = APIRouter(prefix="/api/auth", tags=["auth"])
 docs_router = APIRouter(prefix="/api/documents", tags=["documents"])
@@ -29,7 +36,9 @@ admin_router = APIRouter(prefix="/api/admin", tags=["admin"])
 @auth_router.post("/login", response_model=LoginResponse)
 def login(body: LoginRequest, request: Request, response: Response,
           services: Services = Depends(get_services)) -> LoginResponse:
-    ip = request.client.host if request.client else "unknown"
+    if services.settings.password_login == "disabled":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Password sign-in is turned off. Use single sign-on.")
+    ip = client_ip(request)
     allowed, retry = request.app.state.login_limiter.check(ip)
     if allowed:
         allowed, retry = request.app.state.account_limiter.check(body.email.lower()[:254])
@@ -42,6 +51,13 @@ def login(body: LoginRequest, request: Request, response: Response,
         services.db.audit("login_failed", severity="warning", user_email=body.email.lower()[:254],
                           request_id=getattr(request.state, "request_id", None), details={"ip": ip})
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(exc)) from exc
+    if services.settings.password_login == "admins_only" and user["role"] != "admin":
+        # checked after the password, so it reveals nothing about accounts to someone without one
+        services.db.audit("login_denied", severity="warning", user_id=user["id"], user_email=user["email"],
+                          request_id=getattr(request.state, "request_id", None),
+                          details={"ip": ip, "reason": "password sign-in is limited to administrators"})
+        raise HTTPException(status.HTTP_403_FORBIDDEN,
+                            "Password sign-in is limited to administrators. Use single sign-on.")
     token = services.auth.issue_token(user)
     principal = principal_from_user(user)
     services.db.audit("login", user_id=user["id"], user_email=user["email"],
@@ -81,14 +97,98 @@ def session(response: Response, request: Request, services: Services = Depends(g
                            csrf_token=services.auth.csrf_token(token))
 
 
-@auth_router.post("/logout", status_code=204)
-def logout(response: Response, principal: Principal = Depends(get_principal),
-           services: Services = Depends(get_services)) -> None:
-    """Revokes *all* tokens of the user (token-version bump) and clears the session cookie."""
+@auth_router.post("/logout", response_model=LogoutResponse)
+def logout(request: Request, response: Response, principal: Principal = Depends(get_principal),
+           services: Services = Depends(get_services)) -> LogoutResponse:
+    """Revokes *all* tokens of the user (token-version bump) and clears the session cookie.
+
+    After single sign-on, ``logout_url`` ends the session at the identity provider too; otherwise the
+    next "Sign in with SSO" would sign the user straight back in.
+    """
     services.auth.revoke_all(principal.user_id)
     settings = services.settings
     response.delete_cookie(session_cookie_name(settings), path="/", secure=bool(settings.cookie_secure),
                            httponly=True, samesite="strict")
+    claims = getattr(request.state, "session_claims", {}) or {}
+    if services.sso is not None and claims.get("src") == "sso":
+        return LogoutResponse(logout_url=services.sso.logout_url())
+    return LogoutResponse()
+
+
+# ---------------------------------------------------------- single sign-on
+def _sso_redirect(services: Services, error: str | None = None) -> RedirectResponse:
+    """Back to the app; on failure with a fixed error code (never IdP text) for the sign-in page."""
+    target = services.settings.oidc_post_login_redirect
+    if error:
+        target += ("&" if "?" in target else "?") + f"sso_error={error}"
+    resp = RedirectResponse(target, status_code=status.HTTP_303_SEE_OTHER)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+def _sso_failed(request: Request, services: Services, exc: SSOError, ip: str) -> RedirectResponse:
+    services.db.audit("sso_login_failed", severity="warning",
+                      request_id=getattr(request.state, "request_id", None),
+                      details={"ip": ip, "code": exc.code, "reason": exc.reason[:500]})
+    resp = _sso_redirect(services, exc.code)
+    settings = services.settings
+    resp.delete_cookie(sso_cookie_name(settings), path="/", secure=bool(settings.cookie_secure), httponly=True,
+                       samesite="lax")
+    return resp
+
+
+@auth_router.get("/oidc/login", response_class=RedirectResponse, status_code=302)
+def sso_login(request: Request, services: Services = Depends(get_services)) -> RedirectResponse:
+    """Start single sign-on: redirect to the identity provider (a browser navigation, not an API call)."""
+    if services.sso is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Single sign-on is not configured")
+    ip = client_ip(request)
+    try:
+        url, transaction = services.sso.begin()
+    except SSOError as exc:
+        return _sso_failed(request, services, exc, ip)
+    settings = services.settings
+    resp = RedirectResponse(url, status_code=status.HTTP_302_FOUND)
+    # SameSite=Lax, not Strict: the IdP's redirect back to the callback is a cross-site navigation
+    resp.set_cookie(sso_cookie_name(settings), transaction, max_age=TRANSACTION_SECONDS, path="/",
+                    secure=bool(settings.cookie_secure), httponly=True, samesite="lax")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@auth_router.get("/oidc/callback", response_class=RedirectResponse, status_code=303)
+def sso_callback(request: Request, services: Services = Depends(get_services)) -> RedirectResponse:
+    """The identity provider sends the browser back here with an authorization code."""
+    if services.sso is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Single sign-on is not configured")
+    ip = client_ip(request)
+    if not request.app.state.sso_limiter.check(ip)[0]:  # each callback may call the IdP's token endpoint
+        return _sso_failed(request, services, SSOError("rate_limited", "too many sign-ins from this IP"), ip)
+    settings = services.settings
+    params = {k: v[:4096] for k, v in request.query_params.items()
+              if k in ("code", "state", "error", "error_description", "iss")}
+    try:
+        result = services.sso.complete(params, request.cookies.get(sso_cookie_name(settings)))
+    except SSOError as exc:
+        return _sso_failed(request, services, exc, ip)
+    except Exception as exc:  # a bug must not leave the user on a JSON error page mid-redirect
+        logger.exception("single sign-on failed")
+        return _sso_failed(request, services, SSOError("failed", f"internal error: {type(exc).__name__}"), ip)
+    user = result.user
+    rid = getattr(request.state, "request_id", None)
+    services.db.audit("sso_login", user_id=user["id"], user_email=user["email"], request_id=rid,
+                      details={"ip": ip, "account": result.how, "groups": list(result.access.groups),
+                               **result.access.as_dict()})
+    if result.previous is not None:
+        services.db.audit("sso_access_changed", user_id=user["id"], user_email=user["email"], request_id=rid,
+                          details={"before": result.previous, "after": result.access.as_dict()})
+    token = services.auth.issue_token(user, source="sso")
+    resp = _sso_redirect(services)
+    resp.set_cookie(session_cookie_name(settings), token.access_token, max_age=token.expires_in, path="/",
+                    secure=bool(settings.cookie_secure), httponly=True, samesite="strict")
+    resp.delete_cookie(sso_cookie_name(settings), path="/", secure=bool(settings.cookie_secure), httponly=True,
+                       samesite="lax")
+    return resp
 
 
 # ------------------------------------------------------------------- documents
@@ -182,7 +282,13 @@ def stats(_: Principal = Depends(require(Permission.VIEW_AUDIT)),
 @admin_router.get("/users")
 def users(_: Principal = Depends(require(Permission.VIEW_AUDIT)),
           services: Services = Depends(get_services)) -> list[dict]:
-    return [principal_from_user(u).to_dict() | {"is_active": u["is_active"]} for u in services.db.list_users()]
+    sso = services.db.identities_by_user()
+    return [principal_from_user(u).to_dict() | {
+        "is_active": u["is_active"],
+        "sso": u["id"] in sso,
+        "sso_groups": sso.get(u["id"], {}).get("groups", []),
+        "last_sso_login": sso.get(u["id"], {}).get("last_login_at"),
+    } for u in services.db.list_users()]
 
 
 @admin_router.get("/restricted-terms")

@@ -79,6 +79,8 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
                                                  "rl:login-ip", client=redis_client)
     app.state.account_limiter = build_rate_limiter(settings.redis_url, settings.login_rate_limit_per_account, 300,
                                                    "rl:login-acct", client=redis_client)
+    app.state.sso_limiter = build_rate_limiter(settings.redis_url, settings.sso_rate_limit_per_minute, 60,
+                                               "rl:sso-ip", client=redis_client)
 
     app.add_middleware(
         CORSMiddleware,
@@ -153,6 +155,11 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
             "web_search": svc.web_search_name,
             "vector_store": "qdrant" + (" (server)" if settings.qdrant_url else " (embedded)"),
             "version": __version__,
+            "auth": {
+                "password_login": settings.password_login,
+                "sso": {"provider": settings.oidc_provider_name, "login_url": "/api/auth/oidc/login"}
+                if svc.sso is not None else None,
+            },
         }
 
     return app

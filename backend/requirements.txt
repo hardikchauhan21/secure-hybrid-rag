@@ -14,6 +14,7 @@ rapidocr>=3.10           # OCR (PP-OCR on ONNX Runtime; models ship in the wheel
 openpyxl>=3.1
 python-docx>=1.1
 PyJWT>=2.15.1
+cryptography>=51.0.1     # verifies the RS256 / ES256 / EdDSA signatures on single sign-on ID tokens
 python-multipart>=0.0.9
 prometheus-client>=0.20
 redis>=8.2.1             # shared rate limits across replicas (optional at runtime)

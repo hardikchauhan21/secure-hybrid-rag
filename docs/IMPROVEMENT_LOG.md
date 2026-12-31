@@ -140,6 +140,22 @@ Docker stack. Details in [EVALUATION.md](EVALUATION.md).
 | design review | a quarantined row could reach an answer through the calculator | tables with any quarantined chunk are not stored; access labels re-checked with `can_read`; identifier columns (SSN, card numbers) never echoed |
 | LLM-at-scale run | with 10,369 distractors, a small LLM answers from unrelated public documents ("The payments service is written in English"); verification passes them because they are supported by *their* sources | documented; the opt-in cross-encoder judge is the measured fix |
 
+## Iteration 13: single sign-on with access from IdP groups
+
+OpenID Connect sign-in, with IdP groups mapped to departments, role and clearance ([SSO.md](SSO.md)). Checked by
+56 tests against a fake IdP, a live run against Keycloak 26.4 (33 / 33 checks, from the dev servers and from the
+Docker stack) and a run in Chromium.
+
+| Found by | Problem | Fix |
+|---|---|---|
+| design review | accounts keyed by email would let anyone who gets that address at the IdP, or at an IdP that doesn't verify addresses, take over the account (the "nOAuth" pattern) | accounts are bound to `(issuer, sub)`; linking to an existing account by email is opt-in and always needs `email_verified`; tests sign in an impostor with the same email |
+| fake-IdP tests | the "ID token without `sub`" test passed only because the fake IdP crashed on the missing claim, and the crash happened to produce the expected error code | fake fixed; every SSO test now fails if any refusal came from an internal error instead of a check |
+| first live Keycloak run | 1 of 9 checks passed: the test client didn't send Keycloak's `Secure` cookies over http to 127.0.0.1, while browsers do (loopback counts as a secure context) | the test client follows the browser rule, and resolves relative form actions as a browser does; the Chromium run confirms the real behaviour |
+| live Keycloak run | SSO callbacks shared the password limit of 20 sign-ins per IP and minute: the run's fifth user got `rate_limited`, and so would an office behind one NAT address at 9 a.m. | a separate callback limit (300 per IP and minute); starting a sign-in is not limited, because it calls nobody |
+| browser check | the admin's people table showed an empty departments cell for admins, who can read everything, and for company-only users | "all (admin)" and "company-wide only" |
+| login page review | in `admins_only` mode, an SSO error would have been hidden inside the folded password section | the SSO error is its own alert under the sign-in button |
+| docs review | while the IdP hangs, every sign-in held an API worker thread for the full 10 s timeout, which could starve the break-glass password login | after a connection failure or timeout, IdP calls fail at once for 15 s; tests count the requests that actually go out. Live, with Keycloak frozen: the first sign-in waited 10 s, the next three failed in 7 ms, and sign-in worked again once Keycloak was back |
+
 ## Open items (not yet addressed)
 
 - Multi-hop, aggregation and world-knowledge questions ("biggest deal", "wine from a customer") need an LLM. The
@@ -151,5 +167,7 @@ Docker stack. Details in [EVALUATION.md](EVALUATION.md).
 - Offline refusals at scale: without the cross-encoder judge (a 1.5B LLM doesn't help), large on-topic corpora
   produce loosely related answers. Generic questions ("What is the 401(k) match?") can lose the company's passage among hundreds of similar
   public ones.
+- Single sign-on: back-channel logout and SCIM, so that removing someone at the IdP ends their open sessions at once;
+  live tests with Okta and Entra ID; SAML.
 - Postgres as an option alongside SQLite for multi-node deployments, and anchoring the audit chain in an external
   write-once store.

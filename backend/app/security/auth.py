@@ -66,7 +66,8 @@ class AuthService:
         self.db.record_login_success(user["id"])
         return user
 
-    def issue_token(self, user: dict) -> TokenPair:
+    def issue_token(self, user: dict, source: str = "password") -> TokenPair:
+        """``source`` ("password" or "sso") is kept in the token, so logout knows to end the IdP session too."""
         now = int(time.time())
         ttl = self.settings.access_token_minutes * 60
         payload = {
@@ -77,11 +78,16 @@ class AuthService:
             "exp": now + ttl,
             "jti": uuid.uuid4().hex,
             "iss": "enterprise-rag-copilot",
+            "src": source,
         }
         token = jwt.encode(payload, self.settings.jwt_secret, algorithm=self.settings.jwt_algorithm)
         return TokenPair(access_token=token, expires_in=ttl)
 
     def principal_from_token(self, token: str) -> Principal:
+        return self.verify(token)[0]
+
+    def verify(self, token: str) -> tuple[Principal, dict]:
+        """The principal and the token's claims; raises AuthError."""
         try:
             payload = jwt.decode(
                 token,
@@ -99,7 +105,7 @@ class AuthService:
             raise AuthError("Invalid token")
         if user["token_version"] != payload["ver"]:
             raise AuthError("Token revoked")
-        return principal_from_user(user)
+        return principal_from_user(user), payload
 
     def csrf_token(self, access_token: str) -> str:
         """CSRF token bound to one session token: HMAC(secret, token).

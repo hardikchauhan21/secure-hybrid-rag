@@ -112,15 +112,31 @@ export interface AuditChain {
   legacy_rows: number;
 }
 
+export interface AuthConfig {
+  password_login: "enabled" | "admins_only" | "disabled";
+  sso: { provider: string; login_url: string } | null;
+}
+
 export interface PublicConfig {
   llm: string;
   embedder: string;
   web_search: string;
   vector_store: string;
   version: string;
+  auth?: AuthConfig;
+}
+
+export interface AdminUser extends User {
+  is_active: boolean;
+  sso: boolean;
+  sso_groups: string[];
+  last_sso_login: number | null;
 }
 
 const BASE = import.meta.env.VITE_API_URL ?? "";
+
+/** Absolute URL of an API path, for browser navigations (single sign-on is a redirect, not a fetch). */
+export const apiUrl = (path: string) => `${BASE}${path}`;
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -186,7 +202,8 @@ export const api = {
   restore: () =>
     request<{ authenticated: boolean; csrf_token: string | null; user: User | null }>("/api/auth/session"),
   me: () => request<User>("/api/auth/me"),
-  logout: () => request<void>("/api/auth/logout", { method: "POST" }),
+  /** After single sign-on, ``logout_url`` ends the identity provider's session too. */
+  logout: () => request<{ logout_url: string | null }>("/api/auth/logout", { method: "POST" }),
   config: () => request<PublicConfig>("/api/config"),
   conversations: () => request<Conversation[]>("/api/conversations"),
   conversation: (id: string) =>
@@ -205,6 +222,7 @@ export const api = {
     return request<AuditEntry[]>(`/api/admin/audit?${q}`);
   },
   stats: () => request<Stats>("/api/admin/stats"),
+  users: () => request<AdminUser[]>("/api/admin/users"),
   verifyAudit: () => request<AuditChain>("/api/admin/audit/verify"),
 };
 

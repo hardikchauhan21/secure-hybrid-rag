@@ -138,7 +138,8 @@ def test_logout_revokes_token(client):
     tok = client.post("/api/auth/login", json={"email": "erin@helix.example", "password": "demo1234"}).json()
     h = auth(tok["access_token"])
     assert client.get("/api/auth/me", headers=h).status_code == 200
-    assert client.post("/api/auth/logout", headers=h).status_code == 204
+    r = client.post("/api/auth/logout", headers=h)
+    assert r.status_code == 200 and r.json() == {"logout_url": None}  # not an SSO session
     assert client.get("/api/auth/me", headers=h).status_code == 401
 
 

@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { api, type AuditChain, type AuditEntry, type Stats } from "../api";
+import { api, type AdminUser, type AuditChain, type AuditEntry, type Stats } from "../api";
+import { DeptBadge, LevelBadge } from "../components/Badges";
 
 const EVENT_TYPES = [
-  "", "chat", "login", "login_failed", "security.input_blocked", "security.output_blocked",
-  "security.context_quarantined", "security.web_egress_blocked", "authorization_denied", "document_upload",
-  "document_delete",
+  "", "chat", "login", "login_failed", "login_denied", "sso_login", "sso_login_failed", "sso_access_changed",
+  "security.input_blocked", "security.output_blocked", "security.context_quarantined",
+  "security.web_egress_blocked", "authorization_denied", "document_upload", "document_delete",
 ];
 
 function Bar({ label, value, total }: { label: string; value: number; total: number }) {
@@ -25,10 +26,12 @@ export default function Admin() {
   const [blockedOnly, setBlockedOnly] = useState(false);
   const [open, setOpen] = useState<number | null>(null);
   const [chain, setChain] = useState<AuditChain | null>(null);
+  const [users, setUsers] = useState<AdminUser[]>([]);
 
   useEffect(() => {
     api.stats().then(setStats).catch(() => setStats(null));
     api.verifyAudit().then(setChain).catch(() => setChain(null));
+    api.users().then(setUsers).catch(() => setUsers([]));
   }, []);
   useEffect(() => {
     api.audit({ event_type: eventType || undefined, blocked: blockedOnly ? true : undefined, limit: 200 })
@@ -80,6 +83,45 @@ export default function Admin() {
               total={Math.max(...securityEvents.map(([, v]) => v))} />)}
           </div>
         </div>
+      )}
+      {users.length > 0 && (
+        <>
+          <h3>People and access</h3>
+          <table className="table">
+            <thead><tr><th>User</th><th>Role</th><th>Clearance</th><th>Departments</th><th>Sign-in</th></tr></thead>
+            <tbody>
+              {users.map((u) => (
+                <tr key={u.user_id} className={u.is_active ? "" : "muted"}>
+                  <td><strong>{u.name}</strong><div className="muted small">{u.email}</div></td>
+                  <td>{u.role}{!u.is_active && " (disabled)"}</td>
+                  <td><LevelBadge level={u.clearance} /></td>
+                  <td>
+                    {u.role === "admin" ? (
+                      <span className="muted small">all (admin)</span>
+                    ) : u.departments.length ? (
+                      u.departments.map((d) => <DeptBadge key={d} dept={d} />)
+                    ) : (
+                      <span className="muted small">company-wide only</span>
+                    )}
+                  </td>
+                  <td>
+                    {u.sso ? (
+                      <span title={`Access comes from these identity-provider groups: ${u.sso_groups.join(", ")}`}>
+                        <span className="sso-tag">SSO</span>{" "}
+                        <span className="muted small">
+                          {u.sso_groups.join(", ")}
+                          {u.last_sso_login && ` · ${new Date(u.last_sso_login * 1000).toLocaleDateString()}`}
+                        </span>
+                      </span>
+                    ) : (
+                      <span className="muted small">password</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
       )}
       <div className="filters">
         <select value={eventType} onChange={(e) => setEventType(e.target.value)}>

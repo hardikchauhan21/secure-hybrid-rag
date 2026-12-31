@@ -38,11 +38,16 @@ export default function App() {
 
   const canAudit = user.permissions.includes("view_audit");
   const logout = async () => {
+    let idpLogout: string | null = null;
     try {
-      await api.logout();
+      idpLogout = (await api.logout()).logout_url;
+    } catch {
+      /* the session is gone locally either way */
     } finally {
       signOut();
     }
+    // after single sign-on, end the identity provider's session too, or the next sign-in is automatic
+    if (idpLogout) window.location.assign(idpLogout);
   };
 
   return (

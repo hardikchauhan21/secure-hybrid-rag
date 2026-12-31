@@ -29,6 +29,7 @@ from app.retrieval.embeddings import build_embedder
 from app.retrieval.reranker import build_reranker
 from app.retrieval.vectorstore import QdrantStore
 from app.security.auth import AuthService
+from app.security.oidc import SsoService
 from app.security.passwords import hash_password
 from app.tools.web_search import build_web_search
 
@@ -63,6 +64,7 @@ class Services:
     ingestion: IngestionService
     agent: CopilotAgent
     web_search_name: str
+    sso: SsoService | None = None
 
 
 def seed(db: Database, settings: Settings) -> None:
@@ -128,5 +130,6 @@ def build_services(settings: Settings, *, embedder=None, llm=None, web_search=No
     )
     logger.info("services ready: llm=%s embedder=%s web=%s", llm.name if llm else "offline", embedder.name,
                 getattr(web, "name", "?"))
+    sso = SsoService(settings, db) if settings.sso_enabled else None
     return Services(settings, db, store, llm, detector, AuthService(db, settings), ingestion, agent,
-                    getattr(web, "name", "?"))
+                    getattr(web, "name", "?"), sso=sso)

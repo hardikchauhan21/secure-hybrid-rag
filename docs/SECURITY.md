@@ -41,6 +41,18 @@ can't grant access to anything.
   and fixed: before the fix, every client shared the proxy's IP and therefore one rate-limit bucket.
 - In production the app refuses to start with the development JWT secret, a short secret, or demo users that still
   have the default password.
+- **Single sign-on (OpenID Connect, optional; [SSO.md](SSO.md)).**
+  - Authorization code flow with PKCE. `state`, `nonce` and the PKCE verifier live in a signed cookie that expires
+    after 10 minutes and is deleted after use.
+  - ID tokens are verified against the IdP's published keys with asymmetric algorithms only (`none` and HMAC are
+    refused), and `iss`, `aud`, `azp`, `exp`, `iat` and `nonce` are checked. The `iss` callback parameter (RFC 9207)
+    and an exact issuer match in discovery stop IdP mix-up.
+  - Accounts are bound to the IdP's `(issuer, sub)`, never to an email address. An existing password account is
+    linked only with `OIDC_LINK_BY_EMAIL=true` and an email the IdP marks as verified.
+  - IdP groups map to departments, role and clearance, and the mapping is applied again at every sign-in. Someone in
+    no mapped group gets no account, and an existing account loses its access and sessions (fail closed).
+  - IdP error text is never shown to the user, only fixed messages; the details go to the audit log.
+    `PASSWORD_LOGIN=admins_only` keeps a break-glass admin login when the IdP is down.
 
 ### 2. Authorization: RBAC + ABAC
 - `Principal = (role, departments, clearance)`. A document has `(department, classification)`.
@@ -114,7 +126,8 @@ upload; it becomes a warning. **OCR text is untrusted input, like typed text:** 
 injection scan, and a test checks that instructions hidden inside a scanned image are quarantined.
 
 ### 8. Audit and observability
-Every chat, login, denial, block, quarantine, upload and deletion is written to an audit log, which admins can view
+Every chat, login (password or SSO, with the reason for a refused SSO sign-in), access change from the IdP, denial,
+block, quarantine, upload and deletion is written to an audit log, which admins can view
 in the UI. Audit rows are **hash-chained**: `row_hash = HMAC-SHA256(key, prev_hash ‖ row)`, where the key is derived
 from the server secret and never stored in the database. `GET /api/admin/audit/verify` (and a dashboard card)
 reports the first row that was edited, deleted or reordered. Prometheus counters track blocks, quarantines, redactions and routes. JSON logs carry request IDs.
@@ -133,6 +146,12 @@ Security headers are set on the API, and nginx enforces a strict CSP.
 | Leaking SSNs from an HR sheet to an *authorized* HR user | output redaction (high-risk PII is always redacted) |
 | Searching the web with confidential terms | egress DLP |
 | Token theft after logout | `token_version` revocation |
+| Forged ID token: `alg: none`, HS256 signed with the IdP's public key, an attacker's key under the IdP's key ID | asymmetric algorithms only; signature checked against the IdP's JWKS |
+| Login CSRF: signing the victim into the attacker's account | `state` bound to the signed transaction cookie |
+| Stolen or replayed authorization code | PKCE, single-use transaction, `nonce` |
+| IdP mix-up: a response from another issuer | RFC 9207 `iss` parameter; exact issuer in discovery and tokens |
+| Account takeover by getting a victim's email address at the IdP ("nOAuth") | accounts bound to `(issuer, sub)`; email linking is opt-in and needs a verified email |
+| A contractor with an IdP account but no copilot group | group mapping fails closed: no account |
 
 ## Known limitations
 
@@ -171,6 +190,9 @@ I'm stating these plainly so that no figure here is read as stronger than it is.
   from answers, and the uploader is warned.
 - **Rate limits fall back to per-process counters when Redis is down.** This keeps the service up (fail open to
   local limits, never to no limits), but during an outage each replica counts on its own.
+- **Single sign-on changes apply at the next sign-in.** There is no back-channel logout and no SCIM provisioning. A
+  session that is already open keeps its access until it expires (`ACCESS_TOKEN_MINUTES`, 60 by default) or the user
+  signs out. Only Keycloak has been tested live; the Okta, Entra ID and Google notes in [SSO.md](SSO.md) are not.
 - **SQLite** holds users, chats and audit. That is fine for a single node; use Postgres for a multi-node deployment.
 - **The audit chain is tamper-evident, not tamper-proof.** Someone who has the database *and* the server secret
   could rewrite the chain. For stronger guarantees, ship the latest `row_hash` to an external write-once store, such
@@ -181,6 +203,6 @@ I'm stating these plainly so that no figure here is read as stronger than it is.
   extractive answer, or "not found", is shown instead. The check runs after the leak checks, so a leaking answer is
   still blocked and audited, not silently replaced. It can't catch a misreading without a figure: "updated every hour"
   for "every 30 minutes" passes. See [EVALUATION.md](EVALUATION.md#live-test-with-a-free-local-llm).
-- **Tested live:** a free local LLM (Qwen2.5-1.5B on llama.cpp), OCR, Docling and the Ragas script (with the local
-  model as judge). **Not tested live:** Groq and OpenAI (paid API keys), Tavily and LlamaParse (API keys). Their code
+- **Tested live:** a free local LLM (Qwen2.5-1.5B on llama.cpp), OCR, Docling, the Ragas script (with the local
+  model as judge) and single sign-on with Keycloak. **Not tested live:** Groq and OpenAI (paid API keys), Tavily and LlamaParse (API keys). Their code
   paths are covered with mocked HTTP transports. To run them live, set the keys in `.env`.

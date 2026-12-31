@@ -56,7 +56,8 @@ def test_session_restore_and_logout_clears_cookie(make_app_client):
     assert restored["user"]["email"] == "carol@helix.example"
     assert client.post("/api/auth/logout").status_code == 403  # logout is state-changing too
     r = client.post("/api/auth/logout", headers={"X-CSRF-Token": csrf})
-    assert r.status_code == 204 and "copilot_session=" in r.headers["set-cookie"]
+    assert r.status_code == 200 and "copilot_session=" in r.headers["set-cookie"]
+    assert r.json() == {"logout_url": None}
     assert client.get("/api/auth/me").status_code == 401
     assert client.get("/api/auth/session").json() == {"authenticated": False, "user": None, "csrf_token": None}
 

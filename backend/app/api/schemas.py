@@ -33,6 +33,11 @@ class LoginResponse(BaseModel):
     user: UserOut
 
 
+class LogoutResponse(BaseModel):
+    # After single sign-on: open this URL to end the session at the identity provider too.
+    logout_url: str | None = None
+
+
 class SessionResponse(BaseModel):
     authenticated: bool
     user: UserOut | None = None

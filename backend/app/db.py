@@ -35,6 +35,18 @@ CREATE TABLE IF NOT EXISTS users (
     locked_until REAL NOT NULL DEFAULT 0,
     created_at REAL NOT NULL
 );
+-- Single sign-on accounts. Keyed by the IdP's (issuer, subject), which never changes or gets reused, and
+-- never by email, which can (nOAuth).
+CREATE TABLE IF NOT EXISTS user_identities (
+    issuer TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    groups TEXT NOT NULL DEFAULT '[]',
+    created_at REAL NOT NULL,
+    last_login_at REAL,
+    PRIMARY KEY (issuer, subject)
+);
+CREATE INDEX IF NOT EXISTS idx_identities_user ON user_identities(user_id);
 CREATE TABLE IF NOT EXISTS documents (
     id TEXT PRIMARY KEY,
     title TEXT NOT NULL,
@@ -233,6 +245,72 @@ class Database:
     def bump_token_version(self, user_id: str) -> None:
         with self.connect() as c:
             c.execute("UPDATE users SET token_version = token_version + 1 WHERE id=?", (user_id,))
+
+    def update_user_access(self, user_id: str, role: str, departments: list[str], clearance: str) -> bool:
+        """Set role, departments and clearance; True if anything changed."""
+        depts = json.dumps(sorted(departments))
+        with self.connect() as c:
+            cur = c.execute(
+                "UPDATE users SET role=?, departments=?, clearance=? WHERE id=?"
+                " AND (role IS NOT ? OR departments IS NOT ? OR clearance IS NOT ?)",
+                (role, depts, clearance, user_id, role, depts, clearance),
+            )
+            return cur.rowcount > 0
+
+    def update_user_profile(self, user_id: str, *, name: str | None = None, email: str | None = None) -> None:
+        with self.connect() as c:
+            if name:
+                c.execute("UPDATE users SET name=? WHERE id=?", (name, user_id))
+            if email:
+                c.execute("UPDATE users SET email=? WHERE id=?", (email.lower(), user_id))
+
+    # ----------------------------------------------------- single sign-on
+    def get_identity(self, issuer: str, subject: str) -> dict | None:
+        with self.connect() as c:
+            row = c.execute("SELECT * FROM user_identities WHERE issuer=? AND subject=?",
+                            (issuer, subject)).fetchone()
+        return dict(row) if row else None
+
+    def has_identity(self, user_id: str, issuer: str) -> bool:
+        with self.connect() as c:
+            return c.execute("SELECT 1 FROM user_identities WHERE user_id=? AND issuer=?",
+                             (user_id, issuer)).fetchone() is not None
+
+    def create_sso_user(self, email: str, name: str, password_hash: str, role: str, departments: list[str],
+                        clearance: str, issuer: str, subject: str) -> str:
+        """Create a user and link its IdP identity in one transaction (no half-created accounts).
+
+        Raises sqlite3.IntegrityError when a concurrent first sign-in already created it.
+        """
+        uid = _new_id()
+        with self.connect() as c:
+            c.execute(
+                "INSERT INTO users(id,email,name,password_hash,role,departments,clearance,created_at)"
+                " VALUES (?,?,?,?,?,?,?,?)",
+                (uid, email.lower(), name, password_hash, role, json.dumps(sorted(departments)), clearance,
+                 time.time()),
+            )
+            c.execute("INSERT INTO user_identities(issuer,subject,user_id,created_at) VALUES (?,?,?,?)",
+                      (issuer, subject, uid, time.time()))
+        return uid
+
+    def add_identity(self, issuer: str, subject: str, user_id: str) -> None:
+        """Raises sqlite3.IntegrityError if the identity is already linked (a concurrent first sign-in)."""
+        with self.connect() as c:
+            c.execute("INSERT INTO user_identities(issuer,subject,user_id,created_at) VALUES (?,?,?,?)",
+                      (issuer, subject, user_id, time.time()))
+
+    def touch_identity(self, issuer: str, subject: str, groups: list[str]) -> None:
+        with self.connect() as c:
+            c.execute("UPDATE user_identities SET last_login_at=?, groups=? WHERE issuer=? AND subject=?",
+                      (time.time(), json.dumps(groups), issuer, subject))
+
+    def identities_by_user(self) -> dict[str, dict]:
+        """user_id -> its most recently used identity (issuer, groups, last_login_at)."""
+        with self.connect() as c:
+            rows = c.execute("SELECT * FROM user_identities ORDER BY COALESCE(last_login_at, 0)").fetchall()
+        return {r["user_id"]: {"issuer": r["issuer"], "groups": json.loads(r["groups"]),
+                               "last_login_at": r["last_login_at"]} for r in rows}
 
     # -------------------------------------------------------------- documents
     def add_document(self, **fields: Any) -> str:

@@ -4,7 +4,7 @@
 
 ```
 React UI (Vite, TS) ──HTTPS/SSE──► nginx (CSP, SSE proxy) ──► FastAPI ──► Redis (shared rate limits / lockout)
-   httpOnly session cookie + CSRF header                      │
+   httpOnly session cookie + CSRF header                      │  └──► Identity provider (OpenID Connect single sign-on, optional)
          ┌────────────────────────────────────────────────────┤
          ▼                                                    ▼
   LangGraph agent ◄── Services container ──► SQLite (users, chats, hash-chained audit, feedback, restricted terms)
@@ -167,11 +167,29 @@ undone, spaced or separated letters joined, base64 decoded. On these views it ru
 Weights ship as JSON, so no pickle is loaded and they can be reviewed in a diff. Training:
 `scripts/train_injection_classifier.py`. Benchmark: `scripts/benchmark_injection.py`.
 
+## Single sign-on
+
+`app/security/oidc.py` implements the OpenID Connect authorization code flow with PKCE, without an OIDC library:
+`httpx` calls the IdP, and PyJWT with `cryptography` verifies ID-token signatures.
+
+- `OIDCClient` handles discovery (the issuer must match exactly), the JWKS cache with rate-limited refresh, the code
+  exchange (`client_secret_basic` when the IdP supports it, otherwise `client_secret_post`; PKCE only for a public
+  client), ID-token validation, userinfo and the logout URL.
+- `SsoService` owns the transaction (`state`, `nonce` and the PKCE verifier in a signed 10-minute cookie), the
+  callback checks, group mapping (`resolve_access`) and account lookup by `(issuer, subject)` in the
+  `user_identities` table.
+- The callback writes the mapped access to the user's row and issues the same session as a password sign-in, with
+  `src: "sso"` in the JWT so that logout knows to send the browser on to the IdP. RBAC, the agent and the audit log
+  work the same way whichever way the user signed in.
+
+Setup, mapping rules, a sequence diagram and provider notes: [SSO.md](SSO.md).
+
 ## API surface
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/api/auth/login` (`session: "cookie"` or `"bearer"`) · GET `/api/auth/session` · GET `/api/auth/me` · POST `/api/auth/logout` | cookie mode returns a CSRF token; logout revokes all tokens and clears the cookie |
+| POST | `/api/auth/login` (`session: "cookie"` or `"bearer"`) · GET `/api/auth/session` · GET `/api/auth/me` · POST `/api/auth/logout` | cookie mode returns a CSRF token; logout revokes all tokens, clears the cookie and, for an SSO session, returns the IdP's logout URL |
+| GET | `/api/auth/oidc/login` · `/api/auth/oidc/callback` | single sign-on (404 when it is off); failures redirect to `/?sso_error=<code>` |
 | POST | `/api/chat` · `/api/chat/stream` (SSE) | `start` / `step` / `token` / `final` / `error` events |
 | GET/DELETE | `/api/conversations[/{id}]` | owner-scoped |
 | POST | `/api/feedback` | 👍/👎 per message, owner-checked |

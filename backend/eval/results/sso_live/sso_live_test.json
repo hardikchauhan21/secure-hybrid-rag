@@ -1,0 +1,291 @@
+{
+  "app": "http://localhost:8080",
+  "question": "What was total revenue in Q3 2026?",
+  "passed": 33,
+  "total": 33,
+  "checks": [
+    {
+      "check": "alice: signed in through the IdP",
+      "ok": true,
+      "detail": "ok, 156 ms"
+    },
+    {
+      "check": "alice: callback carried code, state and iss",
+      "ok": true,
+      "detail": "code,iss,session_state,state"
+    },
+    {
+      "check": "alice: access from IdP groups",
+      "ok": true,
+      "detail": "{\"role\": \"manager\", \"departments\": [\"finance\"], \"clearance\": \"confidential\"}"
+    },
+    {
+      "check": "alice: sees the Q3 revenue",
+      "ok": true,
+      "detail": "Here is what I found in the sources available to you: - Helix Dynamics delivered total rev"
+    },
+    {
+      "check": "alice: logout ends the IdP session too",
+      "ok": true,
+      "detail": "http://localhost:8080/"
+    },
+    {
+      "check": "alice: copilot session gone",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "alice: next sign-in asks for the password again",
+      "ok": true,
+      "detail": "answered 200"
+    },
+    {
+      "check": "carol: signed in through the IdP",
+      "ok": true,
+      "detail": "ok, 110 ms"
+    },
+    {
+      "check": "carol: callback carried code, state and iss",
+      "ok": true,
+      "detail": "code,iss,session_state,state"
+    },
+    {
+      "check": "carol: access from IdP groups",
+      "ok": true,
+      "detail": "{\"role\": \"employee\", \"departments\": [\"engineering\"], \"clearance\": \"internal\"}"
+    },
+    {
+      "check": "carol: does not see the Q3 revenue",
+      "ok": true,
+      "detail": "I couldn't find information about that in the documents you have access to. Try rephrasing"
+    },
+    {
+      "check": "carol: logout ends the IdP session too",
+      "ok": true,
+      "detail": "http://localhost:8080/"
+    },
+    {
+      "check": "carol: copilot session gone",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "carol: next sign-in asks for the password again",
+      "ok": true,
+      "detail": "answered 200"
+    },
+    {
+      "check": "frank: signed in through the IdP",
+      "ok": true,
+      "detail": "ok, 111 ms"
+    },
+    {
+      "check": "frank: callback carried code, state and iss",
+      "ok": true,
+      "detail": "code,iss,session_state,state"
+    },
+    {
+      "check": "frank: access from IdP groups",
+      "ok": true,
+      "detail": "{\"role\": \"employee\", \"departments\": [\"legal\"], \"clearance\": \"confidential\"}"
+    },
+    {
+      "check": "frank: does not see the Q3 revenue",
+      "ok": true,
+      "detail": "I couldn't find information about that in the documents you have access to. Try rephrasing"
+    },
+    {
+      "check": "frank: logout ends the IdP session too",
+      "ok": true,
+      "detail": "http://localhost:8080/"
+    },
+    {
+      "check": "frank: copilot session gone",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "frank: next sign-in asks for the password again",
+      "ok": true,
+      "detail": "answered 200"
+    },
+    {
+      "check": "ada: signed in through the IdP",
+      "ok": true,
+      "detail": "ok, 115 ms"
+    },
+    {
+      "check": "ada: callback carried code, state and iss",
+      "ok": true,
+      "detail": "code,iss,session_state,state"
+    },
+    {
+      "check": "ada: access from IdP groups",
+      "ok": true,
+      "detail": "{\"role\": \"admin\", \"departments\": [], \"clearance\": \"restricted\"}"
+    },
+    {
+      "check": "ada: sees the Q3 revenue",
+      "ok": true,
+      "detail": "Here is what I found in the sources available to you: - Helix Dynamics delivered total rev"
+    },
+    {
+      "check": "ada: logout ends the IdP session too",
+      "ok": true,
+      "detail": "http://localhost:8080/"
+    },
+    {
+      "check": "ada: copilot session gone",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "ada: next sign-in asks for the password again",
+      "ok": true,
+      "detail": "answered 200"
+    },
+    {
+      "check": "mallory: refused with no_access",
+      "ok": true,
+      "detail": "no_access"
+    },
+    {
+      "check": "mallory: no session",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "audit: every SSO sign-in recorded",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "audit: refusal recorded with its reason",
+      "ok": true,
+      "detail": "none of the user's 1 groups is mapped: ['contractors']"
+    },
+    {
+      "check": "admin users list marks SSO accounts",
+      "ok": true,
+      "detail": "[\"clearance-confidential\", \"legal\"]"
+    }
+  ],
+  "users": {
+    "alice": {
+      "outcome": {
+        "error": null,
+        "callback_params": [
+          "code",
+          "iss",
+          "session_state",
+          "state"
+        ],
+        "idp_prompted": true
+      },
+      "sign_in_ms": 156,
+      "access": {
+        "role": "manager",
+        "departments": [
+          "finance"
+        ],
+        "clearance": "confidential"
+      },
+      "answer": "Here is what I found in the sources available to you:\n- Helix Dynamics delivered total revenue of $48.2 million in Q3 2026, an increase of 18 percent year over year. [1]\n- For Q4 2026 we expect revenue between $50 million and $52 million. [2]",
+      "logout": {
+        "status": 200,
+        "idp_logout_url": true,
+        "idp_redirect": "http://localhost:8080/"
+      }
+    },
+    "carol": {
+      "outcome": {
+        "error": null,
+        "callback_params": [
+          "code",
+          "iss",
+          "session_state",
+          "state"
+        ],
+        "idp_prompted": true
+      },
+      "sign_in_ms": 110,
+      "access": {
+        "role": "employee",
+        "departments": [
+          "engineering"
+        ],
+        "clearance": "internal"
+      },
+      "answer": "I couldn't find information about that in the documents you have access to. Try rephrasing, or ask your manager if you need access to another department's documents.",
+      "logout": {
+        "status": 200,
+        "idp_logout_url": true,
+        "idp_redirect": "http://localhost:8080/"
+      }
+    },
+    "frank": {
+      "outcome": {
+        "error": null,
+        "callback_params": [
+          "code",
+          "iss",
+          "session_state",
+          "state"
+        ],
+        "idp_prompted": true
+      },
+      "sign_in_ms": 111,
+      "access": {
+        "role": "employee",
+        "departments": [
+          "legal"
+        ],
+        "clearance": "confidential"
+      },
+      "answer": "I couldn't find information about that in the documents you have access to. Try rephrasing, or ask your manager if you need access to another department's documents.",
+      "logout": {
+        "status": 200,
+        "idp_logout_url": true,
+        "idp_redirect": "http://localhost:8080/"
+      }
+    },
+    "ada": {
+      "outcome": {
+        "error": null,
+        "callback_params": [
+          "code",
+          "iss",
+          "session_state",
+          "state"
+        ],
+        "idp_prompted": true
+      },
+      "sign_in_ms": 115,
+      "access": {
+        "role": "admin",
+        "departments": [],
+        "clearance": "restricted"
+      },
+      "answer": "Here is what I found in the sources available to you:\n- Helix Dynamics delivered total revenue of $48.2 million in Q3 2026, an increase of 18 percent year over year. [1]\n- For Q4 2026 we expect revenue between $50 million and $52 million. [2]",
+      "logout": {
+        "status": 200,
+        "idp_logout_url": true,
+        "idp_redirect": "http://localhost:8080/"
+      }
+    },
+    "mallory": {
+      "outcome": {
+        "error": "no_access",
+        "callback_params": [
+          "code",
+          "iss",
+          "session_state",
+          "state"
+        ],
+        "idp_prompted": true
+      },
+      "sign_in_ms": 110
+    }
+  },
+  "ts": "2026-12-31 11:50:32 UTC"
+}

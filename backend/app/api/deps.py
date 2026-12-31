@@ -21,6 +21,15 @@ def session_cookie_name(settings) -> str:
     return "__Host-copilot_session" if settings.cookie_secure else "copilot_session"
 
 
+def sso_cookie_name(settings) -> str:
+    """The sign-in transaction cookie (state, nonce, PKCE verifier) while the user is at the IdP."""
+    return "__Host-copilot_sso" if settings.cookie_secure else "copilot_sso"
+
+
+def client_ip(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
 def get_services(request: Request) -> Services:
     return request.app.state.services
 
@@ -46,10 +55,11 @@ def get_principal(
                               details={"path": request.url.path, "method": request.method})
             raise HTTPException(status.HTTP_403_FORBIDDEN, "CSRF token missing or invalid")
     try:
-        principal = services.auth.principal_from_token(token)
+        principal, claims = services.auth.verify(token)
     except AuthError as exc:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(exc), headers={"WWW-Authenticate": "Bearer"}) from exc
     request.state.principal = principal
+    request.state.session_claims = claims
     return principal
 
 

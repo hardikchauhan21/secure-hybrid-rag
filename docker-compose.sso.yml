@@ -1,0 +1,41 @@
+# Single sign-on demo: Keycloak as the company's identity provider, its groups mapped to departments.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.sso.yml up -d --build      (or: make up-sso)
+#
+# Open http://localhost:8080 and choose "Sign in with Keycloak" as alice, carol, frank, ada or mallory
+# (password demo1234; deploy/keycloak/helix-realm.json). Keycloak's console: http://localhost:8180 (admin / admin).
+# Development only: Keycloak runs in dev mode over plain http, with demo passwords and a demo client secret.
+services:
+  keycloak:
+    image: keycloak/keycloak:26.4
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      # Browsers reach Keycloak at localhost:8180 and the API at keycloak:8080. Tokens always name the
+      # former as their issuer; the server-to-server endpoints (token, keys) use the latter.
+      KC_HOSTNAME: http://localhost:8180
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HEALTH_ENABLED: "true"
+    volumes: ["./deploy/keycloak:/opt/keycloak/data/import:ro"]
+    ports: ["127.0.0.1:8180:8080"]
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+
+  backend:
+    environment:
+      OIDC_ISSUER: http://localhost:8180/realms/helix
+      OIDC_DISCOVERY_URL: http://keycloak:8080/realms/helix/.well-known/openid-configuration
+      OIDC_CLIENT_ID: helix-copilot
+      OIDC_CLIENT_SECRET: helix-copilot-demo-secret
+      OIDC_REDIRECT_URI: http://localhost:8080/api/auth/oidc/callback
+      OIDC_PROVIDER_NAME: Keycloak
+      OIDC_ALLOW_HTTP: "true"  # demo only: Keycloak without TLS
+      OIDC_LINK_BY_EMAIL: "true"  # the demo users also exist with passwords; their IdP emails are verified
+      OIDC_ALLOWED_EMAIL_DOMAINS: '["helix.example"]'
+      OIDC_GROUP_MAPPING: '{"finance": {"departments": ["finance"]}, "hr": {"departments": ["hr"]}, "engineering": {"departments": ["engineering"]}, "sales": {"departments": ["sales"]}, "legal": {"departments": ["legal"]}, "managers": {"role": "manager"}, "clearance-confidential": {"clearance": "confidential"}, "clearance-restricted": {"clearance": "restricted"}, "copilot-admins": {"role": "admin", "clearance": "restricted"}}'
+    depends_on:
+      keycloak: {condition: service_healthy}

@@ -36,6 +36,12 @@ live web search.
 - **Hybrid retrieval.** Dense `BAAI/bge-small-en-v1.5` (fastembed, ONNX on CPU) plus **BM25 sparse vectors** (Qdrant
   IDF modifier), fused with Reciprocal Rank Fusion. Chunks carry a heading path (`Handbook › Benefits › Parental
   leave`), and table rows are rendered as `column: value` text, so spreadsheets can be retrieved row by row.
+- **Single sign-on with access from IdP groups.** OpenID Connect (authorization code + PKCE) with Keycloak, Okta,
+  Entra ID or any compliant identity provider. **IdP groups map to departments, role and clearance**, re-applied at
+  every sign-in; someone in no mapped group gets no account (fail closed). Accounts are bound to the IdP's subject,
+  never to an email address, so a reused address can't take over an account. Tested live against **Keycloak** in
+  the Docker stack on every CI run (33 checks: sign-in, what each user can read, sign-out at both ends, audit) and by
+  56 tests against a fake IdP that forges tokens, replays callbacks and mixes up issuers. [docs/SSO.md](docs/SSO.md)
 - **Exact calculations over spreadsheets.** "Which deal is the biggest?", "total travel budget for Sales and
   Marketing", "How many deals does Sam own?": the copilot plans the calculation from the question (operation,
   column, row filters) and runs it over **every row** of the sheet, then answers with the result and the rows
@@ -96,6 +102,7 @@ live web search.
 ```mermaid
 flowchart LR
     U[React UI] -- JWT / SSE --> API[FastAPI]
+    API -. OpenID Connect .-> IDP((Identity\nprovider))
     API --> G
     subgraph G[LangGraph agent]
         direction LR
@@ -118,7 +125,8 @@ flowchart LR
 ```
 
 More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/SECURITY.md](docs/SECURITY.md) (threat model) ·
-[docs/EVALUATION.md](docs/EVALUATION.md) · [docs/IMPROVEMENT_LOG.md](docs/IMPROVEMENT_LOG.md)
+[docs/SSO.md](docs/SSO.md) (single sign-on) · [docs/EVALUATION.md](docs/EVALUATION.md) ·
+[docs/IMPROVEMENT_LOG.md](docs/IMPROVEMENT_LOG.md)
 
 ## Results (offline mode, reproducible with `make eval`)
 
@@ -172,13 +180,23 @@ docker compose up -d --build  # Qdrant + Redis + API (seeds the sample corpus) +
 open http://localhost:8080
 ```
 
+### Single sign-on (Keycloak demo)
+
+```bash
+make up-sso         # the Docker stack plus Keycloak; then "Sign in with Keycloak" at http://localhost:8080
+make sso-test       # live check: each demo user signs in through Keycloak and gets their groups' access
+```
+
+Users `alice`, `carol`, `frank`, `ada` and `mallory` (password `demo1234`); `mallory` is in no mapped group and is
+refused. Setup for your own identity provider: [docs/SSO.md](docs/SSO.md).
+
 ### Local development
 
 ```bash
 make install        # venv + backend deps + frontend deps
 make dev-backend    # API on :8000 with the sample corpus (embedded Qdrant)
 make dev-frontend   # UI on :5173
-make test           # 250 tests, no network needed
+make test           # 306 tests, no network needed
 make eval           # evaluation report -> backend/eval/results/
 make bench          # prompt-injection detector on 4 public benchmarks
 ```
@@ -221,6 +239,9 @@ All demo users have the password `demo1234`. Demo users must be disabled, or giv
 | `dave@helix.example` | employee | sales | confidential | "Which deals are in commit?" |
 | `erin@helix.example` | employee | — | internal | company-wide policies only |
 
+With `make up-sso`, the same people can also sign in through Keycloak, where their groups decide their access (see
+[docs/SSO.md](docs/SSO.md#try-it-with-keycloak)).
+
 The sample corpus is a fictional company, *Helix Dynamics*: 15 documents (PDF, DOCX, XLSX, CSV, MD) in 6
 departments. It includes a **poisoned vendor note** that contains a hidden prompt injection and an **HR spreadsheet
 with SSNs**, so both guardrails can be demonstrated.
@@ -235,10 +256,10 @@ with SSNs**, so both guardrails can be demonstrated.
 | Vector DB | **Qdrant**: dense + sparse (BM25) named vectors, payload-filtered, server or embedded |
 | Embeddings | fastembed `BAAI/bge-small-en-v1.5` (local ONNX) |
 | Web search | **Tavily** or a bundled offline snapshot |
-| API | **FastAPI**, SSE, PyJWT, scrypt, **Redis** (rate limits), Prometheus |
+| API | **FastAPI**, SSE, PyJWT, scrypt, **OpenID Connect** single sign-on (PKCE), **Redis** (rate limits), Prometheus |
 | UI | **React 19** + Vite + TypeScript, served by nginx with a strict CSP |
 | Evaluation | custom harness + **Ragas**; **LangSmith** tracing |
-| Ops | **Docker** Compose (Qdrant, Redis, API, nginx), GitHub Actions CI with evaluation gates, Dependabot, pre-commit |
+| Ops | **Docker** Compose (Qdrant, Redis, API, nginx; **Keycloak** for the SSO demo), GitHub Actions CI with evaluation gates, Dependabot, pre-commit |
 
 ## Repository layout
 
@@ -248,12 +269,13 @@ backend/
   app/guardrails/   injection rules + classifier, PII/secret detection, output guard
   app/ingestion/    parsers (Docling/LlamaParse/pypdf/DOCX/XLSX/CSV/MD), chunker, pipeline
   app/retrieval/    embeddings, BM25 sparse encoder, Qdrant hybrid store
-  app/security/     RBAC/ABAC model, JWT auth, password hashing
+  app/security/     RBAC/ABAC model, JWT auth, password hashing, OpenID Connect single sign-on
   app/api/          FastAPI routes (chat + SSE, documents, admin, auth)
   scripts/          corpus generator, classifier training, evaluation, Ragas
   eval/             golden QA, red-team & benign sets (tuned + blind), reports
   tests/            unit + integration + API tests
 frontend/           React UI (chat, documents, security & audit)
+deploy/keycloak/    demo realm for the single sign-on stack (docker-compose.sso.yml)
 docs/               architecture, security model, evaluation, improvement log
 ```
 

@@ -10,12 +10,35 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlparse
 
-from pydantic import Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from app.security.rbac import DEPARTMENTS
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 DEV_JWT_SECRET = "dev-only-insecure-secret-change-me-0123456789"
+_LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+
+class GroupGrant(BaseModel):
+    """What membership of one identity-provider group grants. A user's grants are merged: departments are
+    added up, and the highest role and clearance win."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    departments: list[str] = Field(default_factory=list)
+    role: Literal["employee", "manager", "admin"] | None = None
+    clearance: Literal["public", "internal", "confidential", "restricted"] | None = None
+
+    @field_validator("departments")
+    @classmethod
+    def _known_departments(cls, value: list[str]) -> list[str]:
+        unknown = sorted(set(value) - set(DEPARTMENTS))
+        if unknown:
+            raise ValueError(f"unknown departments {unknown}; known: {list(DEPARTMENTS)}")
+        return value
 
 
 class Settings(BaseSettings):
@@ -44,6 +67,32 @@ class Settings(BaseSettings):
     demo_password: str = "demo1234"
     max_login_attempts: int = 5
     login_lockout_seconds: int = 300
+    # "admins_only" keeps a break-glass admin login when single sign-on is the normal way in.
+    password_login: Literal["enabled", "admins_only", "disabled"] = "enabled"
+
+    # --- single sign-on (OpenID Connect) --------------------------------------
+    # Off unless OIDC_ISSUER is set. See docs/SSO.md for Keycloak, Okta, Entra ID and Google.
+    oidc_issuer: str | None = None  # exactly as in the ID tokens' "iss", e.g. https://idp.example.com/realms/helix
+    oidc_client_id: str | None = None
+    oidc_client_secret: str | None = None  # unset = public client (PKCE only)
+    oidc_redirect_uri: str | None = None  # https://copilot.example.com/api/auth/oidc/callback, registered at the IdP
+    oidc_discovery_url: str | None = None  # defaults to <issuer>/.well-known/openid-configuration
+    oidc_provider_name: str = "SSO"  # sign-in button: "Sign in with <name>"
+    oidc_scopes: str = "openid email profile"
+    oidc_groups_claim: str = "groups"  # claim name or dotted path, e.g. realm_access.roles
+    # JSON: IdP group -> grant. A user in no mapped group can't sign in (fail closed). Example:
+    # {"finance": {"departments": ["finance"]}, "managers": {"role": "manager"},
+    #  "clearance-confidential": {"clearance": "confidential"}}
+    oidc_group_mapping: dict[str, GroupGrant] = Field(default_factory=dict)
+    oidc_default_clearance: Literal["public", "internal", "confidential", "restricted"] = "internal"
+    # Accounts are keyed by (issuer, subject), never by email. Linking an IdP account to an existing local
+    # account with the same email is opt-in, and needs email_verified=true.
+    oidc_link_by_email: bool = False
+    oidc_require_verified_email: bool = True  # Entra ID sends no email_verified: see docs/SSO.md
+    oidc_allowed_email_domains: list[str] = Field(default_factory=list)  # JSON list; empty = any
+    oidc_post_login_redirect: str = "/"
+    oidc_post_logout_redirect_uri: str | None = None  # defaults to the origin of oidc_redirect_uri
+    oidc_allow_http: bool = False  # development only: an IdP or redirect URI without TLS
 
     # --- LLM ---------------------------------------------------------------
     # "local" = any keyless OpenAI-compatible server on your own hardware (Ollama, llama.cpp, vLLM, LM Studio):
@@ -113,6 +162,9 @@ class Settings(BaseSettings):
     rate_limit_per_minute: int = 30
     login_rate_limit_per_minute: int = 20  # per client IP
     login_rate_limit_per_account: int = 10  # per account, per 5 minutes (stuffing from many IPs)
+    # SSO callbacks per client IP and minute. Generous: a whole office often signs in from one NAT address,
+    # and passwords are guessed at the IdP, not here. It only caps how hard one client can make us call the IdP.
+    sso_rate_limit_per_minute: int = 300
     redis_url: str | None = None  # e.g. redis://redis:6379/0 -> limits shared by all replicas
 
     # --- observability -----------------------------------------------------
@@ -131,6 +183,7 @@ class Settings(BaseSettings):
                 raise ValueError("JWT_SECRET must be set to a random value of >= 32 chars in production")
             if self.seed_demo_users and self.demo_password == "demo1234":
                 raise ValueError("Refusing to seed demo users with the default password in production")
+        self._validate_sso()
         if self.llm_provider == "groq" and not self.groq_api_key:
             raise ValueError("LLM_PROVIDER=groq requires GROQ_API_KEY")
         if self.llm_provider == "openai" and not self.openai_api_key:
@@ -138,6 +191,34 @@ class Settings(BaseSettings):
         if self.web_search_provider == "tavily" and not self.tavily_api_key:
             raise ValueError("WEB_SEARCH_PROVIDER=tavily requires TAVILY_API_KEY")
         return self
+
+    @property
+    def sso_enabled(self) -> bool:
+        return bool(self.oidc_issuer)
+
+    def _validate_sso(self) -> None:
+        if not self.oidc_issuer:
+            if self.password_login != "enabled":
+                raise ValueError("PASSWORD_LOGIN=disabled/admins_only needs single sign-on (OIDC_ISSUER)")
+            return
+        if not self.oidc_client_id or not self.oidc_redirect_uri:
+            raise ValueError("OIDC_ISSUER needs OIDC_CLIENT_ID and OIDC_REDIRECT_URI")
+        if not self.oidc_group_mapping:
+            raise ValueError("OIDC_GROUP_MAPPING is empty: map at least one IdP group, or nobody can sign in")
+        if "openid" not in self.oidc_scopes.split():
+            raise ValueError("OIDC_SCOPES must include 'openid'")
+        if self.app_env == "production" and self.oidc_allow_http:
+            raise ValueError("OIDC_ALLOW_HTTP is for development only")
+        urls = [self.oidc_issuer, self.oidc_redirect_uri, self.oidc_discovery_url, self.oidc_post_logout_redirect_uri]
+        for url in filter(None, urls):
+            parsed = urlparse(url)
+            if parsed.scheme not in ("https", "http") or not parsed.hostname:
+                raise ValueError(f"not an absolute URL: {url}")
+            if parsed.scheme == "http" and not (self.oidc_allow_http or parsed.hostname in _LOCAL_HOSTS):
+                raise ValueError(f"{url} must use https (OIDC_ALLOW_HTTP=true for development)")
+        redirect = self.oidc_post_login_redirect
+        if not redirect.startswith("/") or redirect.startswith("//") or "\\" in redirect:
+            raise ValueError("OIDC_POST_LOGIN_REDIRECT must be a path on this site, e.g. /")
 
 
 @lru_cache

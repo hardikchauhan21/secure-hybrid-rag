@@ -2,7 +2,7 @@ PY ?= python3
 VENV ?= .venv
 BIN := $(VENV)/bin
 
-.PHONY: help install dev-backend dev-frontend test lint eval eval-hash train corpus up down ragas bench scale-data scale-test load-test
+.PHONY: help install dev-backend dev-frontend test lint eval eval-hash train corpus up down up-sso down-sso sso-test ragas bench scale-data scale-test load-test
 
 help:            ## Show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -57,6 +57,15 @@ up:              ## Start Qdrant + API + UI with Docker (UI on :8080)
 
 down:            ## Stop the Docker stack
 	docker compose down
+
+up-sso:          ## Docker stack + Keycloak single sign-on demo (UI on :8080, Keycloak on :8180)
+	docker compose -f docker-compose.yml -f docker-compose.sso.yml up -d --build
+
+down-sso:        ## Stop the stack started with up-sso
+	docker compose -f docker-compose.yml -f docker-compose.sso.yml down
+
+sso-test:        ## Live single sign-on test against the up-sso stack (real Keycloak sign-ins)
+	cd backend && ../$(BIN)/python scripts/sso_live_test.py --app http://localhost:8080 --out eval/results/sso_live
 
 bench:           ## Prompt-injection detector on 4 public benchmarks (downloads datasets once)
 	cd backend && HF_HUB_DISABLE_XET=1 ../$(BIN)/python -m scripts.benchmark_injection
