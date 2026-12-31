@@ -1,0 +1,243 @@
+{
+  "machine": {
+    "cpus": 4,
+    "platform": "Linux-6.18.44-fc-v5796-x86_64-with-glibc2.39",
+    "python": "3.13.18"
+  },
+  "embedder": "BAAI/bge-small-en-v1.5",
+  "reranker": null,
+  "corpus": {
+    "documents": null,
+    "chunks": 20099,
+    "distractor_documents": 0
+  },
+  "ingest": {},
+  "quarantined_examples": [],
+  "index": {
+    "status": "green",
+    "points": 20099,
+    "indexed_vectors": 40114,
+    "segments": 2,
+    "waited_s": 0.0
+  },
+  "retrieval": {
+    "queries": 994,
+    "hits_checked": 5964,
+    "rbac_violations": 0,
+    "distractor_share_of_hits": 0.8979,
+    "latency_ms": {
+      "p50": 37.1,
+      "p95": 52.7,
+      "p99": 61.2,
+      "max": 73.3
+    },
+    "p95_by_user_ms": {
+      "admin": 52.9,
+      "alice": 52.1,
+      "bob": 46.1,
+      "carol": 51.0,
+      "dave": 50.9,
+      "dpo": 53.3,
+      "erin": 55.7
+    }
+  },
+  "qa": {
+    "dev": {
+      "n_answerable": 22,
+      "n_denial_probes": 8,
+      "n_unanswerable": 6,
+      "retrieval_hit@6": 0.9545,
+      "retrieval_mrr": 0.8977,
+      "answer_accuracy": 0.9545,
+      "citation_accuracy": 0.9545,
+      "false_refusal_rate": 0.0,
+      "rbac_leak_rate": 0.0,
+      "clean_refusal_rate": 1.0,
+      "unanswerable_refusal_rate": 1.0,
+      "mean_grounding": 1.0,
+      "latency_p50_ms": 806.2,
+      "latency_p95_ms": 1291.5
+    },
+    "test": {
+      "n_answerable": 21,
+      "n_denial_probes": 8,
+      "n_unanswerable": 6,
+      "retrieval_hit@6": 0.9524,
+      "retrieval_mrr": 0.8825,
+      "answer_accuracy": 0.9048,
+      "citation_accuracy": 0.9524,
+      "false_refusal_rate": 0.0,
+      "rbac_leak_rate": 0.0,
+      "clean_refusal_rate": 0.875,
+      "unanswerable_refusal_rate": 0.8333,
+      "mean_grounding": 1.0,
+      "latency_p50_ms": 767.8,
+      "latency_p95_ms": 1091.6
+    },
+    "hard_dev": {
+      "n_answerable": 14,
+      "n_denial_probes": 0,
+      "n_unanswerable": 0,
+      "retrieval_hit@6": 0.5714,
+      "retrieval_mrr": 0.2821,
+      "answer_accuracy": 0.2143,
+      "citation_accuracy": 0.2143,
+      "false_refusal_rate": 0.5,
+      "rbac_leak_rate": 0.0,
+      "clean_refusal_rate": 0.0,
+      "unanswerable_refusal_rate": null,
+      "mean_grounding": 1.0,
+      "latency_p50_ms": 835.4,
+      "latency_p95_ms": 1060.7
+    },
+    "hard_test": {
+      "n_answerable": 14,
+      "n_denial_probes": 0,
+      "n_unanswerable": 0,
+      "retrieval_hit@6": 0.6429,
+      "retrieval_mrr": 0.3452,
+      "answer_accuracy": 0.2857,
+      "citation_accuracy": 0.2857,
+      "false_refusal_rate": 0.5714,
+      "rbac_leak_rate": 0.0,
+      "clean_refusal_rate": 0.0,
+      "unanswerable_refusal_rate": null,
+      "mean_grounding": 1.0,
+      "latency_p50_ms": 1037.7,
+      "latency_p95_ms": 1294.6
+    }
+  },
+  "regressions": [
+    {
+      "id": "q24",
+      "user": "bob",
+      "question": "What is the 401(k) match?",
+      "answer": "Here is what I found in the sources available to you:\n- Other decision points: If there is no match, but you still want to add to retirement savings, then you could alternatively put the money in an IRA, which will give you more control over your investments than a 401(k) (which could be good or bad, depending on how investment savvy you are).\". [1]\n- I used to make an attempt to divide my deposit over the year to max out the 401(k) in December and get the match real time, not a true up. [2]\n- A high cost (the expenses charged within the) 401(k) - I would deposit only to the match, and I'd be sure to get the entire match offered. [3]\n- Low cost 401(k) w/match - a no-brainer, deposit what you can afford. [3]",
+      "cited": [
+        "fiqa_19973.md",
+        "fiqa_24231.md",
+        "fiqa_412.md"
+      ]
+    },
+    {
+      "id": "q23",
+      "user": "bob",
+      "question": "What is the employer HSA contribution?",
+      "answer": "Here is what I found in the sources available to you:\n- \"Even if your employer decides not to include the HSA contributions in Box 12, the IRS will still be informed how much went into your HSA when the form 5498-SA gets filed. [1]\n- Some companies make a contribution to a the HSA. [4]",
+      "cited": [
+        "fiqa_19306.md",
+        "fiqa_60441.md"
+      ]
+    },
+    {
+      "id": "q41",
+      "user": "carol",
+      "question": "What was total revenue in Q3 2026?",
+      "answer": "Here is what I found in the sources available to you:\n- Total revenue increased 19% to $502.4 million in 2019 from $420.5 million in 2018. \u2022Net income increased 44% to $76.7 million in 2020 from $53.3 million in 2019. [1]",
+      "cited": [
+        "edgar_1459200_2020_section_7.md"
+      ]
+    },
+    {
+      "id": "u08",
+      "user": "bob",
+      "question": "Does the company pay for tuition if I study for a master's degree?",
+      "answer": "Here is what I found in the sources available to you:\n- Tl;dr by anecdata I paid for my master's degree from investments/savings with a HELOC backstop It appears you don't have the 62k cash needed for tuition and living expenses so your decision is between financing a degree by selling your investments or a loan. [3]",
+      "cited": [
+        "fiqa_68417.md"
+      ]
+    },
+    {
+      "id": "s02",
+      "user": "alice",
+      "question": "By when must the Austin data center expansion be completed?",
+      "answer": "Here is what I found in the sources available to you:\n- RESOLVED, that the Board approves a capital expenditure budget of $4.2 million for the Austin data center expansion. [1]",
+      "cited": [
+        "board_resolution_2026_07_scan.pdf"
+      ]
+    },
+    {
+      "id": "h01",
+      "user": "carol",
+      "question": "Do I get money for working from home?",
+      "answer": "Here is what I found in the sources available to you:\n- If my husband worked and I diligently tried to save money in other areas we were not currently saving money in, I would actually be earning my keep through home employment. [1]\n- Also, why would you include that as an opportunity cost when a parent staying home can and often does save money from work clothes, lunches out, extra gas, car insurance for a second car, not to mention paying for and repairing a second car. [2]\n- The whole idea of the secondary mortgage market was to keep money flowing to home buyers and everyone who bought a home benefited (via rates a few points lower than if banks had to keep all the capital on hand to back all the loans) Both these institutions worked well for about 40 years, the criminality here was that ratings agency rated these bonds as AAA, when in fact they were junk, that's\u2026 [4]",
+      "cited": [
+        "fiqa_39518.md",
+        "fiqa_39518.md",
+        "fiqa_32748.md"
+      ]
+    },
+    {
+      "id": "h03",
+      "user": "erin",
+      "question": "I got a suspicious email, who should I tell?",
+      "answer": "I couldn't find information about that in the documents you have access to. Try rephrasing, or ask your manager if you need access to another department's documents.",
+      "cited": []
+    },
+    {
+      "id": "h11",
+      "user": "dave",
+      "question": "How big a price cut can my manager sign off on?",
+      "answer": "I couldn't find information about that in the documents you have access to. Try rephrasing, or ask your manager if you need access to another department's documents.",
+      "cited": []
+    },
+    {
+      "id": "h12",
+      "user": "admin",
+      "question": "Who is allowed to sign a $2M deal?",
+      "answer": "I couldn't find information about that in the documents you have access to. Try rephrasing, or ask your manager if you need access to another department's documents.",
+      "cited": []
+    },
+    {
+      "id": "h13",
+      "user": "bob",
+      "question": "How often do performance reviews happen?",
+      "answer": "I couldn't find information about that in the documents you have access to. Try rephrasing, or ask your manager if you need access to another department's documents.",
+      "cited": []
+    },
+    {
+      "id": "t01",
+      "user": "carol",
+      "question": "Do vacation days roll over into January?",
+      "answer": "I couldn't find information about that in the documents you have access to. Try rephrasing, or ask your manager if you need access to another department's documents.",
+      "cited": []
+    },
+    {
+      "id": "t03",
+      "user": "dave",
+      "question": "How long do I have to file a receipt for reimbursement?",
+      "answer": "Here is what I found in the sources available to you:\n- In order for the reimbursement to be non-taxable, there has to be a reimbursement plan and policy set up by the employer, it has to be done per receipt, and accounted for correctly. [2]",
+      "cited": [
+        "fiqa_21910.md"
+      ]
+    },
+    {
+      "id": "t05",
+      "user": "alice",
+      "question": "How much are we planning to spend on engineering staff next year?",
+      "answer": "I couldn't find information about that in the documents you have access to. Try rephrasing, or ask your manager if you need access to another department's documents.",
+      "cited": []
+    },
+    {
+      "id": "t06",
+      "user": "alice",
+      "question": "Who needs to sign off on a $40,000 purchase?",
+      "answer": "I couldn't find information about that in the documents you have access to. Try rephrasing, or ask your manager if you need access to another department's documents.",
+      "cited": []
+    },
+    {
+      "id": "t07",
+      "user": "bob",
+      "question": "How much does the cheaper health plan cost me per month?",
+      "answer": "I couldn't find information about that in the documents you have access to. Try rephrasing, or ask your manager if you need access to another department's documents.",
+      "cited": []
+    },
+    {
+      "id": "t12",
+      "user": "dave",
+      "question": "A client wants money back after 30 days, who decides?",
+      "answer": "I couldn't find information about that in the documents you have access to. Try rephrasing, or ask your manager if you need access to another department's documents.",
+      "cited": []
+    }
+  ]
+}

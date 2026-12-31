@@ -390,9 +390,34 @@ What it found:
   matching, "No, the company does not reimburse gym memberships". Those answers contain no figure missing from
   their sources, so verification passes them; it checks that an answer is supported, not that its source is the
   right one. The citations do show forum or SEC sources. Latency p50 was about 20 s (CPU shared with other runs).
+- **Strict answers fix most of it without a model** (below).
 - **The ingestion injection scan had false positives.** It quarantined 43 of the 20,046 real chunks (0.21 %):
   contact lines ("Email: sales@…"), links to sources, people called Dan. The rules were tightened, see
   [the improvement log](IMPROVEMENT_LOG.md).
+
+### Strict answers at scale
+
+`STRICT_ANSWERS=auto` turns on once the asker can read 1,000 chunks (see
+[ARCHITECTURE.md](ARCHITECTURE.md#offline-answerer)): a sentence must hold 60 % of the question's rarity-weighted
+words, or have a cosine of at least 0.8 with the question. Both thresholds were set from a probe of the dev splits
+and confirmed by a sweep on dev / hard_dev at scale (`eval/results/scale/strict/`). The held-out splits were then
+run once. Same 20,099-chunk index, offline:
+
+| | dev | test | hard_dev | hard_test | "not found" when it should be (dev / test) | unanswerable refused (dev / test) |
+|---|---|---|---|---|---|---|
+| before | 0.955 | 0.952 | 0.286 | 0.357 | 0.375 / 0.375 | 0.333 / 0.167 |
+| strict answers | 0.955 | **0.905** | 0.214 | 0.286 | **1.0 / 0.875** | **1.0 / 0.833** |
+| cross-encoder judge (for comparison) | 0.955 | 0.952 | 0.214 | 0.143 | 1.0 / 1.0 | – |
+
+18 questions changed from wrong to right (wrong answers became "not found") and 4 from right to wrong. Two are
+paraphrases ("How big a price cut can my manager sign off on?", "Do vacation days roll over into January?"). One
+held-out loss shows a real gap: "By when must the Austin data center expansion be completed?" is answered by
+*"The expansion must be completed by 31 March 2027"*, whose subject is in the sentence before it. Counting the
+previous sentence too fixed it, but let two wrong answers back through on dev, so it was not kept. The
+cross-encoder keeps that question and refuses everything, but it needs a model and loses more paraphrases. On the
+demo corpus (53 chunks) strict answers stay off, and none of the 142 golden answers changed. The word counts add about 16 ms to the
+answering step (p50 27 → 43 ms, measured interleaved on the same index); end to end the difference was within
+noise.
 
 ## Load test
 

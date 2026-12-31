@@ -125,7 +125,10 @@ def build_services(settings: Settings, *, embedder=None, llm=None, web_search=No
         rewriter=Rewriter(llm),
         contextualizer=Contextualizer(llm),
         generator=Generator(llm, settings.llm_temperature, settings.llm_max_tokens, embedder=embedder,
-                            extractive=ExtractiveParams(min_score=settings.extractive_min_score), reranker=reranker,
+                            extractive=ExtractiveParams(min_score=settings.extractive_min_score,
+                                                        strict_coverage=settings.strict_answers_min_coverage,
+                                                        strict_similarity=settings.strict_answers_min_similarity),
+                            reranker=reranker,
                             verify_llm_answers=settings.verify_llm_answers,
                             min_grounding=settings.min_grounding_score),
         judge=InjectionJudge(llm),
@@ -148,6 +151,8 @@ def build_services(settings: Settings, *, embedder=None, llm=None, web_search=No
                                   engine=settings.translation_engine)
         if settings.translation else None,
         conflict_llm=llm if settings.conflict_judge else None,
+        strict_answers=settings.strict_answers,
+        strict_answers_min_chunks=settings.strict_answers_min_chunks,
         # hashed vectors don't measure meaning: with them only shared words bring a pair to the judge
         conflict_embed=embedder.embed_documents if settings.conflict_judge and llm is not None
         and settings.embedding_provider != "hash" else None,

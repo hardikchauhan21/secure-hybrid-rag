@@ -156,7 +156,8 @@ live web search.
     card show whether any row was changed.
   - Prometheus `/metrics`, JSON logs with request IDs and security headers.
 - **Tested for real, not just with mocks.** A free local LLM (llama.cpp), OCR on a degraded scan, Docling, a scale
-  test with **10,369 public distractor documents** (20,099 chunks: search p95 21 ms, 0 RBAC violations) and a
+  test with **10,369 public distractor documents** (20,099 chunks: search p95 21 ms, 0 RBAC violations; **strict
+  answers** raise held-out "not found" from 0.38 to 0.88 there, with no model) and a
   **load test** through the Docker stack (up to 16 concurrent users, 0 errors, every injection attempt blocked).
   Each run found real problems, which were fixed and are logged with numbers.
 - **Evaluation-driven.**

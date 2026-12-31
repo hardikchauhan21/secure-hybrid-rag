@@ -30,6 +30,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import operator
 import re
 import secrets
@@ -61,6 +62,7 @@ from app.guardrails.output import OutputGuard
 from app.multilingual import FIXED, HARMFUL_BLOCKED_ANSWER, Multilingual, detect
 from app.retrieval.vectorstore import QdrantStore, RetrievedChunk
 from app.security.rbac import Permission, Principal, can_read, retrieval_scope
+from app.text import content_terms
 from app.tools.web_search import egress_check
 
 logger = logging.getLogger(__name__)
@@ -149,6 +151,8 @@ class CopilotAgent:
         multilingual: Multilingual | None = None,
         conflict_llm=None,
         conflict_embed=None,
+        strict_answers: str = "off",
+        strict_answers_min_chunks: int = 1000,
     ):
         self.store = store
         self.detector = detector
@@ -172,6 +176,8 @@ class CopilotAgent:
         self.max_query_chars = max_query_chars
         self.web_max_results = web_max_results
         self.min_grounding = min_grounding
+        self.strict_answers = strict_answers
+        self.strict_answers_min_chunks = strict_answers_min_chunks
         self.graph = self._build()
 
     # ================================================================== nodes
@@ -451,6 +457,29 @@ class CopilotAgent:
         ) + f"\nToday's date: {date.today().isoformat()}."
         return sp, canary
 
+    def _word_weights(self, principal: Principal, question: str) -> tuple[dict[str, float] | None, dict]:
+        """Strict answers: the question's words weighted by rarity in what this person can read (or None).
+
+        Counted under the asker's own RBAC scope, so the weights say nothing about documents they can't read.
+        """
+        if self.strict_answers == "off" or self.generator.llm is not None:
+            return None, {}
+        words = [w for w in dict.fromkeys(re.findall(r"[a-z0-9]+", question.lower())) if content_terms(w)]
+        if not words:
+            return None, {}
+        scope = retrieval_scope(principal)
+        minimum = self.strict_answers_min_chunks if self.strict_answers == "auto" else 0
+        try:
+            total, counts = self.store.word_counts(words, scope["departments"], scope["max_level"], scope["grants"],
+                                                   min_chunks=minimum)
+        except Exception:  # counting is an extra check: without it, answer as before
+            logger.exception("word counts failed; strict answers off for this question")
+            return None, {"strict": "error"}
+        if not counts:
+            return None, {"strict": False, "readable_chunks": total}
+        weights = {w: math.log((total + 1) / (counts[w] + 1)) for w in words}
+        return weights, {"strict": True, "readable_chunks": total}
+
     def _part_answers(self, state: AgentState, chunks: list[RetrievedChunk], system_prompt: str) -> dict | None:
         """Answer each part of a compound question from its own sources and join the answers.
 
@@ -478,7 +507,8 @@ class CopilotAgent:
             elif self.generator.llm is not None:
                 return None
             else:
-                gen = self.generator.generate(part.search, own, [], system_prompt)
+                weights, _ = self._word_weights(state["principal"], part.search)
+                gen = self.generator.generate(part.search, own, [], system_prompt, weights)
                 text, mode = gen.answer, gen.mode
             # the part's citations [k] count its own sources: renumber them to the whole list
             text = re.sub(r"\[(\d+)\]", lambda m, own=own: (
@@ -527,11 +557,12 @@ class CopilotAgent:
             return {"answer": calc.answer, "generation_mode": "table", "system_prompt": system_prompt,
                     "canary": canary,
                     "trace": [_step("generate", t, mode="table", sources=len(chunks), calculation=calc.trace())]}
+        weights, strict = self._word_weights(state["principal"], state["standalone_question"]) if chunks else (None, {})
         gen = self.generator.generate(state["standalone_question"], chunks,
-                                      state.get("history") or [], system_prompt)
+                                      state.get("history") or [], system_prompt, weights)
         return {"answer": gen.answer, "generation_mode": gen.mode, "system_prompt": system_prompt,
                 "canary": canary,
-                "trace": [_step("generate", t, mode=gen.mode, sources=len(state.get("chunks") or []))]}
+                "trace": [_step("generate", t, mode=gen.mode, sources=len(state.get("chunks") or []), **strict)]}
 
     def direct_answer(self, state: AgentState) -> dict:
         t = time.perf_counter()

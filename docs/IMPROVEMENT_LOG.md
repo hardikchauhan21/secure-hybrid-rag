@@ -459,6 +459,15 @@ on either, jackhhao / Lakera unchanged, and the same 2 enterprise false positive
 | design review | a follow-up's words mean different things in different conversations ("And how many carry over?") | the key is the standalone question, which carries the subject; tested that the same words after another subject don't match |
 | design review | an LLM answer to a follow-up reads the conversation, so it isn't a function of the standalone question | LLM follow-ups reuse a stored answer but are never stored; offline answers (extraction, calculation) never read the conversation and are stored |
 
+## Iteration 37: strict answers for large corpora
+
+| Found by | Problem | Fix |
+|---|---|---|
+| scale test (open item) | among 20,099 on-topic chunks, "How do I roll back a failed deployment?" got a forum post about regulations "rolled back"; 5 of 8 questions that should get "not found" got a loose sentence | a sentence must hold 60 % of the question's words weighted by rarity (`log((N+1)/(df+1))`, counted with Qdrant's full-text index under the asker's own RBAC filter), or have a cosine ≥ 0.8. Held-out "not found" 0.375 → 0.875, unanswerable refused 0.167 → 0.833 |
+| design review | the same check on the 53-chunk demo corpus refused most paraphrases ("time off if I have a baby") | `STRICT_ANSWERS=auto`: on only once the asker can read 1,000 chunks; on the demo corpus no golden answer changed |
+| design review | word counts over the whole index would reveal that a word exists in documents the asker can't read | counted under the same RBAC filter as retrieval: such a word counts 0 (tested) |
+| held-out test | "The expansion must be completed by 31 March 2027" lost: its subject is in the sentence before | counting the previous sentence fixed it but let 2 wrong answers through on dev; not kept, disclosed |
+
 ## Open items (not yet addressed)
 
 
@@ -473,9 +482,10 @@ on either, jackhhao / Lakera unchanged, and the same 2 enterprise false positive
   Ragas have been run live).
 - Table calculations: formulas beyond one column over another, "overdue" against today, three or more grouping
   columns.
-- Offline refusals at scale: without the cross-encoder judge (a 1.5B LLM doesn't help), large on-topic corpora
-  produce loosely related answers. Generic questions ("What is the 401(k) match?") can lose the company's passage among hundreds of similar
-  public ones.
+- Offline answers at scale: strict answers refuse most loose sentences (held-out "not found" 0.875), at the cost of
+  a few paraphrases and of a sentence whose subject is in the one before. Generic questions ("What is the 401(k)
+  match?") can lose the company's passage among hundreds of similar public ones: a retrieval problem the
+  check can't fix.
 - Single sign-on: live tests with Okta and Entra ID (SCIM and back-channel logout were tested only with Keycloak and
   requests shaped like theirs). SAML single logout, encrypted assertions and signed AuthnRequests.
 - Sources that disagree: the judge was measured only with a local 7B model, on 104 self-written pairs; it misses

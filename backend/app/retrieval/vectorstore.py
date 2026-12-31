@@ -73,6 +73,11 @@ class RetrievedChunk:
         }
 
 
+# Whole words, lower-cased, no stemming: the same tokens an embedded (local) collection matches without an index
+TEXT_INDEX = qm.TextIndexParams(type=qm.TextIndexType.TEXT, tokenizer=qm.TokenizerType.WORD, lowercase=True,
+                                min_token_len=1, max_token_len=40)
+
+
 def scope_filter(departments: list[str], max_level: int,
                  grants: Sequence[tuple[str, int]] = ()) -> qm.Filter:
     """Own departments up to the clearance, OR each temporarily granted department up to its granted level."""
@@ -136,6 +141,8 @@ class QdrantStore:
                     f"Collection '{self.collection}' has dim {existing_dim} but embedder "
                     f"'{self.embedder.name}' produces {self.embedder.dim}. Re-index or change QDRANT_COLLECTION."
                 )
+            if "text" not in (info.payload_schema or {}):  # a collection from before word counts
+                self._payload_index("text", TEXT_INDEX)
             return
         self.client.create_collection(
             self.collection,
@@ -146,13 +153,17 @@ class QdrantStore:
             ("department", qm.PayloadSchemaType.KEYWORD),
             ("classification_level", qm.PayloadSchemaType.INTEGER),
             ("doc_id", qm.PayloadSchemaType.KEYWORD),
+            ("text", TEXT_INDEX),
         ):
-            try:
-                with warnings.catch_warnings():
-                    warnings.simplefilter("ignore")  # embedded mode ignores payload indexes
-                    self.client.create_payload_index(self.collection, key, field_schema=schema)
-            except Exception as exc:  # index already exists / unsupported in embedded mode
-                logger.debug("payload index %s not created: %s", key, exc)
+            self._payload_index(key, schema)
+
+    def _payload_index(self, key: str, schema) -> None:
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")  # embedded mode ignores payload indexes
+                self.client.create_payload_index(self.collection, key, field_schema=schema)
+        except Exception as exc:  # index already exists / unsupported in embedded mode
+            logger.debug("payload index %s not created: %s", key, exc)
 
     # ------------------------------------------------------------------ write
     def upsert_chunks(self, doc_meta: dict, chunks: list[Chunk], batch_size: int = 64) -> int:
@@ -224,6 +235,23 @@ class QdrantStore:
             ),
             wait=True,
         )
+
+    def word_counts(self, words: Sequence[str], departments: list[str], max_level: int,
+                    grants: Sequence[tuple[str, int]] = (), *, min_chunks: int = 0) -> tuple[int, dict[str, int]]:
+        """How many chunks the asker can read, and how many of them contain each word (whole word, any case).
+
+        Counted under the same RBAC filter as retrieval, so a word that appears only in documents the asker can't
+        read counts 0. Below ``min_chunks`` readable chunks the words aren't counted (an empty dict).
+        """
+        scope = scope_filter(departments, max_level, grants)
+        total = self.client.count(self.collection, count_filter=scope, exact=True).count
+        if total < min_chunks:
+            return total, {}
+        counts = {}
+        for word in words:
+            flt = qm.Filter(must=[qm.FieldCondition(key="text", match=qm.MatchText(text=word)), scope])
+            counts[word] = self.client.count(self.collection, count_filter=flt, exact=True).count
+        return total, counts
 
     def count(self) -> int:
         return self.client.count(self.collection, exact=True).count

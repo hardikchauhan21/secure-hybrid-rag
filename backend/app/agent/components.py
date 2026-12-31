@@ -372,6 +372,10 @@ class ExtractiveParams:
     sem_weight: float = 0.7  # weight of semantic vs lexical evidence in the semantic blend
     rerank_mode: str = "replace"  # cross-encoder available: "replace" the bi-encoder signal, or take the "max"
     max_units: int = 4
+    # strict answers (large corpora): a unit needs this much of the question's rarity-weighted words …
+    strict_coverage: float = 0.6
+    # … or at least this raw cosine with the question
+    strict_similarity: float = 0.8
 
 
 class _UnitVectorCache:
@@ -423,8 +427,13 @@ def extractive_answer(
     params: ExtractiveParams | None = None,
     embedder=None,
     reranker=None,
+    weights: dict[str, float] | None = None,
 ) -> str:
     """Deterministic, citation-preserving answer built from the best-matching sentences/rows.
+
+    ``weights`` (strict answers, for large corpora) maps the question's words to how rare each is in what the
+    asker can read. A unit is then kept only if, together with its heading and title, it holds at least
+    ``strict_coverage`` of that weight, or its cosine with the question is at least ``strict_similarity``.
 
     Scores every sentence (or table row) by lexical coverage of the question and – when a
     neural embedder is available – by sentence-level semantic similarity, so paraphrased
@@ -449,6 +458,7 @@ def extractive_answer(
 
     semantic: list[float] | None = None
     cross: list[float] | None = None
+    cos = None
     if reranker is not None:
         cross = reranker.score(question, [u for _, u, _ in units])
     if (cross is None or p.rerank_mode == "max") and embedder is not None \
@@ -461,8 +471,17 @@ def extractive_answer(
         span = max(1e-6, p.sem_ceiling - p.sem_floor)
         semantic = [float(min(1.0, max(0.0, (c - p.sem_floor) / span))) for c in cos]
 
+    total_weight = sum(weights.values()) if weights else 0.0
+    word_terms = {w: content_terms(w) for w in weights or {}}
     candidates: list[tuple[float, int, str]] = []
     for k, (idx, unit, lex) in enumerate(units):
+        if total_weight > 0:
+            chunk = chunks[idx - 1]
+            context = content_terms(f"{unit} {chunk.payload.get('context_header', '')} {chunk.title}")
+            covered = sum(w for word, w in weights.items() if word_terms[word] and word_terms[word] <= context)
+            close = cos is not None and float(cos[k]) >= p.strict_similarity
+            if covered / total_weight < p.strict_coverage and not close:
+                continue
         if cross is not None:
             # The cross-encoder is the judge: word overlap alone no longer qualifies a unit. In a large
             # corpus almost every question shares words with some unrelated passage ("reimburse ... the
@@ -576,7 +595,8 @@ class Generator:
         return None
 
     def generate(
-        self, question: str, chunks: list[RetrievedChunk], history: list[dict], system_prompt: str
+        self, question: str, chunks: list[RetrievedChunk], history: list[dict], system_prompt: str,
+        weights: dict[str, float] | None = None,
     ) -> Generation:
         if not chunks:
             return Generation(NOT_FOUND_ANSWER, "rule")
@@ -592,7 +612,7 @@ class Generator:
                     return Generation(answer, "llm")
             except LLMError as exc:
                 logger.warning("LLM generation failed, using extractive fallback: %s", exc)
-        answer = extractive_answer(question, chunks, self.extractive, self.embedder, self.reranker)
+        answer = extractive_answer(question, chunks, self.extractive, self.embedder, self.reranker, weights)
         return Generation(answer, "extractive")
 
     def direct(self, question: str, system_prompt: str) -> Generation:

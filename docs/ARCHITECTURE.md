@@ -134,6 +134,17 @@ heuristic and the best 6 are kept, and the unit score becomes `0.7Â·cross + 0.3Â
 path. At 20,099 chunks it restored "not found" answers from 0.38 to 1.0, but it refuses most paraphrased questions,
 so it is off by default ([EVALUATION.md](EVALUATION.md#cross-encoder-reranker-opt-in-strict-mode-for-large-corpora)).
 
+**Strict answers** (`STRICT_ANSWERS=auto`, the default) handle the same problem without a model. Among thousands of
+on-topic documents, some sentence always resembles the question: "How do I roll back a failed deployment?" found a
+forum post about regulations being "rolled back". So once the asker can read at least `STRICT_ANSWERS_MIN_CHUNKS`
+(1,000) chunks, each question word is weighted by how rare it is in what they can read: `log((N+1)/(df+1))`. The
+counts come from Qdrant's full-text index under the same RBAC filter as retrieval, so a word found only in
+documents they can't read counts 0 and the weights reveal nothing. A sentence is served only if it, its heading
+and its title hold at least 60 % of the weight ("deployment" carries most of it), or if its cosine with the
+question is at least 0.8. Below 1,000 readable chunks nothing changes: on the demo corpus, paraphrases need the
+semantic path, and none of the 142 golden answers differ. The check costs one count per question word (about 3 ms
+each on a Qdrant server). It applies to offline answers; an LLM answer is verified as before.
+
 ### LLM answers
 
 With an LLM, the grader may *add* passages the heuristic underrates, but it can't drop the heuristic's confident

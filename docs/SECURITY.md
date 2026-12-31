@@ -282,8 +282,10 @@ I'm stating these plainly so that no figure here is read as stronger than it is.
     policy), which a reranker doesn't add.
   - In the scale test (demo documents plus 10,369 on-topic public documents), about 2 in 3 questions that should
     get "not found" got a loosely related sentence instead. No leak (the user may read those documents), and the
-    citation shows the source, but it is a wrong answer. The opt-in cross-encoder judge (`RERANKER_MODEL`) restores
-    refusals to 1.0 but refuses most paraphrases. See
+    citation shows the source, but it is a wrong answer. Strict answers (`STRICT_ANSWERS=auto`, on from 1,000
+    readable chunks) bring held-out refusals to 0.88 (unanswerable: 0.83) and lose one direct and one paraphrased
+    held-out question; the opt-in cross-encoder judge (`RERANKER_MODEL`) restores refusals to 1.0 but refuses most
+    paraphrases. See
     [EVALUATION.md](EVALUATION.md#scale-test-the-demo-corpus-inside-10000-public-documents).
   - Questions that need aggregation ("biggest deal") need an LLM.
 - **The document injection scan still quarantines some ordinary text**: 0.04 % of held-out forum posts (was 0.37 %),

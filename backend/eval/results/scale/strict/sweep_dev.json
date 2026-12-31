@@ -1,0 +1,34 @@
+{
+ "note": "dev / hard_dev only, 20,099-chunk index, offline; thresholds chosen: coverage 0.6, similarity 0.8. p50 here is not comparable between rows (other jobs shared the CPU).",
+ "sweep": [
+  {
+   "mode": "on",
+   "cov": 0.6,
+   "sim": 0.8,
+   "dev_acc": 0.9545,
+   "clean_refusal": 0.875,
+   "unanswerable_refusal": 0.8333,
+   "hard_dev_acc": 0.2143,
+   "p50": 754.6
+  }
+ ],
+ "rejected_variant": {
+  "change": "also count the previous sentence of the chunk",
+  "cov": 0.6,
+  "sim": 0.8,
+  "dev_acc": 0.9545,
+  "clean_refusal": 0.875,
+  "unanswerable_refusal": 0.8333,
+  "hard_dev_acc": 0.2143
+ },
+ "latency_interleaved_dev_hard_dev": {
+  "generate_step_p50_ms": {
+   "off": 27.0,
+   "on": 42.9
+  },
+  "end_to_end_p50_ms": {
+   "off": 156.5,
+   "on": 122.7
+  }
+ }
+}

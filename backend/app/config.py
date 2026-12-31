@@ -167,6 +167,14 @@ class Settings(BaseSettings):
     extractive_min_score: float = 0.4  # offline answerer confidence floor, calibrated by scripts/evaluate.py --sweep
     max_query_rewrites: int = 1
     history_turns: int = 4
+    # Strict answers (offline answerer): among thousands of on-topic documents some sentence always resembles the
+    # question. A sentence is then served only if it holds the question's distinctive words (weighted by how rare
+    # each word is in what the asker can read) or is semantically very close. "auto": on once the asker can read
+    # at least STRICT_ANSWERS_MIN_CHUNKS chunks; a small corpus keeps paraphrase answers.
+    strict_answers: Literal["auto", "on", "off"] = "auto"
+    strict_answers_min_chunks: int = Field(default=1000, ge=1)
+    strict_answers_min_coverage: float = Field(default=0.6, ge=0, le=1)
+    strict_answers_min_similarity: float = Field(default=0.8, ge=0, le=1)
 
     # --- web search ---------------------------------------------------------
     web_search_provider: Literal["tavily", "offline", "disabled"] = "offline"
