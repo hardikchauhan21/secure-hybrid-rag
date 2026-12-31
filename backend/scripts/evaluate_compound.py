@@ -76,6 +76,7 @@ def main() -> None:
     parser.add_argument("--out", type=Path, default=EVAL / "results" / "compound")
     parser.add_argument("--local-llm", default=None, help="an OpenAI-compatible local server, e.g. llama.cpp")
     parser.add_argument("--llm-model", default=None)
+    parser.add_argument("--modes", nargs="+", choices=["whole", "split"], default=["whole", "split"])
     args = parser.parse_args()
     llm = {"llm_provider": "local", "local_llm_base_url": args.local_llm, "llm_model": args.llm_model} \
         if args.local_llm else {}
@@ -95,7 +96,7 @@ def main() -> None:
     rows, summary = [], {}
     for split in args.splits:
         cases = pairs(split)
-        for mode in ("whole", "split"):
+        for mode in args.modes:
             graph.split_question = split_question if mode == "split" else (lambda q: [])
             for case in cases:
                 state = services.agent.invoke(principals[case["user"]], case["question"])
@@ -104,7 +105,7 @@ def main() -> None:
                              "question": case["question"], "answer": state.get("answer", ""),
                              "was_split": "parts" in retrieve, **score(state, case)})
         graph.split_question = split_question
-        for mode in ("whole", "split"):
+        for mode in args.modes:
             mine = [r for r in rows if r["split"] == split and r["mode"] == mode]
             n = len(mine)
             summary.setdefault(split, {})[mode] = {

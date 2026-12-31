@@ -85,6 +85,7 @@ class AgentState(TypedDict, total=False):
     chunks: list[RetrievedChunk]
     parts: list[Part]             # a question that asks two or three things, split (else empty)
     part_chunks: list[list[str]]  # the chunk ids found for each part
+    part_results: list[dict]      # each part's own answer, before verification
     system_prompt: str
     canary: str
     # outputs
@@ -480,20 +481,19 @@ class CopilotAgent:
         weights = {w: math.log((total + 1) / (counts[w] + 1)) for w in words}
         return weights, {"strict": True, "readable_chunks": total}
 
-    def _part_answers(self, state: AgentState, chunks: list[RetrievedChunk], system_prompt: str) -> dict | None:
-        """Answer each part of a compound question from its own sources and join the answers.
+    def _part_answers(self, state: AgentState, chunks: list[RetrievedChunk], system_prompt: str) -> list | None:
+        """Answer each part of a compound question from its own sources, or None to answer it as one.
 
-        Offline every part is answered on its own (exact calculation or extraction). With an LLM, only when
-        the calculator answers every part; otherwise the LLM answers the whole question from all the parts'
-        sources, which it can do, and its answer is verified as usual. Returns None to answer normally.
+        A part is calculated when it is an aggregate over a table; otherwise it is answered by the LLM, or offline
+        by extraction. Each result keeps the part's own citation numbers and sources; ``_join_parts`` renumbers
+        them. An LLM part is verified against its own sources in the output guard, after the security checks.
         """
         parts, ids = state.get("parts") or [], state.get("part_chunks") or []
         by_id = {c.id: c for c in chunks}
         if len(parts) < 2 or len(ids) != len(parts) or not all(i in by_id for p in ids for i in p) \
                 or len(by_id) != len({i for p in ids for i in p}):  # web results joined: answer as one
             return None
-        position = {c.id: n for n, c in enumerate(chunks, start=1)}
-        answers, modes, steps = [], [], []
+        results = []
         for part, part_ids in zip(parts, ids, strict=True):
             own = [by_id[i] for i in part_ids]
             calc = None
@@ -504,22 +504,30 @@ class CopilotAgent:
                     logger.exception("table calculation failed; answering normally")
             if calc is not None:
                 text, mode = calc.answer, "table"
-            elif self.generator.llm is not None:
-                return None
             else:
-                weights, _ = self._word_weights(state["principal"], part.search)
+                weights = None if self.generator.llm is not None else \
+                    self._word_weights(state["principal"], part.search)[0]
                 gen = self.generator.generate(part.search, own, [], system_prompt, weights)
                 text, mode = gen.answer, gen.mode
-            # the part's citations [k] count its own sources: renumber them to the whole list
+            results.append({"part": part.text, "search": part.search, "ids": part_ids, "text": text, "mode": mode})
+        return results
+
+    @staticmethod
+    def _join_parts(results: list[dict], chunks: list[RetrievedChunk]) -> tuple[str, str, list[dict]]:
+        """One answer from the parts' answers: a heading per part, citations renumbered to the merged list."""
+        position = {c.id: n for n, c in enumerate(chunks, start=1)}
+        answers, modes, steps = [], [], []
+        for r in results:
+            own = r["ids"]
             text = re.sub(r"\[(\d+)\]", lambda m, own=own: (
-                f"[{position[own[int(m.group(1)) - 1].id]}]" if 0 < int(m.group(1)) <= len(own) else ""), text)
-            found = text.strip() != NOT_FOUND_ANSWER
+                f"[{position[own[int(m.group(1)) - 1]]}]" if 0 < int(m.group(1)) <= len(own) else ""), r["text"])
+            found = text.strip() != NOT_FOUND_ANSWER and not looks_like_refusal(text)
             text = text.removeprefix("Here is what I found in the sources available to you:").strip()
-            answers.append((part.text, text if found else None))
-            modes.append(mode if found else "none")
-            steps.append({"part": part.text[:120], "mode": modes[-1], "sources": len(own)})
+            answers.append((r["part"], text if found else None))
+            modes.append(r["mode"] if found else "none")
+            steps.append({"part": r["part"][:120], "mode": modes[-1], "sources": len(own)})
         if all(a is None for _, a in answers):
-            return {"answer": NOT_FOUND_ANSWER, "generation_mode": "extractive", "steps": steps}
+            return NOT_FOUND_ANSWER, "extractive", steps
         # "What is the largest deal and which stage is it in?": one row answers both, so show it once
         joined: list[tuple[str, str | None]] = []
         for q, a in answers:
@@ -532,19 +540,21 @@ class CopilotAgent:
         body = "\n\n".join(f"**{q}**\n{a if a is not None else 'Not found in the documents you have access to.'}"
                             for q, a in joined)
         found_modes = {m for m in modes if m != "none"}
-        return {"answer": body, "generation_mode": "table" if found_modes == {"table"} else "extractive",
-                "steps": steps}
+        mode = "table" if found_modes == {"table"} else "llm" if "llm" in found_modes else "extractive"
+        return body, mode, steps
 
     def generate(self, state: AgentState) -> dict:
         t = time.perf_counter()
         chunks = state.get("chunks") or []
         system_prompt, canary = self._system_prompt(state["principal"], prompts.SYSTEM_PROMPT)
-        joined = self._part_answers(state, chunks, system_prompt) if chunks else None
-        if joined is not None:
-            return {"answer": joined["answer"], "generation_mode": joined["generation_mode"],
+        results = self._part_answers(state, chunks, system_prompt) if chunks else None
+        if results is not None:
+            answer, mode, steps = self._join_parts(results, chunks)
+            if mode == "llm":  # verified part by part in the output guard
+                mode = "parts"
+            return {"answer": answer, "generation_mode": mode, "part_results": results,
                     "system_prompt": system_prompt, "canary": canary,
-                    "trace": [_step("generate", t, mode=joined["generation_mode"], sources=len(chunks),
-                                    parts=joined["steps"])]}
+                    "trace": [_step("generate", t, mode=mode, sources=len(chunks), parts=steps)]}
         # Aggregates over a spreadsheet ("biggest deal", "total travel budget") are calculated exactly over every
         # row, not left to sentence extraction or an LLM's arithmetic.
         calc = None
@@ -595,7 +605,21 @@ class CopilotAgent:
             verdict = guard(raw, terms=False)
         # Security checks run first, on the raw LLM answer, so a leak is blocked and audited rather than
         # silently replaced. Only then is an unblocked LLM answer verified against its sources.
-        if not verdict.blocked and mode == "llm" and chunks:
+        if not verdict.blocked and mode == "parts":
+            # a compound question: each LLM part is verified against its own sources (a calculated part is exact)
+            by_id = {c.id: c for c in chunks}
+            results = [dict(r) for r in state.get("part_results") or []]
+            for r in results:
+                if r["mode"] != "llm":
+                    continue
+                final = self.generator.finalize(r["search"], [by_id[i] for i in r["ids"]], r["text"])
+                if final.note:
+                    replaced = final.note
+                    events.append({"type": "llm_answer_replaced", "reason": final.note, "part": r["part"][:120]})
+                r["text"], r["mode"] = final.answer, final.mode
+            answer, mode, _ = self._join_parts(results, chunks)
+            verdict = guard(answer)
+        elif not verdict.blocked and mode == "llm" and chunks:
             final = self.generator.finalize(state["standalone_question"], chunks, verdict.answer)
             if final.note:
                 replaced = final.note

@@ -94,15 +94,36 @@ def test_one_row_answering_both_parts_is_shown_once(services, principals):
     assert state["answer"].startswith("**What is the largest deal in the pipeline? Which stage is it in?**")
 
 
-def test_with_an_llm_the_whole_question_is_answered_from_every_parts_sources(services, principals):
-    agent = services.agent
-    state = {"principal": principals["admin"], "standalone_question": "q", "events": []}
-    state["parts"] = split_question("Who approves a $50,000 purchase order and what was the Q3 2026 revenue?")
-    state.update(agent._retrieve_parts(state | {"rewrites": 0}, 0.0))
-    assert len({c.doc_id for c in state["chunks"]}) >= 2
-    sentinel = object()
-    agent.generator.llm, saved = sentinel, agent.generator.llm
+def test_with_an_llm_each_part_is_answered_and_verified_on_its_own(services, principals):
+    """Each part goes to the LLM with only its own sources; a part with a made-up figure is replaced."""
+    agent, seen = services.agent, []
+
+    class PartLLM:
+        def chat(self, messages, **_):
+            question = messages[-1]["content"].rsplit("Question: ", 1)[1]
+            seen.append(question)
+            if "purchase order" in question:
+                return "Purchase orders between $10,000 and $100,000 require director approval. [1]"
+            return "Q3 2026 revenue was $999 million. [1]"  # not in the sources
+
+        def chat_json(self, *a, **k):
+            from app.llm.client import LLMError
+
+            raise LLMError("offline")
+
+    saved, agent.generator.llm = agent.generator.llm, PartLLM()
     try:
-        assert agent._part_answers(state, state["chunks"], "system") is None  # one LLM answer, not per part
+        state = agent.invoke(principals["admin"],
+                             "Who approves a $50,000 purchase order and what was the Q3 2026 revenue?", allow_web=False)
     finally:
         agent.generator.llm = saved
+    assert len(seen) == 2 and "Q3 2026 revenue" in seen[1] and "purchase order" not in seen[1]
+    answer = state["answer"]
+    assert "require director approval" in answer and "$999 million" not in answer
+    first, second = answer.split("\n\n**", 1)
+    assert first.startswith("**Who approves a $50,000 purchase order")
+    events = [e for e in state["events"] if e["type"] == "llm_answer_replaced"]
+    assert len(events) == 1 and "999" in events[0]["reason"] and "revenue" in events[0]["part"].lower()
+    cited = {int(n) for n in re.findall(r"\[(\d+)\]", answer)}
+    assert cited and all(1 <= n <= len(state["chunks"]) for n in cited)
+    assert len({n for n in re.findall(r"\[(\d+)\]", second)} - {n for n in re.findall(r"\[(\d+)\]", first)}) >= 1
