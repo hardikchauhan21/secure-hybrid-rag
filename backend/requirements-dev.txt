@@ -1,5 +1,5 @@
 -r requirements.txt
-pytest>=8.0
+pytest>=9.2.0
 fakeredis>=2.20     # Redis rate-limiter tests without a server
 ruff>=0.6
 fpdf2>=2.7          # sample corpus PDF generation
