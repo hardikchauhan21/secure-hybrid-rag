@@ -169,6 +169,20 @@ class QdrantStore:
             self.client.upsert(self.collection, points=points, wait=True)
         return len(chunks)
 
+    def document_text(self, doc_id: str) -> str:
+        """The indexed text of one document, chunk by chunk in order (used to compare versions)."""
+        flt = qm.Filter(must=[qm.FieldCondition(key="doc_id", match=qm.MatchValue(value=doc_id))])
+        parts: list[tuple[int, str]] = []
+        offset = None
+        while True:
+            points, offset = self.client.scroll(self.collection, scroll_filter=flt, limit=256, offset=offset,
+                                                with_payload=["text", "chunk_index"], with_vectors=False)
+            parts += [(int((p.payload or {}).get("chunk_index", 0)), (p.payload or {}).get("text", ""))
+                      for p in points]
+            if offset is None:
+                break
+        return "\n".join(text for _, text in sorted(parts))
+
     def delete_document(self, doc_id: str) -> None:
         self.client.delete(
             self.collection,

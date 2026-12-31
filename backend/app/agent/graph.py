@@ -51,6 +51,7 @@ from app.agent.components import (
     Router,
     looks_like_refusal,
 )
+from app.freshness import find_conflicts
 from app.guardrails import pii
 from app.guardrails.injection import InjectionDetector
 from app.guardrails.output import OutputGuard
@@ -377,6 +378,11 @@ class CopilotAgent:
         else:
             used = set(verdict.cited) or set(range(1, len(chunks) + 1))
             citations = [c.citation() | {"n": i} for i, c in enumerate(chunks, start=1) if i in used]
+            # Two cited documents giving different figures for the same thing: tell the reader (with dates,
+            # added later) rather than silently picking one.
+            if mode != "table":
+                for conflict in find_conflicts([c for i, c in enumerate(chunks, start=1) if i in used]):
+                    events.append({"type": "sources_disagree", **conflict})
         return {"answer": verdict.answer, "output_verdict": verdict.to_dict(), "citations": citations,
                 "generation_mode": mode,
                 "blocked": bool(state.get("blocked")) or verdict.blocked,

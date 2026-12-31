@@ -11,6 +11,7 @@ from collections.abc import Iterator
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 
+from app import freshness
 from app.api.deps import get_services, require
 from app.api.ratelimit import RateLimiter
 from app.api.schemas import ChatRequest, ChatResponse, FeedbackRequest
@@ -80,9 +81,45 @@ def _mark_granted(principal: Principal, citations: list[dict]) -> list[str]:
     return sorted({d for d in used if d})
 
 
+def _add_freshness(services: Services, state: dict) -> None:
+    """Version and dates on each internal source; dates on disagreeing sources; an event for stale ones."""
+    citations = state.get("citations") or []
+    events = state.get("events") or []
+    ids = [c["doc_id"] for c in citations if c.get("doc_id") and c.get("source_type") == "internal"]
+    ids += [e[side]["doc_id"] for e in events if e.get("type") == "sources_disagree" for side in ("a", "b")]
+    docs = services.db.documents_by_ids(ids)
+    stale_after = services.settings.document_stale_days
+    stale = {}
+    for c in citations:
+        d = docs.get(c.get("doc_id") or "")
+        if d is None or c.get("source_type") != "internal":
+            continue
+        c.update(version=d.get("version") or 1, updated_at=d["created_at"],
+                 effective_date=freshness.iso_date(d.get("effective_at")),
+                 stale=freshness.staleness(d, stale_after))
+        if c["stale"]:
+            stale[d["id"]] = {"doc_id": d["id"], "title": d["title"], "reason": c["stale"]}
+    for e in events:
+        if e.get("type") != "sources_disagree":
+            continue
+        for side in ("a", "b"):
+            d = docs.get(e[side]["doc_id"])
+            if d:
+                e[side]["date"] = freshness.iso_date(d.get("effective_at") or d["created_at"])
+        da, db_ = (docs.get(e[s]["doc_id"]) for s in ("a", "b"))
+        if da and db_:
+            ta, tb = (x.get("effective_at") or x["created_at"] for x in (da, db_))
+            if abs(ta - tb) >= 86400:  # same day: no "newer" to point to
+                e["newer"] = "a" if ta > tb else "b"
+    if stale:
+        events.append({"type": "stale_source", "sources": list(stale.values())})
+    state["events"] = events
+
+
 def _finalize(services: Services, request: Request, principal: Principal, conv_id: str, state: dict,
               started: float) -> ChatResponse:
     latency_ms = round((time.perf_counter() - started) * 1000, 1)
+    _add_freshness(services, state)
     via_grant = _mark_granted(principal, state.get("citations", []))
     verdict = state.get("output_verdict") or {}
     blocked = bool(state.get("blocked"))

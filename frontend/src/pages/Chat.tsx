@@ -13,7 +13,7 @@ import {
 } from "../api";
 import AnswerText from "../components/AnswerText";
 import { EventBadge } from "../components/Badges";
-import Sources from "../components/Sources";
+import Sources, { SourceNotices } from "../components/Sources";
 import Trace from "../components/Trace";
 
 interface Msg {
@@ -124,6 +124,7 @@ function AssistantMessage({ m, onRate, onRequestAccess }: { m: Msg; onRate: Rate
             </div>
           )}
           <Sources citations={m.citations ?? []} highlight={highlight} />
+          <SourceNotices events={events} />
           <div className="meta">
             {m.route && <span className={`pill route-${m.route}`}>{m.route}</span>}
             {m.mode && (

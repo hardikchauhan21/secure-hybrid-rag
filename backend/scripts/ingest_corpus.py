@@ -11,6 +11,7 @@ import logging
 from pathlib import Path
 
 from app.config import get_settings
+from app.freshness import parse_date
 from app.ingestion.parsers import UnsupportedDocument
 from app.ingestion.pipeline import DuplicateDocument
 from app.services import Services, build_services
@@ -27,7 +28,9 @@ def ingest_manifest(services: Services, corpus_dir: Path, uploaded_by: str = "se
         path = corpus_dir / item["path"]
         try:
             res = services.ingestion.ingest(path.name, path.read_bytes(), department=item["department"],
-                                            classification=item["classification"], uploaded_by=uploaded_by)
+                                            classification=item["classification"], uploaded_by=uploaded_by,
+                                            effective_at=parse_date(item.get("effective_date")),
+                                            review_by=parse_date(item.get("review_by")))
         except DuplicateDocument:
             stats["skipped"] += 1
             continue

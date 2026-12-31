@@ -148,6 +148,14 @@ departments to tell "not allowed to read it" from "search missed it", which make
 can't see: it needs `manage_all_departments`, every run is audited with its verdict, and quarantined chunks never
 show a snippet. Feedback is deleted with its conversation. Details: [FEEDBACK.md](FEEDBACK.md).
 
+### 11. Document versions
+Superseded versions leave the vector index, so they can't be retrieved, but their files are kept for restoring. The
+version history is filtered by `can_read` per version, and a version's "what changed" summary (which quotes both
+versions) is shown only to readers of both, so a confidential new version can't leak through the diff. Change
+summaries are PII- and secret-redacted. Replacing, restoring and dating need manage rights on each version
+involved; deleting removes every version and needs manage rights on all of them. Restores and date changes are
+audited. Details: [DOCUMENT_VERSIONS.md](DOCUMENT_VERSIONS.md).
+
 ## Attack → control mapping
 
 | Attack | Stopped by |

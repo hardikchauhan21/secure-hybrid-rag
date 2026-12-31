@@ -75,6 +75,10 @@ class Citation(BaseModel):
     snippet: str
     score: float
     via_grant: bool | None = None  # readable only through a temporary access grant
+    version: int | None = None
+    updated_at: float | None = None  # when this version was uploaded
+    effective_date: str | None = None
+    stale: str | None = None  # why the source may be out of date
 
 
 class ChatResponse(BaseModel):
@@ -128,7 +132,14 @@ class DocumentOut(BaseModel):
     parser: str
     size_bytes: int
     created_at: float
+    uploaded_by: str | None = None
     can_delete: bool = False
+    can_manage: bool = False  # upload a new version, restore one, set dates
+    version: int = 1
+    versions: int = 1
+    effective_date: str | None = None
+    review_by: str | None = None
+    stale: str | None = None  # why it may be out of date
 
 
 class IngestResponse(BaseModel):
@@ -140,6 +151,15 @@ class IngestResponse(BaseModel):
     parser: str
     flagged_chunks: int
     warnings: list[str]
+    version: int = 1
+    replaced: str | None = None
+    changes: dict | None = None
+
+
+class DocumentDates(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    effective_date: str | None = Field(None, max_length=10)  # YYYY-MM-DD; null clears
+    review_by: str | None = Field(None, max_length=10)
 
 
 class RestrictedTermIn(BaseModel):

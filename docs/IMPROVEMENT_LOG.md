@@ -185,6 +185,22 @@ approves, Carol gets the Q3 figure with "temporary access" sources, Alice revoke
 | test | the "temporary access" flag was computed but not in answers: the response model dropped the unknown field | added to the citation schema; stored with the conversation |
 | design review | after a grant ended, a follow-up in the same chat would send the earlier finance answer back to the model as history | answers whose sources the user can no longer read are left out of the history (also covers access removed at the IdP); a test fails without it |
 
+## Iteration 16: document versions and freshness
+
+New versions replace old ones in the index and keep a restorable history with what changed; answers flag sources
+that may be out of date and sources that disagree ([DOCUMENT_VERSIONS.md](DOCUMENT_VERSIONS.md)). Checked by 8 tests
+and a run in Chromium (admin uploads a leave policy and a second version, Erin gets the 25-day answer with a
+"sources disagree" notice against the handbook, Alice's purchasing answer is flagged overdue, admin restores v1).
+
+| Found by | Problem | Fix |
+|---|---|---|
+| design review | "what changed" quotes both versions, so a confidential v2 would leak to someone cleared only for v1 | the summary is returned only to readers of both versions; the history lists readable versions only |
+| design review | re-uploading an old file would add a duplicate version | refused with "restore that version instead" |
+| design review | a failed re-index during replace would leave no current version | the new version is indexed before the old chunks are removed, and rolled back on failure |
+| live check | the seeded demo corpus had no dates: the committed `manifest.json` predated them | regenerated the manifest |
+| live check | the new-version form reused the current version's dates | a new version gets its own (empty) dates |
+| false-alarm scan | a disagreement warning on a correct answer erodes trust | narrow rule (shared words, overlapping wording, different figures, different documents); 0 alarms over 117 golden questions |
+
 ## Open items (not yet addressed)
 
 - Multi-hop, aggregation and world-knowledge questions ("biggest deal", "wine from a customer") need an LLM. The
@@ -198,5 +214,7 @@ approves, Carol gets the Q3 figure with "temporary access" sources, Alice revoke
   public ones.
 - Single sign-on: back-channel logout and SCIM, so that removing someone at the IdP ends their open sessions at once;
   live tests with Okta and Entra ID; SAML.
+- Disagreements without figures ("managers approve" vs "directors approve") need an LLM judge; versions are only
+  compared within a series, so a new memo doesn't supersede the old policy automatically.
 - Postgres as an option alongside SQLite for multi-node deployments, and anchoring the audit chain in an external
   write-once store.

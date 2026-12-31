@@ -29,6 +29,8 @@ const EVENT_LABELS: Record<string, [string, string]> = {
   llm_answer_replaced: ["LLM answer failed source check – extractive answer shown", "warn"],
   secret_in_query_redacted: ["Secret removed from your message", "warn"],
   web_search_error: ["Web search unavailable", "info"],
+  sources_disagree: ["Sources disagree – check the dates", "warn"],
+  stale_source: ["A source may be out of date", "warn"],
 };
 
 export function EventBadge({ type }: { type: string }) {

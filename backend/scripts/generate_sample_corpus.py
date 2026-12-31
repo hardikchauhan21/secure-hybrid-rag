@@ -306,15 +306,20 @@ def write_csv(path: Path, rows: list[list]) -> None:
 def generate(out: Path) -> list[dict]:
     manifest: list[dict] = []
 
-    def add(dept: str, name: str, classification: str) -> Path:
+    def add(dept: str, name: str, classification: str, **dates: str) -> Path:
+        """``dates``: ``effective_date`` (the date on the document) and ``review_by``, as YYYY-MM-DD."""
         (out / dept).mkdir(parents=True, exist_ok=True)
-        manifest.append({"path": f"{dept}/{name}", "department": dept, "classification": classification})
+        manifest.append({"path": f"{dept}/{name}", "department": dept, "classification": classification, **dates})
         return out / dept / name
 
-    add("company", "employee_handbook.md", "internal").write_text(HANDBOOK)
+    add("company", "employee_handbook.md", "internal", effective_date="2026-01-05",
+        review_by="2027-01-05").write_text(HANDBOOK)
     add("company", "ai_usage_policy.md", "public").write_text(AI_POLICY)
-    add("finance", "purchasing_policy.md", "internal").write_text(PURCHASING)
-    write_pdf(add("finance", "q3_2026_financial_report.pdf", "confidential"), Q3_REPORT)
+    # overdue for review on purpose: the demo shows how answers flag a source that may be out of date
+    add("finance", "purchasing_policy.md", "internal", effective_date="2024-03-01",
+        review_by="2025-03-01").write_text(PURCHASING)
+    write_pdf(add("finance", "q3_2026_financial_report.pdf", "confidential", effective_date="2026-10-15"),
+              Q3_REPORT)
     write_scanned_pdf(add("finance", "board_resolution_2026_07_scan.pdf", "confidential"), [BOARD_RESOLUTION_SCAN])
     write_xlsx(add("finance", "fy2027_budget.xlsx", "confidential"), {
         "Department Budgets": [

@@ -157,6 +157,9 @@ class Settings(BaseSettings):
     # Answer "biggest / total / average / how many" questions about spreadsheets by calculating over every row
     # (app/agent/calc.py), instead of quoting a sentence or trusting an LLM's arithmetic.
     table_calculations: bool = True
+    # Sources older than this (by the date on the document, else the upload date) are flagged as possibly out of
+    # date in answers; 0 turns the age check off. A review date set on a document always applies.
+    document_stale_days: int = Field(365, ge=0, le=3650)
     # Temporary access: people ask for a department they can't read; a manager of it (or an admin) approves for
     # a limited time. Restricted data is never opened this way.
     access_requests: bool = True

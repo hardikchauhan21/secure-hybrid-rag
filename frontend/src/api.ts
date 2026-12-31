@@ -26,6 +26,10 @@ export interface Citation {
   snippet: string;
   score: number;
   via_grant?: boolean | null;
+  version?: number | null;
+  updated_at?: number | null;
+  effective_date?: string | null;
+  stale?: string | null;
 }
 
 export interface TraceStep {
@@ -221,7 +225,37 @@ export interface DocumentInfo {
   parser: string;
   size_bytes: number;
   created_at: number;
+  uploaded_by?: string | null;
   can_delete: boolean;
+  can_manage: boolean;
+  version: number;
+  versions: number;
+  effective_date: string | null;
+  review_by: string | null;
+  stale: string | null;
+}
+
+export interface VersionChanges {
+  changed: { before: string; after: string }[];
+  added: string[];
+  removed: string[];
+  counts: { changed: number; added: number; removed: number };
+}
+
+export interface DocumentVersion {
+  id: string;
+  version: number;
+  status: "current" | "superseded";
+  title: string;
+  filename: string;
+  classification: string;
+  uploaded_by: string;
+  created_at: number;
+  superseded_at: number | null;
+  change_note: string | null;
+  changes: VersionChanges | null;
+  num_chunks: number;
+  can_restore: boolean;
 }
 
 export interface AuditEntry {
@@ -373,6 +407,10 @@ export const api = {
   documents: () => request<DocumentInfo[]>("/api/documents"),
   upload: (form: FormData) => request<Record<string, unknown>>("/api/documents", { method: "POST", body: form }),
   deleteDocument: (id: string) => request<void>(`/api/documents/${id}`, { method: "DELETE" }),
+  documentVersions: (id: string) => request<DocumentVersion[]>(`/api/documents/${id}/versions`),
+  restoreVersion: (id: string) => request<DocumentInfo>(`/api/documents/${id}/restore`, { method: "POST" }),
+  setDocumentDates: (id: string, body: { effective_date: string | null; review_by: string | null }) =>
+    request<DocumentInfo>(`/api/documents/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   audit: (params: { event_type?: string; blocked?: boolean; limit?: number }) => {
     const q = new URLSearchParams();
     if (params.event_type) q.set("event_type", params.event_type);

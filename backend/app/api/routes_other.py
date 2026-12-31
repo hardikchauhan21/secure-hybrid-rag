@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import json
 import logging
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile, status
 from fastapi.responses import RedirectResponse
 
+from app import freshness
 from app.api.deps import client_ip, get_principal, get_services, require, session_cookie_name, sso_cookie_name
 from app.api.schemas import (
+    DocumentDates,
     DocumentOut,
     IngestResponse,
     LoginRequest,
@@ -19,7 +22,7 @@ from app.api.schemas import (
     UserOut,
 )
 from app.ingestion.parsers import UnsupportedDocument
-from app.ingestion.pipeline import DuplicateDocument
+from app.ingestion.pipeline import DuplicateDocument, VersionConflict
 from app.security.auth import AuthError, principal_from_user
 from app.security.oidc import TRANSACTION_SECONDS, SSOError
 from app.security.rbac import DEPARTMENTS, Classification, Permission, Principal, can_manage, can_read
@@ -192,16 +195,35 @@ def sso_callback(request: Request, services: Services = Depends(get_services)) -
 
 
 # ------------------------------------------------------------------- documents
+def _doc_out(principal: Principal, services: Services, d: dict) -> DocumentOut:
+    manage = can_manage(principal, d["department"], d["classification"])
+    fields = {k: d[k] for k in DocumentOut.model_fields if k in d and k not in ("review_by",)}
+    return DocumentOut(**fields, can_delete=principal.has(Permission.DELETE) and manage, can_manage=manage,
+                       effective_date=freshness.iso_date(d.get("effective_at")),
+                       review_by=freshness.iso_date(d.get("review_by")),
+                       stale=freshness.staleness(d, services.settings.document_stale_days))
+
+
+def _readable_doc(principal: Principal, services: Services, doc_id: str) -> dict:
+    doc = services.db.get_document(doc_id)
+    # Unreadable documents are reported as missing so the endpoint is not an existence oracle.
+    if doc is None or not can_read(principal, doc["department"], doc["classification"]):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Document not found")
+    return doc
+
+
+def _date(value: str | None, field: str) -> float | None:
+    try:
+        return freshness.parse_date(value)
+    except ValueError as exc:
+        raise HTTPException(422, f"{field} must be a date like 2027-01-31") from exc
+
+
 @docs_router.get("", response_model=list[DocumentOut])
 def list_documents(principal: Principal = Depends(get_principal),
                    services: Services = Depends(get_services)) -> list[DocumentOut]:
-    out = []
-    for d in services.db.list_documents():
-        if can_read(principal, d["department"], d["classification"]):
-            out.append(DocumentOut(**{k: d[k] for k in DocumentOut.model_fields if k in d},
-                                   can_delete=principal.has(Permission.DELETE)
-                                   and can_manage(principal, d["department"], d["classification"])))
-    return out
+    return [_doc_out(principal, services, d) for d in services.db.list_documents()
+            if can_read(principal, d["department"], d["classification"])]
 
 
 @docs_router.post("", response_model=IngestResponse, status_code=201)
@@ -211,6 +233,10 @@ def upload_document(
     department: str = Form(...),
     classification: str = Form(...),
     title: str | None = Form(default=None, max_length=200),
+    replaces: str | None = Form(default=None, max_length=64),
+    change_note: str | None = Form(default=None, max_length=500),
+    effective_date: str | None = Form(default=None, max_length=10),
+    review_by: str | None = Form(default=None, max_length=10),
     principal: Principal = Depends(require(Permission.UPLOAD)),
     services: Services = Depends(get_services),
 ) -> IngestResponse:
@@ -226,34 +252,112 @@ def upload_document(
                                                                "classification": level.label})
         raise HTTPException(status.HTTP_403_FORBIDDEN,
                             "You can only upload to your own departments, at or below your clearance")
+    if replaces:
+        previous = _readable_doc(principal, services, replaces)
+        if not can_manage(principal, previous["department"], previous["classification"]):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "You cannot replace documents at that level")
+    effective_at, review_at = _date(effective_date, "effective_date"), _date(review_by, "review_by")
     max_bytes = services.settings.max_upload_mb * 1024 * 1024
     data = file.file.read(max_bytes + 1)  # bounded read: never buffer more than the limit
     try:
         result = services.ingestion.ingest(file.filename or "upload", data, department=department,
-                                           classification=level.label, uploaded_by=principal.email, title=title)
-    except DuplicateDocument as exc:
+                                           classification=level.label, uploaded_by=principal.email, title=title,
+                                           replaces=replaces or None, change_note=change_note,
+                                           effective_at=effective_at, review_by=review_at)
+    except (DuplicateDocument, VersionConflict) as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
     except (UnsupportedDocument, ValueError) as exc:
         raise HTTPException(422, str(exc)) from exc
     services.db.audit("document_upload", user_id=principal.user_id, user_email=principal.email,
                       request_id=getattr(request.state, "request_id", None), doc_ids=[result.doc_id],
                       details={"title": result.title, "department": department, "classification": level.label,
-                               "chunks": result.num_chunks, "flagged_chunks": result.flagged_chunks})
+                               "chunks": result.num_chunks, "flagged_chunks": result.flagged_chunks,
+                               **({"version": result.version, "replaced": result.replaced}
+                                  if result.replaced else {})})
     return IngestResponse(**result.__dict__)
+
+
+@docs_router.get("/{doc_id}/versions")
+def document_versions(doc_id: str, principal: Principal = Depends(get_principal),
+                      services: Services = Depends(get_services)) -> list[dict]:
+    """Every version the caller may read, newest first, with what changed from the version before."""
+    _readable_doc(principal, services, doc_id)
+    versions = services.db.document_versions(doc_id)
+    current = next((v for v in versions if v["status"] == "current"), None)
+    readable = {v["id"] for v in versions if can_read(principal, v["department"], v["classification"])}
+    by_number = {v["version"]: v for v in versions}
+    out = []
+    for v in versions:
+        if v["id"] not in readable:
+            continue
+        before = by_number.get(v["version"] - 1)
+        # a change summary quotes both versions: only for someone who may read both
+        changes = json.loads(v["changes"]) if v.get("changes") and before and before["id"] in readable else None
+        out.append({
+            "id": v["id"], "version": v["version"], "status": v["status"], "title": v["title"],
+            "filename": v["filename"], "classification": v["classification"], "uploaded_by": v["uploaded_by"],
+            "created_at": v["created_at"], "superseded_at": v["superseded_at"], "change_note": v["change_note"],
+            "changes": changes, "num_chunks": v["num_chunks"],
+            "can_restore": v["status"] == "superseded"
+            and can_manage(principal, v["department"], v["classification"])
+            and (current is None or can_manage(principal, current["department"], current["classification"])),
+        })
+    return out
+
+
+@docs_router.post("/{doc_id}/restore", response_model=DocumentOut)
+def restore_version(doc_id: str, request: Request, principal: Principal = Depends(require(Permission.UPLOAD)),
+                    services: Services = Depends(get_services)) -> DocumentOut:
+    row = _readable_doc(principal, services, doc_id)
+    current = next((v for v in services.db.document_versions(doc_id) if v["status"] == "current"), None)
+    if not can_manage(principal, row["department"], row["classification"]) or (
+            current and not can_manage(principal, current["department"], current["classification"])):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "You cannot manage this document")
+    try:
+        restored = services.ingestion.restore(doc_id)
+    except VersionConflict as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    services.db.audit("document_restored", user_id=principal.user_id, user_email=principal.email,
+                      request_id=getattr(request.state, "request_id", None), doc_ids=[doc_id],
+                      details={"title": restored["title"], "version": restored["version"],
+                               "replaced": current["id"] if current else None})
+    return _doc_out(principal, services, restored)
+
+
+@docs_router.patch("/{doc_id}", response_model=DocumentOut)
+def set_document_dates(doc_id: str, body: DocumentDates, request: Request,
+                       principal: Principal = Depends(require(Permission.UPLOAD)),
+                       services: Services = Depends(get_services)) -> DocumentOut:
+    """Set or clear the date on the document and its review date."""
+    doc = _readable_doc(principal, services, doc_id)
+    if not can_manage(principal, doc["department"], doc["classification"]):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "You cannot manage this document")
+    fields = {}
+    if "effective_date" in body.model_fields_set:
+        fields["effective_at"] = _date(body.effective_date, "effective_date")
+    if "review_by" in body.model_fields_set:
+        fields["review_by"] = _date(body.review_by, "review_by")
+    if not fields:
+        raise HTTPException(422, "Nothing to change")
+    services.db.update_document_dates(doc_id, **fields)
+    services.db.audit("document_dates", user_id=principal.user_id, user_email=principal.email,
+                      request_id=getattr(request.state, "request_id", None), doc_ids=[doc_id],
+                      details={k: freshness.iso_date(v) for k, v in fields.items()})
+    return _doc_out(principal, services, services.db.get_document(doc_id))
 
 
 @docs_router.delete("/{doc_id}", status_code=204)
 def delete_document(doc_id: str, principal: Principal = Depends(require(Permission.DELETE)),
                     services: Services = Depends(get_services)) -> None:
-    doc = services.db.get_document(doc_id)
-    # Unreadable documents are reported as missing so the endpoint is not an existence oracle.
-    if doc is None or not can_read(principal, doc["department"], doc["classification"]):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Document not found")
-    if not can_manage(principal, doc["department"], doc["classification"]):
+    doc = _readable_doc(principal, services, doc_id)
+    versions = services.db.document_versions(doc_id)
+    # deleting removes every version, so the caller must be allowed to manage each of them
+    if not all(can_manage(principal, v["department"], v["classification"]) for v in versions or [doc]):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "You cannot delete documents in this department")
     services.ingestion.delete(doc_id)
     services.db.audit("document_delete", user_id=principal.user_id, user_email=principal.email,
-                      doc_ids=[doc_id], details={"title": doc["title"]})
+                      doc_ids=[v["id"] for v in versions] or [doc_id],
+                      details={"title": doc["title"], "versions": len(versions) or 1})
 
 
 # ----------------------------------------------------------------------- admin

@@ -153,6 +153,19 @@ def _new_id() -> str:
     return uuid.uuid4().hex
 
 
+# Added for document versions and freshness; ALTER TABLE adds them to older databases.
+_DOCUMENT_VERSION_COLUMNS = (
+    ("series_id", "TEXT"),            # the first version's id, shared by every version (NULL: the row's own id)
+    ("version", "INTEGER NOT NULL DEFAULT 1"),
+    ("status", "TEXT NOT NULL DEFAULT 'current'"),  # current, superseded
+    ("superseded_by", "TEXT"),
+    ("superseded_at", "REAL"),
+    ("change_note", "TEXT"),
+    ("changes", "TEXT"),              # JSON: what changed from the previous version
+    ("effective_at", "REAL"),         # the date on the document, if given
+    ("review_by", "REAL"),            # when it should be checked again
+)
+
 # Added for feedback review; ALTER TABLE adds them to databases created before (see Database.__init__).
 _FEEDBACK_REVIEW_COLUMNS = (
     ("reason", "TEXT"),  # the user's pick: wrong, incomplete, not_found, outdated, sources, other
@@ -212,6 +225,11 @@ class Database:
                 if col not in cols:
                     conn.execute(f"ALTER TABLE feedback ADD COLUMN {col} {decl}")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_feedback_status ON feedback(status, rating)")
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(documents)").fetchall()}
+            for col, decl in _DOCUMENT_VERSION_COLUMNS:  # migrate databases created before document versions
+                if col not in cols:
+                    conn.execute(f"ALTER TABLE documents ADD COLUMN {col} {decl}")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_documents_series ON documents(series_id, version)")
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
@@ -369,6 +387,7 @@ class Database:
     def add_document(self, **fields: Any) -> str:
         doc_id = fields.pop("id", None) or _new_id()
         fields.setdefault("created_at", time.time())
+        fields.setdefault("series_id", doc_id)
         cols = ["id", *fields.keys()]
         with self.connect() as c:
             c.execute(
@@ -390,9 +409,49 @@ class Database:
         return dict(row) if row else None
 
     def list_documents(self) -> list[dict]:
+        """Current versions only (superseded ones are in ``document_versions``)."""
         with self.connect() as c:
-            rows = c.execute("SELECT * FROM documents ORDER BY department, title").fetchall()
+            rows = c.execute(
+                "SELECT d.*, (SELECT COUNT(*) FROM documents v WHERE COALESCE(v.series_id, v.id) ="
+                " COALESCE(d.series_id, d.id)) AS versions FROM documents d WHERE d.status = 'current'"
+                " ORDER BY d.department, d.title").fetchall()
         return [dict(r) for r in rows]
+
+    def documents_by_ids(self, doc_ids: Sequence[str]) -> dict[str, dict]:
+        if not doc_ids:
+            return {}
+        ids = list(dict.fromkeys(doc_ids))
+        with self.connect() as c:
+            rows = c.execute(f"SELECT * FROM documents WHERE id IN ({','.join('?' * len(ids))})", ids).fetchall()
+        return {r["id"]: dict(r) for r in rows}
+
+    def document_versions(self, doc_id: str) -> list[dict]:
+        """Every version of the document's series, newest first."""
+        with self.connect() as c:
+            row = c.execute("SELECT COALESCE(series_id, id) FROM documents WHERE id=?", (doc_id,)).fetchone()
+            if row is None:
+                return []
+            rows = c.execute("SELECT * FROM documents WHERE COALESCE(series_id, id) = ? ORDER BY version DESC",
+                             (row[0],)).fetchall()
+        return [dict(r) for r in rows]
+
+    def make_current(self, doc_id: str, previous_id: str | None) -> None:
+        """``doc_id`` becomes the current version; ``previous_id`` (the old current one) is superseded by it."""
+        now = time.time()
+        with self.connect() as c:
+            if previous_id:
+                c.execute("UPDATE documents SET status='superseded', superseded_by=?, superseded_at=? WHERE id=?",
+                          (doc_id, now, previous_id))
+            c.execute("UPDATE documents SET status='current', superseded_by=NULL, superseded_at=NULL WHERE id=?",
+                      (doc_id,))
+
+    def update_document_dates(self, doc_id: str, **fields: float | None) -> None:
+        allowed = {k: v for k, v in fields.items() if k in ("effective_at", "review_by")}
+        if not allowed:
+            return
+        with self.connect() as c:
+            c.execute(f"UPDATE documents SET {', '.join(f'{k}=?' for k in allowed)} WHERE id=?",
+                      (*allowed.values(), doc_id))
 
     def delete_document(self, doc_id: str) -> None:
         with self.connect() as c:

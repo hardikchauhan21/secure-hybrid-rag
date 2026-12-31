@@ -195,6 +195,7 @@ Setup, mapping rules, a sequence diagram and provider notes: [SSO.md](SSO.md).
 | POST | `/api/feedback` | 👍/👎 per message with an optional reason and comment, owner-checked |
 | GET/POST | `/api/access`, `/access/requests[/{id}/cancel\|approve\|deny\|revoke]`, `/access/review` | temporary access requests; deciding needs `approve_access` and the right department and level. [ACCESS_REQUESTS.md](ACCESS_REQUESTS.md) |
 | GET/PATCH/POST | `/api/admin/feedback`, `/summary`, `/export`, `/{id}`, `/{id}/diagnose` | review queue (`review_feedback`); diagnose also needs `manage_all_departments` and is audited. [FEEDBACK.md](FEEDBACK.md) |
-| GET/POST/DELETE | `/api/documents` | listing filtered by `can_read`; upload/delete need `can_manage` |
+| GET/POST/DELETE | `/api/documents` | listing filtered by `can_read`, current versions only; upload/delete need `can_manage`; upload with `replaces` makes a new version |
+| GET/POST/PATCH | `/api/documents/{id}/versions`, `/{id}/restore`, `/{id}` | version history (readable versions only), restore, effective and review dates. [DOCUMENT_VERSIONS.md](DOCUMENT_VERSIONS.md) |
 | GET/POST | `/api/admin/audit`, `/audit/verify`, `/stats`, `/users`, `/restricted-terms` | admin only; `/audit/verify` checks the hash chain |
 | GET | `/health`, `/ready`, `/metrics`, `/api/config` | readiness reports the indexed chunk count |

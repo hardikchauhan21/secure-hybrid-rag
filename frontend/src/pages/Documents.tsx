@@ -1,9 +1,156 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { api, ApiError, type DocumentInfo, type User } from "../api";
+import { Fragment, useEffect, useState, type FormEvent } from "react";
+import { api, ApiError, type DocumentInfo, type DocumentVersion, type User } from "../api";
 import { DeptBadge, LevelBadge } from "../components/Badges";
 
 const ALL_DEPTS = ["company", "finance", "hr", "engineering", "sales", "legal"];
 const LEVELS = ["public", "internal", "confidential", "restricted"];
+
+const day = (ts: number | null | undefined) => (ts ? new Date(ts * 1000).toLocaleDateString() : "");
+const errorText = (err: unknown, fallback: string) => (err instanceof ApiError ? err.message : fallback);
+
+function Changes({ v }: { v: DocumentVersion }) {
+  const c = v.changes;
+  if (!c) return null;
+  const total = c.counts.changed + c.counts.added + c.counts.removed;
+  if (!total) return <div className="muted small">No text changes from the previous version.</div>;
+  return (
+    <div className="changes">
+      {c.changed.map((x, i) => (
+        <div key={`c${i}`} className="change">
+          <div className="before">− {x.before}</div>
+          <div className="after">+ {x.after}</div>
+        </div>
+      ))}
+      {c.added.map((s, i) => <div key={`a${i}`} className="change after">+ {s}</div>)}
+      {c.removed.map((s, i) => <div key={`r${i}`} className="change before">− {s}</div>)}
+      {total > c.changed.length + c.added.length + c.removed.length && (
+        <div className="muted small">and more ({c.counts.changed} changed, {c.counts.added} added, {c.counts.removed} removed)</div>
+      )}
+    </div>
+  );
+}
+
+function DocumentPanel({ doc, levels, onChange }: {
+  doc: DocumentInfo;
+  levels: string[];
+  onChange: (newId: string, msg: string) => void;
+}) {
+  const [versions, setVersions] = useState<DocumentVersion[] | null>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [note, setNote] = useState("");
+  const [level, setLevel] = useState(doc.classification);
+  const [effective, setEffective] = useState(doc.effective_date ?? "");
+  const [review, setReview] = useState(doc.review_by ?? "");
+  // a new version has its own dates: never the previous version's
+  const [newEffective, setNewEffective] = useState("");
+  const [newReview, setNewReview] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.documentVersions(doc.id).then(setVersions).catch(() => setVersions([]));
+  }, [doc.id, doc.version]);
+
+  // fn returns the id of the document's current version afterwards (a new version or a restore changes it)
+  const act = async (fn: () => Promise<string>, done: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      onChange(await fn(), done);
+    } catch (err) {
+      setError(errorText(err, "That didn't work"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const uploadVersion = (e: FormEvent) => {
+    e.preventDefault();
+    if (!file) return;
+    const form = new FormData();
+    form.append("file", file);
+    form.append("department", doc.department);
+    form.append("classification", level);
+    form.append("title", doc.title);
+    form.append("replaces", doc.id);
+    if (note.trim()) form.append("change_note", note.trim());
+    if (newEffective) form.append("effective_date", newEffective);
+    if (newReview) form.append("review_by", newReview);
+    act(async () => String((await api.upload(form)).doc_id), `Uploaded version ${doc.version + 1} of "${doc.title}".`);
+  };
+
+  return (
+    <div className="doc-panel">
+      {doc.can_manage && (
+        <div className="doc-forms">
+          <form className="card" onSubmit={uploadVersion}>
+            <strong>Upload a new version</strong>
+            <input type="file" accept=".pdf,.docx,.xlsx,.csv,.md,.markdown,.txt" aria-label="New version file"
+              onChange={(e) => setFile(e.target.files?.[0] ?? null)} required />
+            <label>What changed
+              <input value={note} maxLength={500} onChange={(e) => setNote(e.target.value)}
+                placeholder="e.g. PTO raised to 25 days" />
+            </label>
+            <div className="doc-form-row">
+              <label>Classification
+                <select value={level} onChange={(e) => setLevel(e.target.value)}>
+                  {levels.map((l) => <option key={l}>{l}</option>)}
+                </select>
+              </label>
+              <label>Date on this version
+                <input type="date" value={newEffective} onChange={(e) => setNewEffective(e.target.value)} />
+              </label>
+              <label>Review by
+                <input type="date" value={newReview} onChange={(e) => setNewReview(e.target.value)} />
+              </label>
+            </div>
+            <button className="primary" disabled={busy || !file}>{busy ? "Indexing…" : "Replace current version"}</button>
+            <span className="muted small">The current version leaves the index; it stays in the history and can be restored.</span>
+          </form>
+          <div className="card">
+            <strong>Dates of the current version</strong>
+            <label>Date on the document
+              <input type="date" value={effective} onChange={(e) => setEffective(e.target.value)} />
+            </label>
+            <label>Review by
+              <input type="date" value={review} onChange={(e) => setReview(e.target.value)} />
+            </label>
+            <button disabled={busy} onClick={() => act(
+              async () => (await api.setDocumentDates(doc.id, { effective_date: effective || null,
+                review_by: review || null })).id,
+              `Saved the dates of "${doc.title}".`)}>Save dates</button>
+            <span className="muted small">Answers flag a source past its review date or over a year old.</span>
+          </div>
+        </div>
+      )}
+      {error && <div className="error">{error}</div>}
+      <strong className="small">Versions</strong>
+      {versions === null && <div className="muted small">Loading…</div>}
+      <ol className="versions">
+        {versions?.map((v) => (
+          <li key={v.id} className={v.status}>
+            <div className="item-head">
+              <strong>v{v.version}</strong>
+              <span className={`pill ${v.status === "current" ? "access-approved" : "subtle"}`}>{v.status}</span>
+              <LevelBadge level={v.classification} />
+              <span className="muted small grow">
+                {v.uploaded_by} · {day(v.created_at)}{v.change_note ? ` · “${v.change_note}”` : ""}
+              </span>
+              {v.can_restore && (
+                <button className="link" disabled={busy}
+                  onClick={() => act(async () => (await api.restoreVersion(v.id)).id,
+                    `Restored version ${v.version} of "${doc.title}".`)}>
+                  Restore this version
+                </button>
+              )}
+            </div>
+            <Changes v={v} />
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
 
 export default function Documents({ user }: { user: User }) {
   const [docs, setDocs] = useState<DocumentInfo[]>([]);
@@ -13,8 +160,11 @@ export default function Documents({ user }: { user: User }) {
   const levels = LEVELS.slice(0, LEVELS.indexOf(user.clearance) + 1);
   const [dept, setDept] = useState(depts[0] ?? "");
   const [level, setLevel] = useState("internal");
+  const [effective, setEffective] = useState("");
+  const [review, setReview] = useState("");
   const [msg, setMsg] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState<string | null>(null);
   const canUpload = user.permissions.includes("upload") && depts.length > 0;
 
   const load = () => api.documents().then(setDocs).catch(() => setDocs([]));
@@ -31,6 +181,8 @@ export default function Documents({ user }: { user: User }) {
     form.append("file", file);
     form.append("department", dept);
     form.append("classification", level);
+    if (effective) form.append("effective_date", effective);
+    if (review) form.append("review_by", review);
     try {
       const res = await api.upload(form);
       const warnings = (res.warnings as string[]) ?? [];
@@ -39,20 +191,29 @@ export default function Documents({ user }: { user: User }) {
       (e.target as HTMLFormElement).reset();
       load();
     } catch (err) {
-      setMsg({ tone: "error", text: err instanceof ApiError ? err.message : "Upload failed" });
+      setMsg({ tone: "error", text: errorText(err, "Upload failed") });
     } finally {
       setBusy(false);
     }
   };
 
   const remove = async (d: DocumentInfo) => {
-    if (!confirm(`Delete "${d.title}" and all its chunks from the index?`)) return;
+    const all = d.versions > 1 ? ` and all ${d.versions} versions` : "";
+    if (!confirm(`Delete "${d.title}"${all} from the index?`)) return;
     try {
       await api.deleteDocument(d.id);
+      setOpen(null);
       load();
     } catch (err) {
-      setMsg({ tone: "error", text: err instanceof ApiError ? err.message : "Delete failed" });
+      setMsg({ tone: "error", text: errorText(err, "Delete failed") });
     }
+  };
+
+  // a new version or a restore changes the document's id: keep its panel open on the new id
+  const changed = async (newId: string, text: string) => {
+    setDocs(await api.documents().catch(() => docs));
+    setOpen(newId);
+    setMsg({ tone: "ok", text });
   };
 
   return (
@@ -77,26 +238,54 @@ export default function Documents({ user }: { user: User }) {
               {levels.map((l) => <option key={l}>{l}</option>)}
             </select>
           </label>
+          <label>Date on the document
+            <input type="date" value={effective} onChange={(e) => setEffective(e.target.value)} />
+          </label>
+          <label>Review by
+            <input type="date" value={review} onChange={(e) => setReview(e.target.value)} />
+          </label>
           <button className="primary" disabled={busy || !file}>{busy ? "Indexing…" : "Upload & index"}</button>
-          <span className="muted small">PDF (Docling/LlamaParse/pypdf), DOCX, XLSX, CSV, Markdown · max 25 MB</span>
+          <span className="muted small">PDF (Docling/LlamaParse/pypdf), DOCX, XLSX, CSV, Markdown · max 25 MB.
+            To update a document, open it below and upload a new version.</span>
         </form>
       )}
       {msg && <div className={msg.tone === "ok" ? "notice" : "error"}>{msg.text}</div>}
-      <table className="table">
+      <table className="table docs">
         <thead>
-          <tr><th>Title</th><th>Department</th><th>Classification</th><th>Chunks</th><th>Parser</th><th>Size</th><th /></tr>
+          <tr><th>Title</th><th>Department</th><th>Classification</th><th>Version</th><th>Dated</th><th>Chunks</th><th /></tr>
         </thead>
         <tbody>
           {docs.map((d) => (
-            <tr key={d.id}>
-              <td><strong>{d.title}</strong><div className="muted small">{d.filename}</div></td>
-              <td><DeptBadge dept={d.department} /></td>
-              <td><LevelBadge level={d.classification} /></td>
-              <td>{d.num_chunks}</td>
-              <td className="muted">{d.parser}</td>
-              <td className="muted">{(d.size_bytes / 1024).toFixed(1)} KB</td>
-              <td>{d.can_delete && <button className="ghost danger" onClick={() => remove(d)}>Delete</button>}</td>
-            </tr>
+            <Fragment key={d.id}>
+              <tr className={open === d.id ? "open" : ""}>
+                <td>
+                  <strong>{d.title}</strong>
+                  <div className="muted small">{d.filename} · {d.parser} · {(d.size_bytes / 1024).toFixed(1)} KB</div>
+                </td>
+                <td><DeptBadge dept={d.department} /></td>
+                <td><LevelBadge level={d.classification} /></td>
+                <td>v{d.version}{d.versions > 1 && <span className="muted small"> of {d.versions}</span>}</td>
+                <td>
+                  {d.effective_date ?? day(d.created_at)}
+                  {d.review_by && <div className="muted small">review by {d.review_by}</div>}
+                  {d.stale && <div><span className="badge stale" title={d.stale}>may be out of date</span></div>}
+                </td>
+                <td>{d.num_chunks}</td>
+                <td className="row-actions">
+                  <button className="link" onClick={() => setOpen(open === d.id ? null : d.id)} aria-expanded={open === d.id}>
+                    {open === d.id ? "Close" : d.can_manage ? "Versions & dates" : "History"}
+                  </button>
+                  {d.can_delete && <button className="ghost danger" onClick={() => remove(d)}>Delete</button>}
+                </td>
+              </tr>
+              {open === d.id && (
+                <tr className="panel-row">
+                  <td colSpan={7}>
+                    <DocumentPanel doc={d} levels={levels} onChange={changed} />
+                  </td>
+                </tr>
+              )}
+            </Fragment>
           ))}
         </tbody>
       </table>

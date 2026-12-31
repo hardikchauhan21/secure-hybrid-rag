@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from app.db import Database
+from app.freshness import version_changes
 from app.guardrails.injection import InjectionDetector
 from app.ingestion.chunker import Chunk, chunk_document
 from app.ingestion.ocr import OcrOptions
@@ -16,6 +18,14 @@ from app.retrieval.vectorstore import QdrantStore
 from app.security.rbac import DEPARTMENTS, Classification
 
 logger = logging.getLogger(__name__)
+
+
+class VersionConflict(ValueError):
+    """A version operation that doesn't fit the document's current state (HTTP 409)."""
+
+
+def _series(doc: dict) -> str:
+    return doc.get("series_id") or doc["id"]
 
 
 class DuplicateDocument(ValueError):
@@ -34,6 +44,9 @@ class IngestResult:
     parser: str
     flagged_chunks: int = 0
     warnings: list[str] = field(default_factory=list)
+    version: int = 1
+    replaced: str | None = None  # the previous version's id
+    changes: dict | None = None  # what changed from the previous version
 
 
 MAX_TABLE_CELLS = 500_000  # larger tables stay searchable, they are just not used for calculations
@@ -100,17 +113,104 @@ class IngestionService:
         classification: str,
         uploaded_by: str,
         title: str | None = None,
+        replaces: str | None = None,
+        change_note: str | None = None,
+        effective_at: float | None = None,
+        review_by: float | None = None,
     ) -> IngestResult:
+        """Index a new document, or with ``replaces`` a new version of a current one.
+
+        A new version takes the previous version's place in the index (only current versions are searchable);
+        the previous version keeps its row and file, so it can be restored, and the new row stores what changed.
+        """
         if department not in DEPARTMENTS:
             raise ValueError(f"Unknown department '{department}'")
         level = Classification.parse(classification)
         safe_name = Path(filename).name  # strip any client-supplied path components
         ext = validate_upload(safe_name, data, self.max_bytes)
         sha = hashlib.sha256(data).hexdigest()
+        previous = None
+        if replaces:
+            previous = self.db.get_document(replaces)
+            if previous is None:
+                raise ValueError("The document to replace does not exist")
+            if previous["status"] != "current":
+                raise VersionConflict("Only the current version can be replaced")
+            if previous["department"] != department:
+                raise ValueError("A new version stays in the same department")
         existing = self.db.find_document_by_hash(sha, department)
         if existing:
+            if previous and existing["status"] == "superseded" and _series(existing) == _series(previous):
+                raise VersionConflict(f"This file is identical to version {existing['version']}: restore that "
+                                      "version instead")
             raise DuplicateDocument(existing)
 
+        parsed, chunks, tables, flagged, warnings = self._prepare(safe_name, data, title)
+        doc_id = hashlib.sha256(f"{department}:{sha}".encode()).hexdigest()[:32]
+        changes = None
+        if previous:
+            changes = version_changes(self.store.document_text(previous["id"]), "\n".join(c.text for c in chunks))
+        self._index(doc_id, parsed.title, safe_name, department, level, chunks)
+        added = False
+        try:
+            self.db.add_document(
+                id=doc_id, title=parsed.title, filename=safe_name, department=department,
+                classification=level.label, sha256=sha, size_bytes=len(data), num_chunks=len(chunks),
+                parser=parsed.parser, uploaded_by=uploaded_by,
+                series_id=_series(previous) if previous else doc_id,
+                version=(previous["version"] + 1) if previous else 1,
+                status="pending" if previous else "current",
+                change_note=(change_note or "").strip()[:500] or None,
+                changes=json.dumps(changes) if changes else None,
+                effective_at=effective_at, review_by=review_by,
+            )
+            added = True
+            if tables:
+                self.db.add_tables(doc_id, tables)
+            if previous:
+                self.db.make_current(doc_id, previous["id"])
+        except Exception:
+            self.store.delete_document(doc_id)  # keep DB and index consistent
+            if added:
+                self.db.delete_document(doc_id)
+            raise
+        if previous:  # the old version leaves the index only once the new one is in
+            self.store.delete_document(previous["id"])
+        self.upload_dir.mkdir(parents=True, exist_ok=True)
+        (self.upload_dir / f"{doc_id}{ext}").write_bytes(data)
+        logger.info("ingested %s (%s/%s): %d chunks via %s%s", safe_name, department, level.label,
+                    len(chunks), parsed.parser, f", version {previous['version'] + 1}" if previous else "")
+        return IngestResult(doc_id, parsed.title, department, level.label, len(chunks), parsed.parser,
+                            flagged, warnings, version=(previous["version"] + 1) if previous else 1,
+                            replaced=previous["id"] if previous else None, changes=changes)
+
+    def restore(self, doc_id: str) -> dict:
+        """Make an earlier version current again: re-index it from its stored file, take the current one out."""
+        row = self.db.get_document(doc_id)
+        if row is None:
+            raise ValueError("Version not found")
+        if row["status"] == "current":
+            raise VersionConflict("This version is already the current one")
+        current = next((v for v in self.db.document_versions(doc_id) if v["status"] == "current"), None)
+        files = sorted(self.upload_dir.glob(f"{doc_id}.*"))
+        if not files:
+            raise VersionConflict("The file of this version is no longer stored, so it can't be restored")
+        _, chunks, tables, _, _ = self._prepare(row["filename"], files[0].read_bytes(), row["title"])
+        self._index(doc_id, row["title"], row["filename"], row["department"],
+                    Classification.parse(row["classification"]), chunks)
+        try:
+            if tables:
+                self.db.add_tables(doc_id, tables)
+            self.db.make_current(doc_id, current["id"] if current else None)
+        except Exception:
+            self.store.delete_document(doc_id)
+            raise
+        if current:
+            self.store.delete_document(current["id"])
+        return self.db.get_document(doc_id)
+
+    def _prepare(self, safe_name: str, data: bytes, title: str | None):
+        """Parse, chunk, scan for injection and extract calculation tables."""
         parsed = parse_document(safe_name, data, pdf_strategy=self.pdf_parser, llama_key=self.llama_key,
                                 ocr=self.ocr)
         if title:
@@ -130,41 +230,25 @@ class IngestionService:
             )
         tables, notes = calculation_tables(parsed, chunks)
         warnings += notes
+        return parsed, chunks, tables, flagged, warnings
 
-        doc_id = hashlib.sha256(f"{department}:{sha}".encode()).hexdigest()[:32]
+    def _index(self, doc_id: str, title: str, filename: str, department: str, level: Classification,
+               chunks: list[Chunk]) -> None:
         meta = {
             "doc_id": doc_id,
-            "title": parsed.title,
-            "filename": safe_name,
+            "title": title,
+            "filename": filename,
             "department": department,
             "classification": level.label,
             "classification_level": int(level),
         }
         self.store.upsert_chunks(meta, chunks)
-        added = False
-        try:
-            self.db.add_document(
-                id=doc_id, title=parsed.title, filename=safe_name, department=department,
-                classification=level.label, sha256=sha, size_bytes=len(data), num_chunks=len(chunks),
-                parser=parsed.parser, uploaded_by=uploaded_by,
-            )
-            added = True
-            if tables:
-                self.db.add_tables(doc_id, tables)
-        except Exception:
-            self.store.delete_document(doc_id)  # keep DB and index consistent
-            if added:
-                self.db.delete_document(doc_id)
-            raise
-        self.upload_dir.mkdir(parents=True, exist_ok=True)
-        (self.upload_dir / f"{doc_id}{ext}").write_bytes(data)
-        logger.info("ingested %s (%s/%s): %d chunks via %s", safe_name, department, level.label,
-                    len(chunks), parsed.parser)
-        return IngestResult(doc_id, parsed.title, department, level.label, len(chunks), parsed.parser,
-                            flagged, warnings)
 
     def delete(self, doc_id: str) -> None:
-        self.store.delete_document(doc_id)
-        self.db.delete_document(doc_id)
-        for f in self.upload_dir.glob(f"{doc_id}.*"):
-            f.unlink(missing_ok=True)
+        """Delete the document with every version: index, rows, tables and stored files."""
+        versions = self.db.document_versions(doc_id) or [{"id": doc_id}]
+        for v in versions:
+            self.store.delete_document(v["id"])
+            self.db.delete_document(v["id"])
+            for f in self.upload_dir.glob(f"{v['id']}.*"):
+                f.unlink(missing_ok=True)

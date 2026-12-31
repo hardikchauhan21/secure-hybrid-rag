@@ -2,7 +2,9 @@
   {
     "path": "company/employee_handbook.md",
     "department": "company",
-    "classification": "internal"
+    "classification": "internal",
+    "effective_date": "2026-01-05",
+    "review_by": "2027-01-05"
   },
   {
     "path": "company/ai_usage_policy.md",
@@ -12,12 +14,15 @@
   {
     "path": "finance/purchasing_policy.md",
     "department": "finance",
-    "classification": "internal"
+    "classification": "internal",
+    "effective_date": "2024-03-01",
+    "review_by": "2025-03-01"
   },
   {
     "path": "finance/q3_2026_financial_report.pdf",
     "department": "finance",
-    "classification": "confidential"
+    "classification": "confidential",
+    "effective_date": "2026-10-15"
   },
   {
     "path": "finance/board_resolution_2026_07_scan.pdf",
