@@ -221,7 +221,9 @@ class CopilotAgent:
         update["trace"] = [_step("input_guard", t, risk=round(verdict.risk, 3), blocked=blocked,
                                  rules=verdict.matched_rules[:5],
                                  **({"language": lang} if lang != "en" else {}),
-                                 **({"translated": translation["text"][:300], "translation_ms": translation["ms"]}
+                                 **({"translated": translation["text"][:300], "translation_ms": translation["ms"],
+                                     "translation_engine": translation.get("engine", "local"),
+                                     "glossary": translation.get("glossary", [])[:10]}
                                     if translation else {}))]
         return update
 

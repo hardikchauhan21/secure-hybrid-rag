@@ -141,7 +141,11 @@ def build_services(settings: Settings, *, embedder=None, llm=None, web_search=No
         answer_cache=cache,
         multilingual=Multilingual(settings.translation_languages,
                                   answer_languages=settings.answer_translation_languages,
-                                  beams=settings.translation_beams, local_only=settings.translation_offline)
+                                  beams=settings.translation_beams, local_only=settings.translation_offline,
+                                  glossary=settings.translation_glossary,
+                                  glossary_file=settings.translation_glossary_file,
+                                  llm=llm if settings.translation_engine == "llm" else None,
+                                  engine=settings.translation_engine)
         if settings.translation else None,
         conflict_llm=llm if settings.conflict_judge else None,
         # hashed vectors don't measure meaning: with them only shared words bring a pair to the judge

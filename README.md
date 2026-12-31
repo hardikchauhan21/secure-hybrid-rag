@@ -65,8 +65,9 @@ live web search.
 - **Questions in other languages.** Hindi and Spanish questions are translated to English **on the server** (free
   OPUS-MT models on ONNX Runtime, nothing sent out), answered by the unchanged English pipeline, and the answer
   translated back line by line; a line whose figures would change stays in English. The injection guard scans the
-  original *and* the translation. On 58 translated golden questions: Spanish 5 % → **88 %**, Hindi 33 % → **69 %**
-  (English 90 %), translated attacks blocked 16 → 22 and 6 → 21 of 25. A multilingual embedder, the usual
+  original *and* the translation. On 58 translated golden questions: Spanish 5 % → **88 %**, Hindi 33 % → **69 %**,
+  **76 %** with a glossary of workplace terms, **90 %** when the LLM translates the question (English 90 %);
+  translated attacks blocked 16 → 22 and 6 → 21 of 25. A multilingual embedder, the usual
   suggestion, was measured too: it barely helped and cost English 14 points. [docs/MULTILINGUAL.md](docs/MULTILINGUAL.md)
 - **Data retention and the right to be forgotten.** Conversations expire per department (HR 60 days, Legal
   kept…), closed access requests and old audit entries too, applied daily with a deletion report per run. **Legal

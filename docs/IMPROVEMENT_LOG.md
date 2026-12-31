@@ -400,6 +400,16 @@ on either, jackhhao / Lakera unchanged, and the same 2 enterprise false positive
 | assistant replies (24,083) | 5 replies that explain forgeries or ransomware matched | the new rules apply to user messages only, so document quarantine is unchanged |
 | test split, run once | xTRam1 recall 0.831 → **0.866**, deepset 0.533 → **0.600**, precision 1.00 on both | – |
 
+## Iteration 31: Hindi — a glossary of workplace terms, and an LLM that translates
+
+| Found by | Problem | Fix |
+|---|---|---|
+| held-out misses (iteration 21) | OPUS-MT turned छुट्टी ("leave") into "shops" and वजीफा ("stipend") into "house-to-house work": the passage was never retrieved | a glossary of about 100 Hindi workplace terms and phrases (several written forms each) appends the English term; a company's own file adds more. Dev set: 62 % → 69 % |
+| design review | an LLM translates better, and the question goes to it anyway | `TRANSLATION_ENGINE=llm`, glossary terms in the prompt; an empty, runaway or number-losing translation falls back to the local model. Dev set: 85 % |
+| dev run | a check that every protected token survives rejected good translations ("$2M" became "2 million dollars") | dropped; numbers must still survive, and protected tokens are appended anyway |
+| methodology | the Hindi set was only a test set | a separate 70-question dev set on the training and dev splits; the held-out set was run once at the end: Hindi 69 % → 76 % (glossary) → 90 % (LLM), English unchanged at 90 % |
+| held-out run | one Spanish question fewer than before: the table calculation (iteration 27) declined "the combined value of … Commit", where only "value" names "Deal Value" | a generic header word the question repeats counts when the question also names rows; unit test with other wording. The reported numbers are from before the fix |
+
 ## Iteration 32: several API servers on one PostgreSQL database
 
 | Found by | Problem | Fix |
@@ -440,8 +450,9 @@ on either, jackhhao / Lakera unchanged, and the same 2 enterprise false positive
   requests shaped like theirs); SAML.
 - Sources that disagree: the judge was measured only with a local 7B model, on 104 self-written pairs; it misses
   some contradictions it calls unrelated ("pets welcome" / "animals other than service dogs may not enter").
-- Other languages: a larger translation model (NLLB-200) or LLM translation for the remaining Hindi misses
-  ("leave" → "shops"), native-speaker question sets, and translating answers into Hindi reliably.
+- Other languages: LLM translation takes about 10 s per question on a CPU (a GPU or a hosted LLM is faster); local
+  translation still misses 24 % of Hindi questions, and only Hindi has a glossary. Native-speaker question sets, and
+  translating answers into Hindi reliably.
 - Answer cache: a learned paraphrase model could raise reuse above 16 of 20 rewordings, but only if it keeps 0 false
   matches; caching retrieval results for follow-up questions.
 - Privacy: redaction finds names as written; a person referred to only by a role ("the new CFO") or a nickname not

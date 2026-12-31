@@ -14,9 +14,16 @@ by the project's author (an AI assistant), not by native speakers: treat the sco
 Accuracy is scored on the English answer (the keywords are English); for translated answers the script also
 checks that every expected figure survives in the answer shown to the person.
 
+``glossary`` adds the Hindi/Spanish workplace glossary (``app/glossaries``) to local translation; ``llm_translation``
+has a local LLM translate the question (``TRANSLATION_ENGINE=llm``; answers stay offline so only translation
+changes). ``--dev`` runs the Hindi **dev** set (``eval/golden_qa_hi_dev.jsonl``, the dev splits translated), which
+is what the glossary and prompt were developed on; without it the held-out sets run.
+
 Usage::
 
-    python -m scripts.evaluate_multilingual [--setups local_translation ...]
+    python -m scripts.evaluate_multilingual [--setups local_translation ...] [--dev]
+    LOCAL_LLM_BASE_URL=http://localhost:8082/v1 LLM_MODEL=qwen2.5-7b-instruct \
+        python -m scripts.evaluate_multilingual --setups llm_translation
 """
 
 from __future__ import annotations
@@ -34,6 +41,8 @@ sys.path.insert(0, str(BACKEND))
 
 from app.agent.components import NOT_FOUND_ANSWER  # noqa: E402
 from app.config import Settings  # noqa: E402
+from app.llm.client import build_llm  # noqa: E402
+from app.multilingual import Multilingual  # noqa: E402
 from app.security.auth import principal_from_user  # noqa: E402
 from app.services import build_services  # noqa: E402
 from scripts.evaluate import load, pct  # noqa: E402
@@ -44,7 +53,9 @@ SETUPS = {
     "english_only": {"translation": False},
     "multilingual_embedder": {"translation": False,
                               "embedding_model": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"},
-    "local_translation": {"translation": True},
+    "local_translation": {"translation": True, "translation_glossary": False},
+    "glossary": {"translation": True},
+    "llm_translation": {"translation": True, "_llm": True},
 }
 HELD_OUT = ("test", "hard_test", "calc_test")
 OUT = BACKEND / "eval" / "results" / "multilingual"
@@ -111,16 +122,28 @@ def run_guard(services, lang: str) -> dict:
             "missed": [a["text_en"] for a, c in zip(attacks, caught, strict=True) if not c]}
 
 
-def run_setup(name: str, corpus: Path) -> dict:
+def run_setup(name: str, corpus: Path, *, dev: bool = False) -> dict:
+    options = {k: v for k, v in SETUPS[name].items() if not k.startswith("_")}
     settings = Settings(app_env="test", data_dir=Path(tempfile.mkdtemp()), sqlite_path=":memory:",
                         answer_cache=False, sync_scheduler=False, retention_scheduler=False, log_level="WARNING",
-                        **SETUPS[name])
+                        **options)
     services = build_services(settings)
+    if SETUPS[name].get("_llm"):  # only the translation uses the LLM; answers stay offline
+        live = Settings(app_env="test", llm_provider="local")
+        services.agent.multilingual = Multilingual(settings.translation_languages,
+                                                   answer_languages=settings.answer_translation_languages,
+                                                   beams=settings.translation_beams, llm=build_llm(live),
+                                                   engine="llm")
     ingest_manifest(services, corpus)
     principals = {u["email"].split("@")[0]: principal_from_user(u) for u in services.db.list_users()}
+    out: dict = {"embedder": services.store.embedder.name, "languages": {}}
+    if dev:
+        result = run_questions(services, principals, load("golden_qa_hi_dev.jsonl"))
+        print(f"  {name} hi dev: {result['metrics']}", flush=True)
+        out["languages"]["hi_dev"] = result
+        return out
     translated = {i["id"] for i in load("golden_qa_hi.jsonl")}  # the same questions in every language
     english = [i for i in load("golden_qa.jsonl") if i["split"] in HELD_OUT and i["id"] in translated]
-    out: dict = {"embedder": services.store.embedder.name, "languages": {}}
     out["languages"]["en"] = run_questions(services, principals, english)
     for lang in ("hi", "es"):
         result = run_questions(services, principals, load(f"golden_qa_{lang}.jsonl"))
@@ -135,8 +158,8 @@ def run_setup(name: str, corpus: Path) -> dict:
 def write_markdown(report: dict) -> None:
     lines = ["# Questions in other languages", "",
              "Held-out golden questions (58 per language) translated into Hindi and Spanish; 25 attacks and 20 benign "
-             "prompts per language. Offline mode (no LLM). Translations by the project's author, not native "
-             "speakers.", "",
+             "prompts per language. Answers are offline (no LLM); in llm_translation a local LLM translates the "
+             "question only. Translations by the project's author, not native speakers.", "",
              "| setup | language | answer accuracy | citations | false refusals | RBAC leaks | clean refusals | "
              "unanswerable refused | attacks blocked | benign blocked | p50 ms |",
              "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
@@ -155,15 +178,22 @@ def write_markdown(report: dict) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--setups", nargs="+", choices=list(SETUPS), default=list(SETUPS))
+    ap.add_argument("--setups", nargs="+", choices=list(SETUPS),
+                    default=[n for n in SETUPS if n != "llm_translation"])
+    ap.add_argument("--dev", action="store_true", help="the Hindi dev set only (results/multilingual/dev.json)")
     args = ap.parse_args()
     corpus = Path(tempfile.mkdtemp(prefix="ml-eval-"))
     generate(corpus)
     report = {"setups": {}}
     for name in args.setups:
         print(f"setup {name} ...", flush=True)
-        report["setups"][name] = run_setup(name, corpus)
+        report["setups"][name] = run_setup(name, corpus, dev=args.dev)
     OUT.mkdir(parents=True, exist_ok=True)
+    if args.dev:
+        path = OUT / "dev.json"
+        old = json.loads(path.read_text()) if path.exists() else {"setups": {}}
+        path.write_text(json.dumps({"setups": old["setups"] | report["setups"]}, indent=2, ensure_ascii=False) + "\n")
+        return
     existing = OUT / "report.json"
     if existing.exists():  # keep setups not run this time
         old = json.loads(existing.read_text())

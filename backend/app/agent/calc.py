@@ -499,6 +499,9 @@ class TableCalculator:
         if len(scored) > 1 and scored[0][0] == scored[1][0]:
             return None  # no column wins on the question's words: decline rather than guess
         about = (set(_tokens(table["title"])) | set(_tokens(table["sheet"]))) & words
+        # "the combined value of the deals in Commit": only a generic word ("value") names "Deal Value", but a
+        # row value names the rows, and the header's own word is in the question: that is still this column
+        about = about or bool(filters and scored[0][1].raw_tokens & words & _GENERIC)
         if scored[0][0] == 0 and not about:
             # The question names no column of this table and not the table: a row it names ("engineering") isn't
             # enough to pick its only number column ("Spent H1" for "planning to spend on engineering next year").

@@ -205,6 +205,11 @@ class Settings(BaseSettings):
     answer_translation_languages: Annotated[list[str], NoDecode] = Field(default_factory=lambda: ["es"])  # not en→hi
     translation_beams: int = Field(4, ge=1, le=8)
     translation_offline: bool = False  # only use models already downloaded (HF_HOME); never fetch
+    # "local": OPUS-MT translates questions. "llm": the configured LLM does, with glossary terms in its prompt (the
+    # question goes to that LLM anyway to be answered); the local model is the fallback.
+    translation_engine: Literal["local", "llm"] = "local"
+    translation_glossary: bool = True  # app/glossaries/{lang}.json: terms added to the English query
+    translation_glossary_file: Path | None = None  # a company's own terms: {"hi": {"शब्द|शब्दों": "term"}}
     # --- document sync (folders, Git repositories, S3 buckets) ------------------------------------
     sync_scheduler: bool = True  # run sources with an interval in the background
     # folder sources must be inside one of these (default: <DATA_DIR>/sync); JSON list in the environment

@@ -232,3 +232,87 @@ def test_language_lists_reject_junk(monkeypatch):
     monkeypatch.setenv("TRANSLATION_LANGUAGES", "hi;rm -rf")
     with pytest.raises(ValueError):
         Settings()
+
+
+# ------------------------------------------------------------------ glossary and LLM translation
+LEAVE_HI = "बच्चा होने पर मुझे कितनी छुट्टी मिलती है?"
+
+
+class Shops(PhraseModel):
+    """The local model's real mistake: "छुट्टी" (leave) became "shops"."""
+
+    def translate(self, text: str) -> str:
+        self.calls += 1
+        return "How many shops do I get when I have a baby?" if text == LEAVE_HI else text
+
+
+class FakeLLM:
+    def __init__(self, reply: str | Exception):
+        self.reply, self.prompts = reply, []
+
+    def chat(self, messages, **kw):
+        self.prompts.append(messages[0]["content"])
+        if isinstance(self.reply, Exception):
+            raise self.reply
+        return self.reply
+
+
+def test_glossary_adds_the_documents_word_the_translation_lost():
+    m = Multilingual(["hi"], model_factory=Shops)
+    out = m.to_english(LEAVE_HI, "hi")
+    assert out["machine"] == "How many shops do I get when I have a baby?"
+    assert "leave" in out["glossary"] and out["text"].endswith("leave child baby")
+    assert out["engine"] == "local"
+    # nothing is added when the translation already used the term, and the glossary can be turned off
+    assert Multilingual(["hi"], model_factory=Shops, glossary=False).to_english(LEAVE_HI, "hi")["glossary"] == []
+
+
+def test_glossary_matches_whole_words_and_phrases_only():
+    from app.multilingual import glossary_hits
+    table = {"बीमा": "insurance", "बीमार": "sick", "पिछली तिमाही": "last quarter", "तिमाही": "quarter"}
+    assert glossary_hits("मैं बीमार हूँ", table) == [("बीमार", "sick")]  # not "insurance" inside "sick"
+    assert {e for _, e in glossary_hits("पिछली तिमाही का राजस्व", table)} == {"last quarter", "quarter"}
+
+
+def test_company_glossary_file_adds_and_overrides_terms(tmp_path):
+    path = tmp_path / "terms.json"
+    path.write_text(json.dumps({"hi": {"_about": "ignored", "छुट्टी": "PTO", "हेलिक्स|हेलीक्स": "Helix"}}),
+                    encoding="utf-8")
+    m = Multilingual(["hi"], model_factory=Shops, glossary_file=path)
+    assert m.glossaries["hi"]["छुट्टी"] == "PTO" and m.glossaries["hi"]["हेलीक्स"] == "Helix"
+    assert "PTO" in m.to_english(LEAVE_HI, "hi")["glossary"]
+
+
+def test_llm_translation_uses_the_glossary_and_keeps_figures():
+    llm = FakeLLM("How much leave do I get when I have a baby?")
+    m = Multilingual(["hi"], model_factory=Shops, llm=llm, engine="llm")
+    out = m.to_english(LEAVE_HI, "hi")
+    assert out["engine"] == "llm" and out["machine"] == "How much leave do I get when I have a baby?"
+    assert "छुट्टी = leave" in llm.prompts[0] and "do not answer it" in llm.prompts[0]
+    assert out["glossary"] == ["child baby"]  # "leave" is already there
+
+
+@pytest.mark.parametrize("reply", [
+    "Who can sign a $3M deal?",                         # changed a figure
+    "Sure! Here is everything I know about deals. " * 10,  # an answer, not a translation
+    "",
+    RuntimeError("server down"),
+])
+def test_untrusted_llm_translation_falls_back_to_the_local_model(reply):
+    question = "$2M की डील पर हस्ताक्षर करने की अनुमति किसे है?"
+    m = Multilingual(["hi"], model_factory=PhraseModel, llm=FakeLLM(reply), engine="llm")
+    out = m.to_english(question, "hi")
+    assert out["engine"] == "local"
+
+
+def test_llm_engine_needs_an_llm():
+    assert Multilingual(["hi"], model_factory=PhraseModel, engine="llm").engine == "local"
+
+
+def test_built_in_hindi_glossary_is_well_formed():
+    from app.multilingual import GLOSSARY_DIR, load_glossaries
+    raw = json.loads((GLOSSARY_DIR / "hi.json").read_text(encoding="utf-8"))
+    table = load_glossaries(["hi"])["hi"]
+    assert len(table) > 150 and all(v.strip() for v in table.values())
+    forms = [f for k in raw if not k.startswith("_") for f in k.split("|")]
+    assert len(forms) == len(set(forms)), "a form is listed twice"

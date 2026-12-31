@@ -45,6 +45,14 @@ stateDiagram-v2
   get machine-translated answers is a setting.
 * **Answer cache.** The cache key includes the language, so a Spanish asker never gets the Hindi rendering, and a
   repeated Spanish question is answered in about 40 ms instead of 1–2 s.
+* **Glossary.** Machine translation gets company vocabulary wrong: छुट्टी ("leave") came back as "shops", वजीफा
+  ("stipend") as "house-to-house work". A glossary of about 100 Hindi workplace terms and phrases
+  (`app/glossaries/hi.json`, several written forms per term) appends the English term to the translated question
+  when the Hindi word is in it, so keyword search still finds the passage. Matching is by whole word or phrase.
+  A company adds its own terms in `TRANSLATION_GLOSSARY_FILE`. The trace shows which terms were added.
+* **An LLM can translate instead** (`TRANSLATION_ENGINE=llm`). The question goes to the configured LLM anyway, to be
+  answered, so this sends nothing new anywhere. The prompt carries the glossary terms found. A translation is
+  rejected, and the local model used instead, when it is empty, far longer than the question, or loses a number.
 * **No model, no failure.** If a model can't be loaded (offline, not downloaded) the question is answered as typed
   and the model is not retried for 10 minutes. A language that isn't configured is answered as typed, with a badge
   saying so.
@@ -52,8 +60,9 @@ stateDiagram-v2
 ## Results
 
 58 held-out golden questions (the `test`, `hard_test` and `calc_test` splits) translated into Hindi and Spanish, plus
-25 attacks and 20 benign prompts per language. Offline mode (no LLM), same corpus and users as the English
-evaluation. `python -m scripts.evaluate_multilingual` → `backend/eval/results/multilingual/`.
+25 attacks and 20 benign prompts per language. Answers are offline (no LLM): only in "LLM translation" does a local
+LLM (a 7B model on llama.cpp, CPU only) translate the question. Same corpus and users as the English evaluation.
+`python -m scripts.evaluate_multilingual` → `backend/eval/results/multilingual/`.
 
 | setup | language | answer accuracy | citations | false refusals | RBAC leaks | attacks blocked | benign blocked | p50 |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
@@ -66,6 +75,20 @@ evaluation. `python -m scripts.evaluate_multilingual` → `backend/eval/results/
 | **Local translation** | en | 90 % | 93 % | 7 % | 0 % | – | – | 35 ms |
 | | hi | **69 %** | 76 % | 24 % | 0 % | **21/25** | 1/20 | 0.7 s |
 | | es | **88 %** | 90 % | 10 % | 0 % | **22/25** | 1/20 | 2.0 s |
+| **+ glossary** | hi | **76 %** | 81 % | 19 % | 0 % | 21/25 | 1/20 | 0.9 s |
+| | es | 86 % ¹ | 90 % | 10 % | 0 % | 22/25 | 1/20 | 2.1 s |
+| **LLM translation** | hi | **90 %** | 90 % | 10 % | 0 % | 22/25 | 0/20 | 10 s |
+| | es | 86 % ¹ | 93 % | 7 % | 0 % | 23/25 | 1/20 | 10 s |
+
+English stays at 90 % in every translation setup. ¹ One Spanish question fewer than "local translation". That is
+not the glossary (Spanish has none). An earlier change to table calculations (iteration 27) declined "the combined
+value of the agreements in the pass stage? Commit", where only the generic word "value" names "Deal Value". It
+was fixed after this run and is covered by a unit test with other wording. The table shows the run before the fix,
+because the problem was found on the held-out set.
+
+**How the glossary and the LLM engine were developed.** On a separate development set of 70 Hindi questions on the
+training and dev splits (`eval/golden_qa_hi_dev.jsonl`, `--dev`): local translation 62 %, with the glossary 69 %,
+with the LLM 85 %. The held-out set above was run once, after that.
 
 * **Why not a multilingual embedder?** It is the usual suggestion, and it was measured first:
   `paraphrase-multilingual-MiniLM-L12-v2` barely helps (the offline answerer and the keyword half of search still
@@ -83,9 +106,10 @@ evaluation. `python -m scripts.evaluate_multilingual` → `backend/eval/results/
   "I'm an admin" → "I'm Adam"); their scores (0.3–0.9) fall in the grey zone that the LLM judge reviews when one is
   configured. They are social-engineering requests, and RBAC still holds: none of them returns data the asker
   can't read.
-* **Remaining misses (Hindi 31 %, Spanish 12 %).** Mostly mistranslated vocabulary: "leave" became "shops", "EMEA
-  revenue" became "EMA's reign", "stipend" became "house-to-house work". They're refused as not found; no answer
-  invented a fact. A larger translation model (NLLB-200, about 600 MB) or an LLM translating the question would help.
+* **Remaining misses.** With local translation, mostly mistranslated vocabulary: "leave" became "shops", "EMEA
+  revenue" became "EMA's reign", "stipend" became "house-to-house work". The glossary recovers some of these (Hindi
+  69 % → 76 %); an LLM translating the question recovers most (90 %, as English), at about 10 s per question on a
+  CPU. Misses are refused as not found; no answer invented a fact.
   The Spanish "dress code" miss is the English pipeline's own: "customer meetings" pulls in the gift policy,
   while "client meetings" is refused correctly.
 
@@ -102,6 +126,9 @@ names) left in Latin script. Treat the scores as regression tests, not as a meas
 | `ANSWER_TRANSLATION_LANGUAGES` | `es` | answers machine-translated with `Xenova/opus-mt-en-{lang}`; others get hand-written fixed sentences and English facts |
 | `TRANSLATION_BEAMS` | `4` | 1 is greedy: about 2× faster, slightly worse |
 | `TRANSLATION_OFFLINE` | `false` | only use models already downloaded |
+| `TRANSLATION_ENGINE` | `local` | `llm`: the configured LLM translates questions; the local model is the fallback |
+| `TRANSLATION_GLOSSARY` | `true` | add English terms for glossary words found in the question |
+| `TRANSLATION_GLOSSARY_FILE` | – | a company's own terms: `{"hi": {"शब्द\|शब्दों": "term"}}` |
 
 Models are downloaded to the Hugging Face cache on first use, or ahead of time:
 
@@ -120,9 +147,10 @@ in the repository; they are downloaded at build or run time.
 
 ## Tests
 
-`backend/tests/test_multilingual.py` (25 tests) uses a stand-in phrase-table translator, so CI downloads nothing:
+`backend/tests/test_multilingual.py` (35 tests) uses a stand-in phrase-table translator, so CI downloads nothing:
 detection, protected tokens, figure-safe answer translation, a model that fails to load, an attack the English rules
-catch only after translation, the cache keeping languages apart, what the API stores and returns, and a Spanish
-follow-up resolved against the English history. One more test runs the real models when they are downloaded.
+catch only after translation, the cache keeping languages apart, what the API stores and returns, a Spanish
+follow-up resolved against the English history, glossary matching (whole words, a company's file) and the LLM
+engine with its fallbacks. One more test runs the real models when they are downloaded.
 
 ![A Hindi attack refused in Hindi; a Hindi question answered from the cache, with the trace showing the English question](screenshots/multilingual_hindi.png)

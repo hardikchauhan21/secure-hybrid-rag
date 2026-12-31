@@ -390,3 +390,14 @@ def test_a_row_name_alone_does_not_pick_an_unnamed_column():
     calc = TableCalculator(lambda ids: [H1])
     assert calc.answer("How much are we planning to spend on engineering staff next year?", [_chunk(H1)],
                        FINANCE_USER) is None
+
+
+def test_a_generic_header_word_names_the_column_when_rows_are_named():
+    # "value" is the generic part of "Deal Value": with a row value ("Best Case") it still names the column
+    calc = TableCalculator(lambda ids: [PIPELINE])
+    result = calc.answer("What is the total value of everything sitting in Best Case?", [_chunk(PIPELINE)],
+                         SALES_USER)
+    assert result is not None and "$430,000" in result.answer
+    # without a row value it stays declined, and a header without the word ("Spent H1") is never named by it
+    assert TableCalculator(lambda ids: [H1]).answer("What is the total value of engineering?", [_chunk(H1)],
+                                                    FINANCE_USER) is None

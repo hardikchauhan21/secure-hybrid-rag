@@ -21,7 +21,13 @@ function detail(step: TraceStep): string {
   switch (step.node) {
     case "input_guard":
       return `risk ${s.risk ?? "-"}${s.blocked ? " · BLOCKED" : ""}${
-        s.translated ? ` · ${s.language} → en: "${s.translated}" (${s.translation_ms} ms, both texts scanned)` : ""
+        s.translated
+          ? ` · ${s.language} → en${s.translation_engine === "llm" ? " by the LLM" : ""}: "${s.translated}" (${
+              s.translation_ms
+            } ms, both texts scanned)${
+              Array.isArray(s.glossary) && s.glossary.length ? ` · glossary added: ${s.glossary.join(", ")}` : ""
+            }`
+          : ""
       }`;
     case "translate_answer":
       if (!s.translated) return "kept in English";
