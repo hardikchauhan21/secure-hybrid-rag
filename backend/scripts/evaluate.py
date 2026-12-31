@@ -17,8 +17,12 @@ Measures, per persona and question in ``eval/golden_qa.jsonl``:
 ``--sweep`` calibrates the grader threshold and the extractive confidence floor on the
 *dev* + *hard_dev* splits only, then reports on the held-out *test* / *hard_test* splits.
 
+``--cases FILE`` evaluates only the cases in FILE (golden-QA JSON lines), for example the reviewed complaints
+exported from the admin's feedback review (``/api/admin/feedback/export``), so a fixed complaint stays fixed.
+
 Usage:
     python -m scripts.evaluate [--embedder fastembed|hash] [--sweep] [--out eval/results]
+    python -m scripts.evaluate --cases feedback_cases.jsonl [--out eval/results/cases]
 """
 
 from __future__ import annotations
@@ -190,12 +194,15 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--embedder", default="fastembed", choices=["fastembed", "hash"])
     parser.add_argument("--sweep", action="store_true")
-    parser.add_argument("--out", type=Path, default=EVAL / "results")
+    parser.add_argument("--out", type=Path, default=None, help="default: eval/results (eval/results/cases with --cases)")
+    parser.add_argument("--cases", type=Path, default=None,
+                        help="evaluate only these golden-QA cases, e.g. the feedback review export")
     parser.add_argument("--splits", nargs="+", choices=SPLITS, default=list(SPLITS),
                         help="evaluate only these splits, e.g. a quick re-run of `test` with a slow local LLM")
     args = parser.parse_args()
-    if args.sweep and not {"dev", "hard_dev"} <= set(args.splits):
-        parser.error("--sweep tunes on dev + hard_dev: include both in --splits")
+    if args.sweep and (args.cases or not {"dev", "hard_dev"} <= set(args.splits)):
+        parser.error("--sweep tunes on dev + hard_dev: include both in --splits (and no --cases)")
+    args.out = args.out or EVAL / "results" / ("cases" if args.cases else "")
 
     import tempfile
 
@@ -208,8 +215,17 @@ def main() -> None:
     ingest_manifest(services, DEFAULT_OUT)
     principals = {u["email"].split("@")[0]: principal_from_user(u) for u in services.db.list_users()}
 
-    items = load("golden_qa.jsonl")
-    by_split = {name: [i for i in items if i["split"] == name] for name in SPLITS if name in args.splits}
+    if args.cases:
+        items = [json.loads(line) for line in args.cases.read_text().splitlines() if line.strip()]
+        unknown = sorted({i["user"] for i in items} - set(principals))
+        if unknown:
+            parser.error(f"--cases: no such user {unknown}; known: {sorted(principals)}")
+        by_split = {}
+        for it in items:
+            by_split.setdefault(it.get("split") or "cases", []).append(it)
+    else:
+        items = load("golden_qa.jsonl")
+        by_split = {name: [i for i in items if i["split"] == name] for name in SPLITS if name in args.splits}
     tune_items = by_split.get("dev", []) + by_split.get("hard_dev", [])
 
     grader, gen = services.agent.grader, services.agent.generator

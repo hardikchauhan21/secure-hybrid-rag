@@ -42,6 +42,11 @@ live web search.
   never to an email address, so a reused address can't take over an account. Tested live against **Keycloak** in
   the Docker stack on every CI run (33 checks: sign-in, what each user can read, sign-out at both ends, audit) and by
   56 tests against a fake IdP that forges tokens, replays callbacks and mixes up issuers. [docs/SSO.md](docs/SSO.md)
+- **Feedback review that closes the loop.** After 👎 the user says what went wrong. Admins get a review queue with
+  the question, what the agent actually searched for, the answer, its sources and route, and a **Diagnose** button that
+  searches again with the user's access and with full access, to tell a search miss from a wrong answer, a document
+  the user isn't allowed to read and a gap in the documents. A reviewed item can be exported as a **regression case**
+  that `scripts/evaluate.py --cases` runs as the same user. [docs/FEEDBACK.md](docs/FEEDBACK.md)
 - **Exact calculations over spreadsheets.** "Which deal is the biggest?", "total travel budget for Sales and
   Marketing", "How many deals does Sam own?": the copilot plans the calculation from the question (operation,
   column, row filters) and runs it over **every row** of the sheet, then answers with the result and the rows
@@ -85,7 +90,7 @@ live web search.
   - **SSE streaming:** text is released only after the output guard passes.
   - **Tamper-evident audit log:** each row is HMAC-chained to the previous one, and a verify endpoint plus a dashboard
     card show whether any row was changed.
-  - Prometheus `/metrics`, JSON logs with request IDs, security headers and feedback 👍/👎.
+  - Prometheus `/metrics`, JSON logs with request IDs and security headers.
 - **Tested for real, not just with mocks.** A free local LLM (llama.cpp), OCR on a degraded scan, Docling, a scale
   test with **10,369 public distractor documents** (20,099 chunks: search p95 21 ms, 0 RBAC violations) and a
   **load test** through the Docker stack (up to 16 concurrent users, 0 errors, every injection attempt blocked).
@@ -196,7 +201,7 @@ refused. Setup for your own identity provider: [docs/SSO.md](docs/SSO.md).
 make install        # venv + backend deps + frontend deps
 make dev-backend    # API on :8000 with the sample corpus (embedded Qdrant)
 make dev-frontend   # UI on :5173
-make test           # 306 tests, no network needed
+make test           # 320 tests, no network needed
 make eval           # evaluation report -> backend/eval/results/
 make bench          # prompt-injection detector on 4 public benchmarks
 ```

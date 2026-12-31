@@ -59,11 +59,112 @@ export interface Conversation {
   updated_at: number;
 }
 
+export type FeedbackReason = "wrong" | "incomplete" | "not_found" | "outdated" | "sources" | "other";
+export const FEEDBACK_REASONS: Record<FeedbackReason, string> = {
+  wrong: "Wrong or made up",
+  incomplete: "Incomplete",
+  not_found: "Said not found, but it exists",
+  outdated: "Out of date",
+  sources: "Wrong or missing sources",
+  other: "Something else",
+};
+
+export interface MyFeedback {
+  rating: 1 | -1;
+  reason: FeedbackReason | null;
+  comment: string | null;
+}
+
 export interface StoredMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
   metadata: Partial<ChatResponse> & { citations?: Citation[] };
+  feedback?: MyFeedback;
+}
+
+export type ReviewStatus = "open" | "resolved" | "dismissed";
+
+export interface Expected {
+  expect: "answer" | "not_found";
+  keywords: string[];
+  source: string | null;
+}
+
+export interface FeedbackItem {
+  id: string;
+  message_id: string;
+  rating: 1 | -1;
+  reason: FeedbackReason | null;
+  comment: string | null;
+  status: ReviewStatus;
+  root_cause: string | null;
+  review_note: string | null;
+  expected: Expected | null;
+  add_to_eval: boolean;
+  reviewed_by: string | null;
+  reviewed_at: number | null;
+  created_at: number;
+  user: { email: string | null; name: string | null };
+  question: string;
+  understood_as: string | null;
+  answer: string;
+  route: string | null;
+  mode: string | null;
+  grounding: number | null;
+  blocked: boolean;
+  events: string[];
+  citations: { title: string | null; filename: string | null; department: string | null;
+    classification: string | null; source_type: string | null; url: string | null }[];
+}
+
+export interface FeedbackQueue {
+  items: FeedbackItem[];
+  counts: { up: Record<string, number>; down: Record<string, number> };
+  reasons: Record<string, string>;
+  root_causes: Record<string, string>;
+}
+
+export interface FeedbackSummary {
+  days: number;
+  ratings: number;
+  up: number;
+  down: number;
+  satisfaction: number | null;
+  reasons: Record<string, number>;
+  root_causes: Record<string, number>;
+  by_answer_type: Record<string, { up: number; down: number }>;
+  documents: { title: string; down: number }[];
+}
+
+export interface DiagnosisMatch {
+  title: string;
+  filename: string | null;
+  department: string;
+  classification: string;
+  relevance: number;
+  quarantined: boolean;
+  snippet?: string;
+  readable_by_asker?: boolean;
+}
+
+export interface Diagnosis {
+  verdict: "answer_step" | "answerable" | "access" | "content_gap" | "unknown_user" | "unavailable";
+  suggested_root_cause?: string | null;
+  explanation: string;
+  question?: string;
+  asker?: { email: string; role: string; departments: string[]; clearance: string } | null;
+  asker_matches?: DiagnosisMatch[];
+  all_matches?: DiagnosisMatch[];
+  hidden_matches?: number;
+}
+
+export interface ReviewUpdate {
+  status?: ReviewStatus;
+  root_cause?: string | null;
+  review_note?: string | null;
+  expected?: Expected | null;
+  add_to_eval?: boolean;
 }
 
 export interface DocumentInfo {
@@ -209,8 +310,14 @@ export const api = {
   conversation: (id: string) =>
     request<Conversation & { messages: StoredMessage[] }>(`/api/conversations/${id}`),
   deleteConversation: (id: string) => request<void>(`/api/conversations/${id}`, { method: "DELETE" }),
-  feedback: (message_id: string, rating: 1 | -1) =>
-    request<void>("/api/feedback", { method: "POST", body: JSON.stringify({ message_id, rating }) }),
+  feedback: (message_id: string, rating: 1 | -1, extra: { reason?: FeedbackReason; comment?: string } = {}) =>
+    request<void>("/api/feedback", { method: "POST", body: JSON.stringify({ message_id, rating, ...extra }) }),
+  feedbackQueue: (status: ReviewStatus | "all", rating: "down" | "up" | "all") =>
+    request<FeedbackQueue>(`/api/admin/feedback?${new URLSearchParams({ status, rating, limit: "100" })}`),
+  feedbackSummary: () => request<FeedbackSummary>("/api/admin/feedback/summary"),
+  reviewFeedback: (id: string, body: ReviewUpdate) =>
+    request<FeedbackItem>(`/api/admin/feedback/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  diagnoseFeedback: (id: string) => request<Diagnosis>(`/api/admin/feedback/${id}/diagnose`, { method: "POST" }),
   documents: () => request<DocumentInfo[]>("/api/documents"),
   upload: (form: FormData) => request<Record<string, unknown>>("/api/documents", { method: "POST", body: form }),
   deleteDocument: (id: string) => request<void>(`/api/documents/${id}`, { method: "DELETE" }),

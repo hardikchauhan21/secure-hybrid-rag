@@ -194,7 +194,8 @@ class CopilotAgent:
         t = time.perf_counter()
         standalone, mode = self.contextualizer.contextualize(state["question"], state.get("history") or [])
         return {"standalone_question": standalone, "search_query": standalone,
-                "trace": [_step("contextualize", t, mode=mode, changed=standalone != state["question"])]}
+                "trace": [_step("contextualize", t, mode=mode, changed=standalone != state["question"],
+                                **({"question": standalone[:300]} if standalone != state["question"] else {}))]}
 
     def route(self, state: AgentState) -> dict:
         t = time.perf_counter()

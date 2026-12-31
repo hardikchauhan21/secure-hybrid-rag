@@ -127,11 +127,18 @@ injection scan, and a test checks that instructions hidden inside a scanned imag
 
 ### 8. Audit and observability
 Every chat, login (password or SSO, with the reason for a refused SSO sign-in), access change from the IdP, denial,
-block, quarantine, upload and deletion is written to an audit log, which admins can view
+block, quarantine, upload, deletion, feedback review and feedback diagnosis is written to an audit log, which admins can view
 in the UI. Audit rows are **hash-chained**: `row_hash = HMAC-SHA256(key, prev_hash ‖ row)`, where the key is derived
 from the server secret and never stored in the database. `GET /api/admin/audit/verify` (and a dashboard card)
 reports the first row that was edited, deleted or reordered. Prometheus counters track blocks, quarantines, redactions and routes. JSON logs carry request IDs.
 Security headers are set on the API, and nginx enforces a strict CSP.
+
+### 9. Feedback review
+Rated answers show other people's questions to reviewers, so the queue needs `review_feedback` (admins only;
+managers get 403), and questions and comments are shown with PII and secrets redacted. **Diagnose** searches all
+departments to tell "not allowed to read it" from "search missed it", which makes it an oracle for data the asker
+can't see: it needs `manage_all_departments`, every run is audited with its verdict, and quarantined chunks never
+show a snippet. Feedback is deleted with its conversation. Details: [FEEDBACK.md](FEEDBACK.md).
 
 ## Attack → control mapping
 

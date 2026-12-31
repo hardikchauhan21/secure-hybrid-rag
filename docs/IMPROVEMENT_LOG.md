@@ -156,6 +156,21 @@ Docker stack) and a run in Chromium.
 | login page review | in `admins_only` mode, an SSO error would have been hidden inside the folded password section | the SSO error is its own alert under the sign-in button |
 | docs review | while the IdP hangs, every sign-in held an API worker thread for the full 10 s timeout, which could starve the break-glass password login | after a connection failure or timeout, IdP calls fail at once for 15 s; tests count the requests that actually go out. Live, with Keycloak frozen: the first sign-in waited 10 s, the next three failed in 7 ms, and sign-in worked again once Keycloak was back |
 
+## Iteration 14: feedback review
+
+The 👍/👎 buttons only counted. Now a 👎 carries a reason, admins review it with a diagnosis tool, and a reviewed
+item can be exported as a regression case for `scripts/evaluate.py --cases` ([FEEDBACK.md](FEEDBACK.md)). Checked by
+14 tests and a run in Chromium (two users rate answers; the admin diagnoses, resolves, dismisses and exports).
+
+| Found by | Problem | Fix |
+|---|---|---|
+| design review | for a follow-up such as "and how many carry over?", the stored question means nothing on its own, and diagnosing it would search for the wrong thing | the trace keeps the standalone question the agent searched for; the review shows it and diagnosis uses it |
+| design review | diagnosis searches every department, so it reveals what exists beyond the asker's access | limited to users who can read everything, audited with its verdict, no snippets from quarantined chunks |
+| design review | a user who changes their mind after a review would never be seen again | a change to the rating, reason or comment reopens the item; rating the same way again doesn't |
+| test | deleting a conversation left its feedback rows behind, pointing at deleted messages | deleted with the conversation; the counts also ignore rows without a message |
+| test | a test expected no hidden matches for an employee's PTO question, but the HR benefits guide (which she can't read) also matches it | correct behaviour: the test now checks hidden matches are counted and never listed as hers |
+| browser check | an item could be marked for the regression set without saying what is correct, and the export would skip it silently | 422 with "first say what a correct answer contains", shown in the review form |
+
 ## Open items (not yet addressed)
 
 - Multi-hop, aggregation and world-knowledge questions ("biggest deal", "wine from a customer") need an LLM. The

@@ -4,9 +4,10 @@ import Login from "./pages/Login";
 import Chat from "./pages/Chat";
 import Documents from "./pages/Documents";
 import Admin from "./pages/Admin";
+import Feedback from "./pages/Feedback";
 import { DeptBadge, LevelBadge } from "./components/Badges";
 
-type Page = "chat" | "documents" | "admin";
+type Page = "chat" | "documents" | "admin" | "feedback";
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -37,6 +38,8 @@ export default function App() {
   if (!user) return <Login config={config} onLogin={setUser} />;
 
   const canAudit = user.permissions.includes("view_audit");
+
+  const canReview = user.permissions.includes("review_feedback");
   const logout = async () => {
     let idpLogout: string | null = null;
     try {
@@ -70,6 +73,11 @@ export default function App() {
               Security &amp; Audit
             </button>
           )}
+          {canReview && (
+            <button className={page === "feedback" ? "active" : ""} onClick={() => setPage("feedback")}>
+              Feedback
+            </button>
+          )}
         </nav>
         <div className="userbox">
           {config && (
@@ -93,6 +101,7 @@ export default function App() {
         {page === "chat" && <Chat user={user} />}
         {page === "documents" && <Documents user={user} />}
         {page === "admin" && canAudit && <Admin />}
+        {page === "feedback" && canReview && <Feedback />}
       </main>
     </div>
   );

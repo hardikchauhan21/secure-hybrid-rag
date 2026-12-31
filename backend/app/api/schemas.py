@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class LoginRequest(BaseModel):
@@ -92,10 +92,28 @@ class ChatResponse(BaseModel):
     latency_ms: float
 
 
+FeedbackReason = Literal["wrong", "incomplete", "not_found", "outdated", "sources", "other"]
+RootCause = Literal["retrieval_miss", "answer_error", "access", "content_gap", "outdated_document", "guardrail",
+                    "not_a_problem", "other"]
+
+
 class FeedbackRequest(BaseModel):
     message_id: str = Field(max_length=64)
     rating: Literal[-1, 1]
+    reason: FeedbackReason | None = None  # what went wrong, for 👎
     comment: str | None = Field(default=None, max_length=2000)
+
+
+class FeedbackReview(BaseModel):
+    """A reviewer's update; only the fields sent are changed (send null to clear one)."""
+
+    model_config = ConfigDict(extra="forbid")
+    status: Literal["open", "resolved", "dismissed"] | None = None
+    root_cause: RootCause | None = None
+    review_note: str | None = Field(default=None, max_length=2000)
+    # what a correct answer contains: {"expect": "answer" | "not_found", "keywords": [...], "source": "file"}
+    expected: dict | None = None
+    add_to_eval: bool | None = None
 
 
 class DocumentOut(BaseModel):

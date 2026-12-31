@@ -165,3 +165,40 @@ h1, h2 { margin: 0 0 6px; }
 }
 .stat strong.ok { color: #047857; }
 .stat strong.bad { color: var(--danger); }
+
+/* feedback: the 👎 form in chat */
+.why { display: grid; gap: 8px; margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fafafa; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font-size: 12px; padding: 3px 10px; border-radius: 999px; background: #fff; }
+.chip.on { background: #eef2ff; border-color: var(--brand); color: var(--brand); font-weight: 600; }
+.why-actions { display: flex; gap: 8px; }
+.thanks { margin-top: 6px; }
+
+/* feedback review (admins) */
+.page-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+a.button { display: inline-block; text-decoration: none; border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 6px 12px; color: var(--ink); font-size: 14px; }
+.feedback-list { display: grid; gap: 12px; margin-top: 14px; }
+.feedback-item { display: grid; gap: 8px; }
+.feedback-item.status-resolved, .feedback-item.status-dismissed { opacity: 0.85; }
+.item-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.item-head .grow { flex: 1; }
+.item-head .rating { font-size: 16px; }
+.qa { display: grid; gap: 4px; }
+.qa .a { white-space: pre-wrap; color: #374151; }
+.clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.qa blockquote { margin: 4px 0 0; padding: 6px 10px; border-left: 3px solid var(--brand); background: #f8fafc; font-style: italic; }
+.source-ref { color: #4b5563; }
+.review-panel { display: grid; gap: 10px; border-top: 1px solid var(--line); padding-top: 10px; }
+.review-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.review-grid label, .expected label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+.expected { border: 1px dashed var(--line); border-radius: 10px; padding: 8px 12px 12px; display: grid; gap: 8px; }
+.expected label.check { display: flex; align-items: center; gap: 6px; color: var(--ink); }
+.row-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.diagnosis { border-radius: 10px; padding: 10px 12px; background: #f8fafc; border: 1px solid var(--line); }
+.diagnosis.verdict-access { background: #fffbeb; border-color: #fde68a; }
+.diagnosis.verdict-content_gap { background: #f5f3ff; border-color: #ddd6fe; }
+.diagnosis.verdict-answer_step, .diagnosis.verdict-answerable { background: #eff6ff; border-color: #bfdbfe; }
+.diagnosis p { margin: 4px 0 6px; }
+.table.compact th, .table.compact td { padding: 6px 8px; font-size: 12px; }
+.denied { color: var(--danger); font-weight: 600; }
+@media (max-width: 760px) { .review-grid { grid-template-columns: 1fr; } }

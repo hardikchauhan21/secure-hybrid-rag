@@ -8,7 +8,11 @@ make eval-hash   # dependency-free hash embedder            -> backend/eval/resu
 make ragas       # optional LLM-judged metrics (needs an LLM: LLM_PROVIDER=local is free)
 make scale-data scale-test   # demo corpus inside ~10,000 public documents (needs a Qdrant server)
 make load-test   # concurrent users against a running API
+cd backend && python -m scripts.evaluate --cases feedback_cases.jsonl   # reviewed 👎 exported from the app
 ```
+
+`--cases` runs only the given cases, in the golden-QA format, as the users named in them. The admin's feedback review
+exports these: each reviewed 👎 with what a correct answer contains ([FEEDBACK.md](FEEDBACK.md)).
 
 CI runs the same harness on every push and **fails the build** if any of these hold:
 - any split has a non-zero RBAC leak rate;

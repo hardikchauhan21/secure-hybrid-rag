@@ -107,6 +107,7 @@ CREATE TABLE IF NOT EXISTS feedback (
     created_at REAL NOT NULL,
     UNIQUE(message_id, user_id)
 );
+CREATE INDEX IF NOT EXISTS idx_feedback_message ON feedback(message_id);
 -- Spreadsheet tables as parsed cells, for exact calculations ("biggest deal"). A table is only
 -- read for documents whose chunks the user was already allowed to retrieve.
 CREATE TABLE IF NOT EXISTS doc_tables (
@@ -129,6 +130,31 @@ CREATE TABLE IF NOT EXISTS restricted_terms (
 def _new_id() -> str:
     return uuid.uuid4().hex
 
+
+# Added for feedback review; ALTER TABLE adds them to databases created before (see Database.__init__).
+_FEEDBACK_REVIEW_COLUMNS = (
+    ("reason", "TEXT"),  # the user's pick: wrong, incomplete, not_found, outdated, sources, other
+    ("updated_at", "REAL"),
+    ("status", "TEXT NOT NULL DEFAULT 'open'"),  # open | resolved | dismissed
+    ("root_cause", "TEXT"),  # the reviewer's diagnosis
+    ("review_note", "TEXT"),
+    ("expected", "TEXT"),  # JSON: what a correct answer contains, for the regression set
+    ("add_to_eval", "INTEGER NOT NULL DEFAULT 0"),
+    ("reviewed_by", "TEXT"),
+    ("reviewed_at", "REAL"),
+)
+# One review row: the feedback, the rated answer, the question just before it, and who gave it.
+_FEEDBACK_SELECT = """
+SELECT f.*, m.content AS answer, m.metadata AS answer_metadata, m.created_at AS answered_at,
+       m.conversation_id AS conversation_id,
+       (SELECT q.content FROM messages q WHERE q.conversation_id = m.conversation_id AND q.role = 'user'
+          AND q.created_at <= m.created_at ORDER BY q.created_at DESC LIMIT 1) AS question,
+       u.email AS user_email, u.name AS user_name, r.email AS reviewer_email
+FROM feedback f
+JOIN messages m ON m.id = f.message_id
+LEFT JOIN users u ON u.id = f.user_id
+LEFT JOIN users r ON r.id = f.reviewed_by
+"""
 
 _GENESIS = "0" * 64
 _AUDIT_FIELDS = ("ts", "request_id", "user_id", "user_email", "event_type", "severity", "query", "route", "blocked",
@@ -159,6 +185,11 @@ class Database:
             for col in ("prev_hash", "row_hash"):  # migrate databases created before the hash chain
                 if col not in cols:
                     conn.execute(f"ALTER TABLE audit_log ADD COLUMN {col} TEXT")
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(feedback)").fetchall()}
+            for col, decl in _FEEDBACK_REVIEW_COLUMNS:  # migrate databases created before feedback review
+                if col not in cols:
+                    conn.execute(f"ALTER TABLE feedback ADD COLUMN {col} {decl}")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_feedback_status ON feedback(status, rating)")
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
@@ -396,6 +427,9 @@ class Database:
 
     def delete_conversation(self, conversation_id: str, user_id: str) -> bool:
         with self.connect() as c:
+            # the user removed the question and answer, so their ratings of it go too
+            c.execute("DELETE FROM feedback WHERE message_id IN (SELECT m.id FROM messages m JOIN conversations cv"
+                      " ON cv.id = m.conversation_id WHERE cv.id=? AND cv.user_id=?)", (conversation_id, user_id))
             c.execute("DELETE FROM messages WHERE conversation_id IN "
                       "(SELECT id FROM conversations WHERE id=? AND user_id=?)", (conversation_id, user_id))
             cur = c.execute("DELETE FROM conversations WHERE id=? AND user_id=?", (conversation_id, user_id))
@@ -435,13 +469,82 @@ class Database:
         return row["user_id"] if row else None
 
     # ---------------------------------------------------------------- feedback
-    def upsert_feedback(self, message_id: str, user_id: str, rating: int, comment: str | None) -> None:
+    def upsert_feedback(self, message_id: str, user_id: str, rating: int, comment: str | None,
+                        reason: str | None = None) -> None:
+        """Record or change a rating. A changed rating, reason or comment puts it back in the review queue."""
+        now = time.time()
         with self.connect() as c:
             c.execute(
-                "INSERT INTO feedback(id,message_id,user_id,rating,comment,created_at) VALUES (?,?,?,?,?,?)"
-                " ON CONFLICT(message_id,user_id) DO UPDATE SET rating=excluded.rating, comment=excluded.comment",
-                (_new_id(), message_id, user_id, rating, comment, time.time()),
+                "INSERT INTO feedback(id,message_id,user_id,rating,comment,reason,created_at,updated_at)"
+                " VALUES (?,?,?,?,?,?,?,?)"
+                " ON CONFLICT(message_id,user_id) DO UPDATE SET"
+                "  status = CASE WHEN feedback.rating IS NOT excluded.rating OR feedback.comment IS NOT"
+                "   excluded.comment OR feedback.reason IS NOT excluded.reason THEN 'open' ELSE feedback.status END,"
+                "  rating=excluded.rating, comment=excluded.comment, reason=excluded.reason,"
+                "  updated_at=excluded.updated_at",
+                (_new_id(), message_id, user_id, rating, comment, reason, now, now),
             )
+
+    def ratings_for_conversation(self, conversation_id: str, user_id: str) -> dict[str, dict]:
+        """The user's own ratings of the answers in one of their conversations."""
+        with self.connect() as c:
+            rows = c.execute(
+                "SELECT f.message_id, f.rating, f.reason, f.comment FROM feedback f JOIN messages m"
+                " ON m.id = f.message_id WHERE m.conversation_id=? AND f.user_id=?", (conversation_id, user_id),
+            ).fetchall()
+        return {r["message_id"]: {"rating": r["rating"], "reason": r["reason"], "comment": r["comment"]}
+                for r in rows}
+
+    def list_feedback(self, *, status: str | None = None, rating: int | None = None, limit: int = 50,
+                      offset: int = 0) -> list[dict]:
+        where, args = [], []
+        if status:
+            where.append("f.status = ?")
+            args.append(status)
+        if rating:
+            where.append("f.rating = ?")
+            args.append(rating)
+        sql = _FEEDBACK_SELECT + (" WHERE " + " AND ".join(where) if where else "") + \
+            " ORDER BY COALESCE(f.updated_at, f.created_at) DESC LIMIT ? OFFSET ?"
+        with self.connect() as c:
+            rows = c.execute(sql, (*args, limit, offset)).fetchall()
+        return [dict(r) for r in rows]
+
+    def get_feedback(self, feedback_id: str) -> dict | None:
+        with self.connect() as c:
+            row = c.execute(_FEEDBACK_SELECT + " WHERE f.id = ?", (feedback_id,)).fetchone()
+        return dict(row) if row else None
+
+    def feedback_counts(self) -> dict[str, dict[str, int]]:
+        """Items per status, for helpful and unhelpful ratings."""
+        with self.connect() as c:
+            rows = c.execute(
+                "SELECT f.status, f.rating, COUNT(*) AS n FROM feedback f JOIN messages m ON m.id = f.message_id"
+                " GROUP BY f.status, f.rating"
+            ).fetchall()
+        out: dict[str, dict[str, int]] = {"up": {}, "down": {}}
+        for r in rows:
+            out["up" if r["rating"] > 0 else "down"][r["status"]] = r["n"]
+        return out
+
+    def review_feedback(self, feedback_id: str, reviewer_id: str, **fields) -> bool:
+        """Set review fields (status, root_cause, review_note, expected, add_to_eval) and stamp the reviewer."""
+        allowed = {"status", "root_cause", "review_note", "expected", "add_to_eval"}
+        assert set(fields) <= allowed, set(fields) - allowed
+        sets = [f"{k} = ?" for k in fields] + ["reviewed_by = ?", "reviewed_at = ?"]
+        with self.connect() as c:
+            cur = c.execute(f"UPDATE feedback SET {', '.join(sets)} WHERE id = ?",
+                            (*fields.values(), reviewer_id, time.time(), feedback_id))
+        return cur.rowcount > 0
+
+    def feedback_since(self, since: float) -> list[dict]:
+        """Ratings since a time, with the rated answer's metadata (for the summary)."""
+        with self.connect() as c:
+            rows = c.execute(
+                "SELECT f.rating, f.reason, f.status, f.root_cause, f.created_at, m.metadata AS answer_metadata"
+                " FROM feedback f JOIN messages m ON m.id = f.message_id WHERE f.created_at >= ?", (since,),
+            ).fetchall()
+        return [dict(r) for r in rows]
 
     # ------------------------------------------------------------------ audit
     def audit(

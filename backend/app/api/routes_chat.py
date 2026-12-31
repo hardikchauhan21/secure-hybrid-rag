@@ -154,7 +154,10 @@ def get_conversation(conversation_id: str, principal: Principal = Depends(requir
     conv = services.db.get_conversation(conversation_id, principal.user_id)
     if conv is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Conversation not found")
-    return {**conv, "messages": services.db.get_messages(conversation_id)}
+    ratings = services.db.ratings_for_conversation(conversation_id, principal.user_id)
+    messages = [m | ({"feedback": ratings[m["id"]]} if m["id"] in ratings else {})
+                for m in services.db.get_messages(conversation_id)]
+    return {**conv, "messages": messages}
 
 
 @router.delete("/conversations/{conversation_id}", status_code=204)
@@ -169,4 +172,6 @@ def feedback(body: FeedbackRequest, principal: Principal = Depends(require(Permi
              services: Services = Depends(get_services)) -> None:
     if services.db.message_owner(body.message_id) != principal.user_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Message not found")
-    services.db.upsert_feedback(body.message_id, principal.user_id, body.rating, body.comment)
+    if body.rating > 0 and (body.reason or body.comment):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "A reason is only for unhelpful answers")
+    services.db.upsert_feedback(body.message_id, principal.user_id, body.rating, body.comment, body.reason)

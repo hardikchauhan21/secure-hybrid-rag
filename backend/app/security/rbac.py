@@ -61,6 +61,7 @@ class Permission(StrEnum):
     UPLOAD = "upload"
     DELETE = "delete"
     VIEW_AUDIT = "view_audit"
+    REVIEW_FEEDBACK = "review_feedback"  # sees other users' questions and answers: admins only
     MANAGE_ALL_DEPARTMENTS = "manage_all_departments"
 
 

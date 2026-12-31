@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import {
   api,
+  FEEDBACK_REASONS,
   streamChat,
   type ChatResponse,
+  type FeedbackReason,
   type Citation,
   type Conversation,
   type GuardEvent,
@@ -29,6 +31,46 @@ interface Msg {
   pending?: boolean;
   error?: string;
   rating?: 1 | -1;
+  explained?: boolean; // the user said what went wrong
+}
+
+type RateFn = (rating: 1 | -1, extra?: { reason?: FeedbackReason; comment?: string }) => Promise<void>;
+
+/** After 👎: what went wrong? Optional; it goes to the reviewers' queue with the question and answer. */
+function WhyForm({ onSend, onClose }: { onSend: RateFn; onClose: () => void }) {
+  const [reason, setReason] = useState<FeedbackReason | null>(null);
+  const [comment, setComment] = useState("");
+  const [sending, setSending] = useState(false);
+  const send = async () => {
+    setSending(true);
+    try {
+      await onSend(-1, { reason: reason ?? undefined, comment: comment.trim() || undefined });
+      onClose();
+    } finally {
+      setSending(false);
+    }
+  };
+  return (
+    <div className="why" role="group" aria-label="What went wrong?">
+      <span className="small">What went wrong?</span>
+      <div className="chips">
+        {(Object.keys(FEEDBACK_REASONS) as FeedbackReason[]).map((r) => (
+          <button key={r} type="button" className={reason === r ? "chip on" : "chip"} aria-pressed={reason === r}
+            onClick={() => setReason(reason === r ? null : r)}>
+            {FEEDBACK_REASONS[r]}
+          </button>
+        ))}
+      </div>
+      <textarea rows={2} maxLength={2000} value={comment} onChange={(e) => setComment(e.target.value)}
+        placeholder="Optional: what should the answer have said?" aria-label="Comment" />
+      <div className="why-actions">
+        <button type="button" className="primary" disabled={sending || (!reason && !comment.trim())} onClick={send}>
+          Send to reviewers
+        </button>
+        <button type="button" className="ghost" onClick={onClose}>Skip</button>
+      </div>
+    </div>
+  );
 }
 
 const SUGGESTIONS: Record<string, string[]> = {
@@ -51,9 +93,14 @@ function toMsg(r: ChatResponse): Msg {
   };
 }
 
-function AssistantMessage({ m, onRate }: { m: Msg; onRate: (r: 1 | -1) => void }) {
+function AssistantMessage({ m, onRate }: { m: Msg; onRate: RateFn }) {
   const [highlight, setHighlight] = useState<number | null>(null);
   const [showTrace, setShowTrace] = useState(false);
+  const [askWhy, setAskWhy] = useState(false);
+  const thumbsDown = async () => {
+    if (m.rating !== -1) await onRate(-1);
+    setAskWhy(true);
+  };
   const events = m.events ?? [];
   return (
     <div className={`msg assistant ${m.blocked ? "blocked" : ""}`}>
@@ -88,11 +135,16 @@ function AssistantMessage({ m, onRate }: { m: Msg; onRate: (r: 1 | -1) => void }
             )}
             {m.id && (
               <span className="rate">
-                <button className={m.rating === 1 ? "on" : ""} onClick={() => onRate(1)} aria-label="Helpful">👍</button>
-                <button className={m.rating === -1 ? "on" : ""} onClick={() => onRate(-1)} aria-label="Not helpful">👎</button>
+                <button className={m.rating === 1 ? "on" : ""} onClick={() => { setAskWhy(false); onRate(1); }}
+                  aria-label="Helpful">👍</button>
+                <button className={m.rating === -1 ? "on" : ""} onClick={thumbsDown} aria-label="Not helpful">👎</button>
               </span>
             )}
           </div>
+          {askWhy && <WhyForm onSend={onRate} onClose={() => setAskWhy(false)} />}
+          {!askWhy && m.rating === -1 && m.explained && (
+            <div className="muted small thanks">Thanks: your feedback went to the reviewers.</div>
+          )}
           {showTrace && m.trace && <Trace steps={m.trace} />}
         </>
       )}
@@ -132,6 +184,7 @@ export default function Chat({ user }: { user: User }) {
               id: m.id, role: "assistant", content: m.content, citations: m.metadata.citations ?? [],
               trace: m.metadata.trace ?? [], events: m.metadata.events ?? [], route: m.metadata.route,
               grounding: m.metadata.grounding, blocked: m.metadata.blocked, mode: m.metadata.generation_mode,
+              rating: m.feedback?.rating, explained: Boolean(m.feedback?.reason || m.feedback?.comment),
             },
       ),
     );
@@ -184,11 +237,12 @@ export default function Chat({ user }: { user: User }) {
       send(input);
     }
   };
-  const rate = async (idx: number, rating: 1 | -1) => {
+  const rate = async (idx: number, rating: 1 | -1, extra: { reason?: FeedbackReason; comment?: string } = {}) => {
     const m = messages[idx];
     if (!m.id) return;
-    await api.feedback(m.id, rating);
-    setMessages((ms) => ms.map((x, i) => (i === idx ? { ...x, rating } : x)));
+    await api.feedback(m.id, rating, extra);
+    const explained = rating === -1 && Boolean(extra.reason || extra.comment);
+    setMessages((ms) => ms.map((x, i) => (i === idx ? { ...x, rating, explained } : x)));
   };
 
   const suggestions = [
@@ -231,7 +285,7 @@ export default function Chat({ user }: { user: User }) {
             m.role === "user" ? (
               <div key={i} className="msg user">{m.content}</div>
             ) : (
-              <AssistantMessage key={i} m={m} onRate={(r) => rate(i, r)} />
+              <AssistantMessage key={i} m={m} onRate={(r, extra) => rate(i, r, extra)} />
             ),
           )}
           <div ref={bottom} />
