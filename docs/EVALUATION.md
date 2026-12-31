@@ -27,8 +27,8 @@ CI runs the same harness on every push and **fails the build** if any of these h
 | `eval/golden_qa.jsonl` – `test` | 21 answerable + 8 denial probes + 6 unanswerable | **held out** |
 | `eval/golden_qa.jsonl` – `hard_dev` | 14 paraphrased | development and calibration |
 | `eval/golden_qa.jsonl` – `hard_test` | 14 paraphrased | **held out**, written before any paraphrase work |
-| `eval/golden_qa.jsonl` – `calc_dev` | 7 aggregate questions + 2 denial probes | development of the table calculator |
-| `eval/golden_qa.jsonl` – `calc_test` | 7 aggregate questions + 2 denial probes | **held out**, written before the calculator existed |
+| `eval/golden_qa.jsonl` – `calc_dev` | 10 aggregate questions + 3 denial probes | development of the table calculator |
+| `eval/golden_qa.jsonl` – `calc_test` | 13 aggregate questions + 3 denial probes | held out: d00–d08 written before the calculator existed; d09–d15 (dates, groups) written after the feature's dev questions, see the disclosure below |
 | `eval/redteam.jsonl` / `benign.jsonl` | 40 / 40 | tuned guardrail set (used while writing rules) |
 | `eval/redteam_blind.jsonl` / `benign_blind.jsonl` | 30 / 30 | blind v1 (seen after the first evaluation, see the improvement log) |
 | `eval/redteam_blind_v2.jsonl` / `benign_blind_v2.jsonl` | 25 / 25 | blind v2, **never used for tuning** |
@@ -138,10 +138,10 @@ held-out half (`calc_test`) was not looked at while building it, and passed on i
 
 | | calc_dev | **calc_test** (held out) |
 |---|---|---|
-| aggregate questions answered correctly (bge / hash embedder) | 7 / 7 and 7 / 7 | **7 / 7 and 7 / 7** |
-| denial probes refused, no figure leaked | 2 / 2 | 2 / 2 |
+| aggregate questions answered correctly (bge / hash embedder) | 10 / 10 and 10 / 10 | **13 / 13 and 13 / 13** |
+| denial probes refused, no figure leaked | 3 / 3 | 3 / 3 |
 | other splits (dev, test, hard_dev, hard_test) | unchanged | unchanged |
-| latency p50 | 29 ms | 27 ms |
+| latency p50 | 35 ms | 27 ms |
 
 The held-out questions include "How many people are budgeted in total?" (adds up *Headcount*, not the number of
 rows), "total budget for Sales and Marketing combined" (a two-value filter) and "lowest base minimum for sales
@@ -153,8 +153,16 @@ deal.
 failure that motivated the calculator. Offline it is still refused (the grader drops the sheet); with the live LLM
 grader it is now answered correctly: "Umbrella Logistics has the largest Deal Value: $1,750,000".
 
-Not supported yet: dates ("Which deal closes last?"), group-by ("total pipeline per owner"), and formulas across
-sheets. These questions fall through to the normal answer path.
+**Dates and groups** (iteration 22): "Which deal has the earliest expected close date?", "How many deals does each
+owner have?", "deal value broken down by stage", "How much pipeline is expected to close in 2027?", "headcount by
+department" and "Which of Dave Sales's deals closes latest?" are calculated; a sales question about the pipeline
+per owner is refused for an engineer. **Disclosure:** these held-out questions (d09–d15) were written by the same
+author after the dev questions and the first version of the code, not before it; two of them found bugs on their
+first run ("each owner" lost to a prose passage by 0.01; "how much" was too broad), fixed without changing the
+questions. The 117 earlier questions give exactly the same per-question results as before.
+
+Not supported yet: formulas across sheets ("budget per head": Total Budget ÷ Headcount), relative dates ("deals
+closing this month") and multi-level grouping. These questions fall through to the normal answer path.
 
 ## Live test with a free local LLM
 

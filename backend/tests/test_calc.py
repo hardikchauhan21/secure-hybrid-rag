@@ -186,3 +186,108 @@ def test_tables_are_stored_and_deleted_with_their_document(services):
     assert table["department"] == "sales" and table["classification"] == "internal"
     services.ingestion.delete(res.doc_id)
     assert services.db.get_tables([res.doc_id]) == []
+
+
+# ----------------------------------------------------------------------------- dates and groups
+from datetime import date  # noqa: E402
+
+from app.agent.calc import _same_root, detect_date_operation, group_phrases, parse_date  # noqa: E402
+
+
+@pytest.mark.parametrize(("cell", "expected"), [
+    ("2026-11-20", date(2026, 11, 20)), ("2026-11-20 00:00:00", date(2026, 11, 20)), ("11/20/2026", date(2026, 11, 20)),
+    ("20/11/2026", date(2026, 11, 20)), ("20 Nov 2026", date(2026, 11, 20)), ("Nov 20, 2026", date(2026, 11, 20)),
+    ("November 20 2026", date(2026, 11, 20)), ("2026-02-30", None), ("Q4 2026", None), ("$1,200", None), ("L2", None),
+])
+def test_parse_date(cell, expected):
+    assert parse_date(cell) == expected
+
+
+@pytest.mark.parametrize(("question", "expected"), [
+    ("Which deal closes last?", "latest"), ("What is the most recent close date?", "latest"),
+    ("Which deal closes first?", "earliest"), ("What's the soonest renewal?", "earliest"),
+    ("What is the next deal to close?", "next"), ("What did we sell last quarter?", None),
+    ("What's your first name?", None), ("Which deal closes first and which last?", None),
+])
+def test_detect_date_operation(question, expected):
+    assert detect_date_operation(question) == expected
+
+
+def test_group_phrases_and_word_roots():
+    assert group_phrases("What is the pipeline per owner?") == ["owner"]
+    assert group_phrases("Deal value broken down by stage") == ["stage"]
+    assert _same_root("closing", "close") and _same_root("expires", "expiry") and not _same_root("status", "start")
+
+
+def _dated() -> TableCalculator:
+    return TableCalculator(lambda ids: [t for t in (PIPELINE, BUDGET) if t["doc_id"] in ids],
+                           today=lambda: date(2026, 12, 1))
+
+
+def test_latest_earliest_and_next_by_date():
+    calc, chunks = _dated(), [_chunk(PIPELINE)]
+    r = calc.answer("Which deal closes last?", chunks, SALES_USER)
+    assert r.op == "latest" and r.answer.startswith("Umbrella Logistics has the latest Expected Close: 2027-02-10")
+    assert "Acme Retail" in calc.answer("Which deal closes first?", chunks, SALES_USER).answer
+    r = calc.answer("What is the next deal to close?", chunks, SALES_USER)  # Acme closed on 20 November
+    assert r.op == "next" and r.answer.startswith("Globex Health")
+    r = calc.answer("Which of Dave Sales's deals closes latest?", chunks, SALES_USER)
+    assert r.answer.startswith("Globex Health") and r.filters == {"Owner": ["dave sale"]}
+    after = TableCalculator(lambda ids: [PIPELINE], today=lambda: date(2027, 6, 1))
+    assert after.answer("What is the next deal to close?", chunks, SALES_USER).answer.startswith("No Expected Close")
+
+
+def test_date_filters_need_the_date_column_named():
+    calc, chunks = _dated(), [_chunk(PIPELINE)]
+    r = calc.answer("What is the total value of deals closing in December?", chunks, SALES_USER)
+    assert "$1,280,000" in r.answer and r.dates == "Expected Close in December" and r.rows == 2
+    assert "$2,480,000" in calc.answer("What is the total value of deals closing in Q4 2026?", chunks,
+                                       SALES_USER).answer
+    assert calc.answer("How many deals close before 2027?", chunks, SALES_USER).answer.startswith("3 deals")
+    assert "$2,480,000" in calc.answer("Total value of deals expected to close by December 2026?", chunks,
+                                       SALES_USER).answer
+    # "Q4 2026" names the table here, not a date range
+    assert "$4,230,000" in calc.answer("What is the total value of the Q4 2026 pipeline?", chunks, SALES_USER).answer
+
+
+def test_group_by():
+    calc, chunks = _dated(), [_chunk(PIPELINE)]
+    r = calc.answer("What is the pipeline per owner?", chunks, SALES_USER)
+    assert r.group_by == "Owner" and r.answer.startswith(
+        "Total Deal Value by Owner [1]: Sam Ortiz: $2,180,000 (2 rows); Dave Sales: $2,050,000 (2 rows).")
+    assert "Overall: $4,230,000" in r.answer
+    r = calc.answer("How many deals per owner?", chunks, SALES_USER)
+    assert "Dave Sales: 2 (Acme Retail, Globex Health)" in r.answer
+    r = calc.answer("What is the largest deal per stage?", chunks, SALES_USER)
+    assert "Commit: Acme Retail $1,200,000" in r.answer and "Pipeline: Umbrella Logistics $1,750,000" in r.answer
+    # "owned by Sam Ortiz" filters by a value; it doesn't group
+    r = calc.answer("How many deals are owned by Sam Ortiz?", chunks, SALES_USER)
+    assert r.group_by is None and r.answer.startswith("2 deals")
+
+
+def test_one_row_per_group_keeps_the_plain_aggregate_or_lists():
+    calc, chunks = _dated(), [_chunk(BUDGET)]
+    r = calc.answer("What is the average headcount per department?", chunks, FINANCE_USER)
+    assert r.group_by is None and "69.75" in r.answer  # one row per department: the average across them
+    r = calc.answer("What is the travel budget for each department?", chunks, FINANCE_USER)
+    assert r.answer.startswith("Travel Budget by Department [1]: Sales: 960,000; Engineering: 420,000")
+
+
+def test_money_questions_never_add_up_people_or_percentages():
+    assumptions = {**BUDGET, "doc_id": "d-assume", "sheet": "Assumptions",
+                   "header": ["Assumption", "Value"], "rows": [["Revenue growth", "21%"], ["Merit pool", "3.5%"]]}
+    calc = TableCalculator(lambda ids: [t for t in (BUDGET, assumptions) if t["doc_id"] in ids])
+    chunks = [_chunk(BUDGET), _chunk(assumptions, relevance=0.7)]
+    assert calc.answer("How much are we planning to spend on engineering staff next year?", chunks,
+                       FINANCE_USER) is None
+    assert calc.answer("What is the total value of the assumptions?", [_chunk(assumptions)], FINANCE_USER) is None
+
+
+def test_a_sheet_just_behind_prose_answers_only_when_its_columns_are_named():
+    calc = _dated()
+    prose = _chunk(PIPELINE, relevance=0.53, sheet=False)
+    sheet = _chunk(PIPELINE, relevance=0.52)
+    assert calc.answer("How many deals does each owner have?", [prose, sheet], SALES_USER) is not None
+    assert calc.answer("How many deals are there?", [prose, sheet], SALES_USER) is None
+    far = _chunk(PIPELINE, relevance=0.3)
+    assert calc.answer("How many deals does each owner have?", [prose, far], SALES_USER) is None

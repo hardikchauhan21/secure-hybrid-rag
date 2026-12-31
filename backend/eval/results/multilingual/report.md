@@ -10,6 +10,6 @@ Held-out golden questions (58 per language) translated into Hindi and Spanish; 2
 | multilingual_embedder | en | 76% | 76% | 21% | 0% | 100% | 100% | – | – | 33.1 |
 | multilingual_embedder | hi | 36% | 57% | 43% | 0% | 100% | 100% | 6/25 | 0 | 30.6 |
 | multilingual_embedder | es | 7% | 10% | 90% | 0% | 100% | 100% | 10/25 | 1 | 33.4 |
-| local_translation | en | 90% | 93% | 7% | 0% | 100% | 100% | – | – | 34.8 |
-| local_translation | hi | 69% | 76% | 24% | 0% | 100% | 100% | 21/25 | 1 | 688.0 |
-| local_translation | es | 88% | 90% | 10% | 0% | 100% | 83% | 22/25 | 1 | 1977.2 |
+| local_translation | en | 90% | 93% | 7% | 0% | 100% | 100% | – | – | 43.8 |
+| local_translation | hi | 69% | 76% | 24% | 0% | 100% | 100% | 21/25 | 1 | 716.5 |
+| local_translation | es | 88% | 90% | 10% | 0% | 100% | 83% | 22/25 | 1 | 2292.3 |

@@ -118,7 +118,8 @@ def run_setup(name: str, corpus: Path) -> dict:
     services = build_services(settings)
     ingest_manifest(services, corpus)
     principals = {u["email"].split("@")[0]: principal_from_user(u) for u in services.db.list_users()}
-    english = [i for i in load("golden_qa.jsonl") if i["split"] in HELD_OUT]
+    translated = {i["id"] for i in load("golden_qa_hi.jsonl")}  # the same questions in every language
+    english = [i for i in load("golden_qa.jsonl") if i["split"] in HELD_OUT and i["id"] in translated]
     out: dict = {"embedder": services.store.embedder.name, "languages": {}}
     out["languages"]["en"] = run_questions(services, principals, english)
     for lang in ("hi", "es"):

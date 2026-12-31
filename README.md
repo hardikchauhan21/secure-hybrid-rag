@@ -87,10 +87,11 @@ live web search.
   the user isn't allowed to read and a gap in the documents. A reviewed item can be exported as a **regression case**
   that `scripts/evaluate.py --cases` runs as the same user. [docs/FEEDBACK.md](docs/FEEDBACK.md)
 - **Exact calculations over spreadsheets.** "Which deal is the biggest?", "total travel budget for Sales and
-  Marketing", "How many deals does Sam own?": the copilot plans the calculation from the question (operation,
-  column, row filters) and runs it over **every row** of the sheet, then answers with the result and the rows
-  behind it. No code is generated or executed, tables are only read for documents the user may retrieve, and
-  ambiguous plans are declined. **18 / 18** on aggregate questions written before the feature, half of them held out.
+  Marketing", "Which deal closes last?", "pipeline per owner", "deals closing in Q4 2026": the copilot plans the
+  calculation from the question (operation, column, row and date filters, grouping) and runs it over **every row**
+  of the sheet, then answers with the result and the rows behind it. No code is generated or executed, tables are
+  only read for documents the user may retrieve, and ambiguous plans are declined. **23 / 23** aggregate questions
+  and 6 / 6 denial probes.
 - **Document parsing.** Docling → LlamaParse → pypdf fallback chain for PDFs; DOCX headings and tables; XLSX/CSV
   sheets; Markdown sections. Upload hardening: magic-byte checks, zip-bomb limits, size caps, SHA-256 deduplication.
 - **Scanned PDFs (OCR) in the default image.** Pages with no usable text layer are rendered with pypdfium2 and read

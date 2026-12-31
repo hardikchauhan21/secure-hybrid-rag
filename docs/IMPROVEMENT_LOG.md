@@ -290,6 +290,24 @@ measured on 58 translated golden questions, 25 attacks and 20 benign prompts per
 | live check | a redundant "question_translated" badge next to the language pill | hidden; the pill says it |
 | CI log | the Docker build argument `TRANSLATION_LANGUAGES="hi es"` was read as the JSON-list setting and the model download fell back to first use | language lists accept `hi es`, `hi,es` or JSON, and reject anything but language codes |
 
+## Iteration 22: dates and group-by in table calculations
+
+"Which deal closes last?", "pipeline per owner", "deals closing in December". 26 new tests, 11 new golden questions
+(4 dev, 7 held out), the 117 earlier questions unchanged question by question.
+
+| Found by | Problem | Fix |
+|---|---|---|
+| open item | date questions fell through to sentence extraction, which quotes one row | latest / earliest / next over a date column the question names; date filters by month, quarter, year, before / after / by |
+| open item | "pipeline per owner" had no answer | group-by over a text column named after "per", "by", "for each"; one line per group plus the overall total |
+| design review | "last quarter" and "first name" would trigger date ordering | excluded; and the date column must be named ("closes" → *Expected Close*) |
+| design review | "average headcount per department" (one row per department) would become a list of six "averages" | with single-row groups and an explicit aggregate, the plain aggregate is returned |
+| design review | "the Q4 2026 pipeline" would filter deals by close date | a date phrase filters only right after a word naming a date column |
+| held-out run | "How many deals does each owner have?" lost to a sales-playbook passage by 0.01 relevance | a sheet within 0.05 of the top passage answers when the question names its columns |
+| held-out run / regression | "how much" as a sum turned "How much … on engineering staff" into a head count, then into a sum of percentages from *Assumptions* | "how much" never adds up people; a table the question doesn't point at is declined; percentages are never summed |
+| test | "closing" and "close" weren't the same word | word roots: shared letters up to the last of the shorter word, at least 4 |
+
+## Open items (not yet addressed)
+
 
 
 - Multi-hop, aggregation and world-knowledge questions ("biggest deal", "wine from a customer") need an LLM. The
@@ -297,7 +315,7 @@ measured on 58 translated golden questions, 25 attacks and 20 benign prompts per
 - Reworded threats and story-prefix prompts still get past the input guard on xTRam1 (recall 0.67).
 - Groq, OpenAI, Tavily and LlamaParse still need live testing with real API keys (the free local LLM, Docling, OCR and
   Ragas have been run live).
-- Table calculations: dates ("Which deal closes last?"), group-by ("pipeline per owner") and cross-sheet formulas.
+- Table calculations: cross-sheet formulas ("budget per head"), relative dates ("this month") and multi-level grouping.
 - Offline refusals at scale: without the cross-encoder judge (a 1.5B LLM doesn't help), large on-topic corpora
   produce loosely related answers. Generic questions ("What is the 401(k) match?") can lose the company's passage among hundreds of similar
   public ones.

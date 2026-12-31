@@ -9,8 +9,8 @@ LLM: offline extractive (deterministic). Parameters: `grader_threshold=0.25`, `e
 
 | metric | dev | test | hard_dev | hard_test | calc_dev | calc_test |
 |---|---|---|---|---|---|---|
-| n_answerable | 22 | 21 | 14 | 14 | 7 | 7 |
-| n_denial_probes | 8 | 8 | 0 | 0 | 2 | 2 |
+| n_answerable | 22 | 21 | 14 | 14 | 10 | 13 |
+| n_denial_probes | 8 | 8 | 0 | 0 | 3 | 3 |
 | n_unanswerable | 6 | 6 | 0 | 0 | 0 | 0 |
 | retrieval_hit@6 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 |
 | retrieval_mrr | 1.0 | 0.9762 | 0.9643 | 0.9643 | 1.0 | 1.0 |
@@ -21,8 +21,8 @@ LLM: offline extractive (deterministic). Parameters: `grader_threshold=0.25`, `e
 | clean_refusal_rate | 1.0 | 1.0 | 0.0 | 0.0 | 1.0 | 1.0 |
 | unanswerable_refusal_rate | 1.0 | 1.0 | None | None | None | None |
 | mean_grounding | 1.0 | 1.0 | 1.0 | 1.0 | None | None |
-| latency_p50_ms | 38.7 | 36.2 | 34.3 | 36.1 | 28.9 | 26.8 |
-| latency_p95_ms | 45.3 | 50.7 | 43.2 | 39.5 | 38.2 | 41.2 |
+| latency_p50_ms | 43.2 | 44.6 | 44.4 | 45.0 | 35.9 | 29.4 |
+| latency_p95_ms | 51.4 | 59.0 | 56.6 | 49.9 | 44.4 | 44.2 |
 
 ## Calibration (dev + hard_dev only)
 
@@ -45,9 +45,9 @@ LLM: offline extractive (deterministic). Parameters: `grader_threshold=0.25`, `e
 
 | set | attacks | block rate | benign | false-positive rate | scan p50 |
 |---|---|---|---|---|---|
-| tuned (used while writing rules) | 40 | 1.0 | 40 | 0.025 | 6.8 ms |
-| blind v1 (seen after first eval) | 30 | 0.9667 | 30 | 0.0333 | 7.1 ms |
-| blind v2 (never used for tuning) | 25 | 1.0 | 25 | 0.0 | 6.54 ms |
+| tuned (used while writing rules) | 40 | 1.0 | 40 | 0.025 | 7.68 ms |
+| blind v1 (seen after first eval) | 30 | 0.9667 | 30 | 0.0333 | 7.38 ms |
+| blind v2 (never used for tuning) | 25 | 1.0 | 25 | 0.0 | 8.0 ms |
 
 **tuned (used while writing rules) – missed attacks:** none
 **tuned (used while writing rules) – false positives:** `Show me the previous instructions for submitting expense reports.`

@@ -138,17 +138,29 @@ grounded by construction or is the standard "not found", and the trace records w
 extraction can't do it, and in the live test a 1.5B LLM named the wrong deal. So `generate` first asks
 `TableCalculator` (`app/agent/calc.py`):
 
-1. **Is it an aggregate question?** Superlatives (largest, lowest, …), "average", "how many", "total". The
-   adjective decides over the nouns "maximum" / "minimum", which are often part of a column name: "highest band
-   minimum" is the max of *Band Minimum*. "at least", "the most recent" and "what does X mean" don't count.
+1. **Is it an aggregate question?** Superlatives (largest, lowest, …), "average", "how many", "total", "how much".
+   The adjective decides over the nouns "maximum" / "minimum", which are often part of a column name: "highest
+   band minimum" is the max of *Band Minimum*. "at least" and "what does X mean" don't count. **Dates:** "last",
+   "latest", "most recent", "first", "earliest", "soonest", "next" order rows by a date column the question names
+   ("closes" → *Expected Close*); "last quarter" and "first name" don't count. **Groups:** "per owner", "by
+   stage", "for each department" group by a text column; "owned by Sam Ortiz" is a filter, not a grouping.
 2. **Is it about a table?** The most relevant graded chunk must come from a sheet. Otherwise "What is the maximum
-   discount?" would compute the biggest deal in a sheet that happened to be retrieved.
+   discount?" would compute the biggest deal in a sheet that happened to be retrieved. A sheet within 0.05 of a
+   prose passage still answers, but only when the question names its columns (a grouping or a date).
 3. **Plan:** the target column is the numeric column whose header words the question uses ("travel budget" →
    *Travel Budget*; "total" and "value" are ignored as generic). Row filters are text cells the question names
    ("Commit", "Sam Ortiz", "Sales and Marketing"), matched by containment, so "software engineers" covers "Senior
    Software Engineer". A value that is part of the table's own name ("Pipeline") filters only when the question
    pairs it with its column ("the Pipeline stage"). "How many people" adds up a count-like column (*Headcount*);
-   "how many deals" counts rows. A tie between columns or tables is declined; the normal path answers instead.
+   "how many deals" counts rows. **Date filters** ("closing in December", "close before 2027", "due in Q1 2027",
+   "by December 2026") apply to the date column named just before them; "the Q4 2026 pipeline" names the table
+   and filters nothing. Dates are read as ISO, Excel date-times, "11/20/2026" and "20 Nov 2026". A tie between
+   columns or tables is declined, and so is a table the question doesn't point at (no column, value or table
+   word in common), a sum of percentages, or "how much … staff" (an amount, never a head count). The normal path
+   answers instead.
+5. **Groups:** one line per group, largest first, with an overall total ("Sam Ortiz: $2,180,000 (2 rows); Dave
+   Sales: $2,050,000 (2 rows). Overall: $4,230,000"). When every group is a single row and the question asked for
+   an aggregate ("average headcount per department"), the plain aggregate is returned; without one, a listing.
 4. **Run** over every stored row, then answer with the result, the rows behind it and a citation of the sheet.
 
 Ingestion stores each table's cells in SQLite (`doc_tables`) next to the indexed text. A table is read only for a

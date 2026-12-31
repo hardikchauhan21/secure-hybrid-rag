@@ -8,7 +8,8 @@ with the result and the rows behind it.
 
 Safety:
 
-* No code is generated or run: a fixed set of operations (max, min, sum, average, count) over parsed numbers.
+* No code is generated or run: a fixed set of operations (max, min, sum, average, count; latest, earliest, next
+  over dates; any of them per group, "pipeline per owner") over parsed cells.
 * A table is read only for a document whose chunk the user was already allowed to retrieve, and its access labels
   are checked again. Tables with a quarantined chunk are never stored (``calculation_tables`` at ingestion).
 * An ambiguous plan (two equally plausible columns, conflicting superlatives, nothing numeric) is declined, and the
@@ -20,6 +21,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import date
 
 from app.retrieval.vectorstore import RetrievedChunk
 from app.security.rbac import Principal, can_read
@@ -35,6 +37,8 @@ _MIN_NOUN = re.compile(r"\b(?:minimum|min)\b")
 _AVG = re.compile(r"\b(?:average|avg)\b")
 _COUNT = re.compile(r"\bhow\s+many\s+([a-z]+)|\b(?:number|count)\s+of\s+([a-z]+)")
 _SUM = re.compile(r"\b(?:total|sum|combined|altogether|add(?:ed)?\s+up)\b|\bin\s+all\b")
+_NEAR_TIE = 0.05  # a sheet this close behind a prose passage may still answer a question that names its columns
+_HOW_MUCH = re.compile(r"\bhow\s+much\b")  # an amount: added up, but never a head count
 
 _STOP = frozenset({
     "a", "an", "the", "of", "in", "on", "for", "to", "by", "at", "from", "with", "and", "or", "is", "are",
@@ -106,12 +110,69 @@ def detect_operation(question: str) -> tuple[str, str | None] | None:
         return "avg", None
     if m := _COUNT.search(q):
         return "count", _stem(m.group(1) or m.group(2))
-    if _SUM.search(q):
+    if _SUM.search(q) or _HOW_MUCH.search(q):
         return "sum", None
     return None
 
 
+_LATEST = re.compile(r"\b(?:latest|newest|most\s+recent(?:ly)?|last(?!\s+(?:year|quarter|month|week|fy|time|name)))\b")
+_EARLIEST = re.compile(r"\b(?:earliest|oldest|soonest|first(?!\s+(?:name|time)))\b")
+_NEXT = re.compile(r"\b(?:next|upcoming)\b")
+_GROUP = re.compile(r"\b(?:per|by|for\s+each|for\s+every|each|broken\s+down\s+by|grouped\s+by|split\s+by)\s+"
+                    r"([a-z][a-z0-9]*(?:\s+[a-z][a-z0-9]*){0,2})")
+
+
+def detect_date_operation(question: str) -> str | None:
+    """``latest`` / ``earliest`` / ``next`` for "which deal closes last?"; confirmed later against a date column."""
+    q = question.lower()
+    latest, earliest, upcoming = bool(_LATEST.search(q)), bool(_EARLIEST.search(q)), bool(_NEXT.search(q))
+    if latest + earliest + upcoming != 1:
+        return None
+    return "latest" if latest else "earliest" if earliest else "next"
+
+
+def group_phrases(question: str) -> list[str]:
+    """The words after "per" / "by" / "for each": candidate names of a column to group by."""
+    return [_phrase(m.group(1)) for m in _GROUP.finditer(question.lower())]
+
+
 # ----------------------------------------------------------------------------- the table
+_MONTHS = {m: i for i, m in enumerate(
+    ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), start=1)}
+_MONTH_RE = r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?" \
+            r"|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+_DATE_FORMATS = (
+    (re.compile(r"^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ t]\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?)?$"), "ymd"),
+    (re.compile(r"^(\d{4})/(\d{1,2})/(\d{1,2})$"), "ymd"),
+    (re.compile(r"^(\d{1,2})[/.](\d{1,2})[/.](\d{4})$"), "mdy"),
+    (re.compile(rf"^(\d{{1,2}})\s+({_MONTH_RE})\.?,?\s+(\d{{4}})$"), "d_mon_y"),
+    (re.compile(rf"^({_MONTH_RE})\.?\s+(\d{{1,2}}),?\s+(\d{{4}})$"), "mon_d_y"),
+)
+
+
+def parse_date(cell: str) -> date | None:
+    """``2026-11-20``, ``2026-11-20 00:00:00`` (Excel), ``11/20/2026``, ``20 Nov 2026``, ``Nov 20, 2026``.
+
+    Slashed dates are read month first unless the first number can't be a month (``20/11/2026``)."""
+    text = cell.strip().lower()
+    for pattern, kind in _DATE_FORMATS:
+        m = pattern.match(text)
+        if not m:
+            continue
+        try:
+            if kind == "ymd":
+                return date(int(m[1]), int(m[2]), int(m[3]))
+            if kind == "mdy":
+                a, b, y = int(m[1]), int(m[2]), int(m[3])
+                return date(y, a, b) if a <= 12 else date(y, b, a)
+            if kind == "d_mon_y":
+                return date(int(m[3]), _MONTHS[m[2][:3]], int(m[1]))
+            return date(int(m[3]), _MONTHS[m[1][:3]], int(m[2]))
+        except ValueError:
+            return None
+    return None
+
+
 _NUMBER = re.compile(
     r"^(?P<neg>-|\()?\s*(?P<cur>[$€£])?\s*(?P<neg2>-)?(?P<num>\d{1,3}(?:,\d{3})+|\d+)(?P<dec>\.\d+)?"
     r"\s*(?P<suf>%|k|m|b|mn|bn)?\s*\)?$",
@@ -150,6 +211,8 @@ class Column:
     numeric: bool = False
     unit: str = ""
     values: list[float | None] = field(default_factory=list)
+    is_date: bool = False
+    dates: list[date | None] = field(default_factory=list)
 
 
 def profile(header: list[str], rows: list[list[str]]) -> list[Column]:
@@ -166,12 +229,16 @@ def profile(header: list[str], rows: list[list[str]]) -> list[Column]:
             col.values = [p[0] if p else None for p in parsed]
             units = [p[1] for p in hits]
             col.unit = max(set(units), key=units.count)
+        elif filled:
+            dates = [parse_date(c) if c else None for c in cells]
+            if sum(d is not None for d in dates) >= 0.8 * len(filled):
+                col.is_date, col.dates = True, dates
         columns.append(col)
     return columns
 
 
 def _label_column(columns: list[Column]) -> Column | None:
-    text = [c for c in columns if not c.numeric]
+    text = [c for c in columns if not c.numeric and not c.is_date]
     for word in _LABEL_WORDS:
         for c in text:
             if word in c.raw_tokens:
@@ -195,10 +262,32 @@ class CalcResult:
     filters: dict[str, list[str]]
     rows: int  # rows the result was computed over
     cite: int  # 1-based index of the cited chunk
+    group_by: str | None = None
+    dates: str | None = None  # the date filter, as described in the answer
 
     def trace(self) -> dict:
-        return {"op": self.op, "table": self.table, "column": self.column, "filters": self.filters,
-                "rows": self.rows}
+        out = {"op": self.op, "table": self.table, "column": self.column, "filters": self.filters, "rows": self.rows}
+        if self.group_by:
+            out["group_by"] = self.group_by
+        if self.dates:
+            out["dates"] = self.dates
+        return out
+
+
+@dataclass
+class DateFilter:
+    index: int
+    start: date | None  # inclusive
+    end: date | None    # exclusive
+    month: int | None   # a month named without a year: that month in any year
+    text: str
+
+    def test(self, d: date | None) -> bool:
+        if d is None:
+            return False
+        if self.month is not None:
+            return d.month == self.month
+        return (self.start is None or d >= self.start) and (self.end is None or d < self.end)
 
 
 @dataclass
@@ -208,30 +297,45 @@ class _Candidate:
     column: Column | None
     filters: dict[int, list[str]]
     score: float
+    op: str = ""
+    noun: str | None = None
+    group: Column | None = None
+    explicit: bool = True  # the question named the operation ("total", "how many"), not only a grouping
+    dates: DateFilter | None = None
 
 
 class TableCalculator:
     """Answers aggregate questions over stored tables; ``fetch(doc_ids)`` returns ``Database.get_tables`` rows."""
 
-    def __init__(self, fetch: Callable[[list[str]], list[dict]]):
+    def __init__(self, fetch: Callable[[list[str]], list[dict]], today: Callable[[], date] = date.today):
         self.fetch = fetch
+        self.today = today
 
     def answer(self, question: str, chunks: list[RetrievedChunk], principal: Principal) -> CalcResult | None:
         detected = detect_operation(question)
-        if detected is None or not chunks:
+        date_op = detect_date_operation(question)
+        groups = group_phrases(question)
+        if (detected is None and date_op is None and not groups) or not chunks:
             return None
-        op, noun = detected
         # Only when the question is about a table: its best source must be a table chunk, not prose (otherwise
         # "What is the maximum discount?" would compute the biggest deal in a sheet that happened to be retrieved).
         top = max(chunks, key=lambda c: c.relevance)
-        if not top.payload.get("sheet"):
-            return None
-        doc_ids = list(dict.fromkeys(c.doc_id for c in chunks if c.payload.get("sheet")))
+        near = top.payload.get("sheet") is None  # prose came first, a sheet within a hair of it
+        if near:
+            sheets = [c for c in chunks if c.payload.get("sheet") and c.relevance >= top.relevance - _NEAR_TIE]
+            if not sheets:
+                return None
+        doc_ids = list(dict.fromkeys(c.doc_id for c in chunks if c.payload.get("sheet")
+                                     and (not near or c.relevance >= top.relevance - _NEAR_TIE)))
         tables = [t for t in self.fetch(doc_ids) if can_read(principal, t["department"], t["classification"])]
         words = set(_tokens(question)) - _STOP
-        if words & _PEOPLE:
+        if words & _PEOPLE and not _HOW_MUCH.search(question.lower()):  # "how much ... staff" asks for money
             words |= _PEOPLE_HEADERS
-        candidates = [c for t in tables if (c := self._candidate(t, op, noun, words, question)) is not None]
+        candidates = [c for t in tables
+                      if (c := self._candidate(t, detected, date_op, groups, words, question)) is not None]
+        if near:  # only when the question names the table's columns: "each owner", "closes last", "in Q4 2026"
+            candidates = [c for c in candidates if c.group is not None or c.dates is not None
+                          or c.op in ("latest", "earliest", "next")]
         if not candidates:
             return None
         candidates.sort(key=lambda c: c.score, reverse=True)
@@ -240,55 +344,124 @@ class TableCalculator:
             return None  # two tables or columns fit equally well: don't guess
         cite = next(i for i, c in enumerate(chunks, start=1) if c.doc_id == best.table["doc_id"]
                     and c.payload.get("sheet"))
-        return self._run(op, noun, best, cite)
+        return self._run(best, cite)
 
     # ------------------------------------------------------------------ planning
-    def _candidate(self, table: dict, op: str, noun: str | None, words: set[str], question: str) -> _Candidate | None:
+    def _candidate(self, table: dict, detected: tuple[str, str | None] | None, date_op: str | None,
+                   groups: list[str], words: set[str], question: str) -> _Candidate | None:
         columns = profile(table["header"], table["rows"])
         filters = _filters(table, columns, question)
+        dates = _date_filter(question, columns)
+        group = _group_column(columns, groups, filters)
         sheet_words = (set(_tokens(table["sheet"])) - _STOP - _GENERIC) & words
-        bonus = 0.5 * len(sheet_words) + 1.0 * len(filters)
+        bonus = 0.5 * len(sheet_words) + 1.0 * len(filters) + (1.0 if dates else 0.0) + (0.5 if group else 0.0)
+        extra = dict(group=group, dates=dates)
+        if date_op:
+            date_col = _date_column(columns, question)
+            if date_col is not None:  # "which deal closes last": the latest Expected Close
+                return _Candidate(table, columns, date_col, filters, 2.0 + bonus, op=date_op, **extra)
+        if detected is None:
+            if group is None:
+                return None
+            detected, explicit = ("sum", None), False  # "pipeline per owner": the amounts, added up per owner
+            if not any(c.numeric for c in columns):
+                detected = ("count", None)
+        else:
+            explicit = True
+        op, noun = detected
         numeric = [c for c in columns if c.numeric]
         if op == "count" and noun:
             countable = [c for c in numeric if c.raw_tokens & _COUNT_WORDS
                          and (noun in c.raw_tokens or (noun in _PEOPLE and c.raw_tokens & _PEOPLE_HEADERS))]
             if not countable:  # "how many deals": count rows
                 about = noun in {t for c in columns for t in c.raw_tokens} or noun in set(_tokens(table["title"]))
-                if not (about or filters):
+                if not (about or filters or dates or group):
                     return None
-                return _Candidate(table, columns, None, filters, bonus + (1.0 if about else 0.0))
+                return _Candidate(table, columns, None, filters, bonus + (1.0 if about else 0.0), op="count",
+                                  noun=noun, explicit=explicit, **extra)
             numeric = countable  # "how many people": add up the Headcount column
+        if op == "count" and not noun:
+            return _Candidate(table, columns, None, filters, bonus, op="count", explicit=explicit, **extra)
         if not numeric:
             return None
         scored = sorted(((_column_score(c, words), c) for c in numeric), key=lambda s: s[0], reverse=True)
         if len(scored) > 1 and scored[0][0] == scored[1][0]:
             return None  # no column wins on the question's words: decline rather than guess
-        return _Candidate(table, columns, scored[0][1], filters, scored[0][0] + bonus)
+        about = (set(_tokens(table["title"])) | set(_tokens(table["sheet"]))) & words
+        if scored[0][0] == 0 and not (filters or dates or group or about):
+            return None  # nothing in the question points at this table: its only number column isn't enough
+        if op == "sum" and scored[0][1].unit == "%":
+            return None  # percentages of different things don't add up
+        return _Candidate(table, columns, scored[0][1], filters, scored[0][0] + bonus, op=op, noun=noun,
+                          explicit=explicit, **extra)
 
     # ------------------------------------------------------------------ running
-    def _run(self, op: str, noun: str | None, cand: _Candidate, cite: int) -> CalcResult | None:
-        table, columns, col = cand.table, cand.columns, cand.column
+    def _run(self, cand: _Candidate, cite: int) -> CalcResult | None:
+        table, columns, col, op, noun = cand.table, cand.columns, cand.column, cand.op, cand.noun
         if op == "count" and col is not None:
             op = "sum"  # "how many people": the Headcount column, added up
-        rows = [r for r in table["rows"] if _matches(r, cand.filters)]
+        index = {id(r): i for i, r in enumerate(table["rows"])}
+        rows = [r for r in table["rows"] if _matches(r, cand.filters)
+                and (cand.dates is None or cand.dates.test(columns[cand.dates.index].dates[index[id(r)]]))]
         label = _label_column(columns)
         where = _describe_filters(columns, cand.filters, rows)
+        if cand.dates is not None:
+            where += (" and " if where else " where ") + f"{columns[cand.dates.index].name} {cand.dates.text}"
         name = table["sheet"] if table["sheet"] != table["title"] else table["title"]
         total = len(table["rows"])
         if len(rows) == total:
             scope = f"all {total} rows" if total > 2 else ("both rows" if total == 2 else "the only row")
         else:
             scope = f"{len(rows)} of {total} rows"
+        group = cand.group
+        if group is not None:
+            keys = list(dict.fromkeys(_cell(r, group.index) for r in rows))
+            if cand.explicit and len(keys) == len(rows):
+                group = None  # "average headcount per department" with one row per department: the plain average
         base = dict(table=name, doc_id=table["doc_id"], filters={columns[i].name: v for i, v in cand.filters.items()},
-                    rows=len(rows), cite=cite)
+                    rows=len(rows), cite=cite, group_by=group.name if group else None,
+                    dates=f"{columns[cand.dates.index].name} {cand.dates.text}" if cand.dates else None)
+        if not rows:
+            return CalcResult(f"No rows of '{name}'{where} [{cite}].", op, column=col.name if col else None, **base)
+
+        def label_of(r: list[str]) -> str:
+            return _cell(r, label.index) if label is not None else ""
+
+        if op in ("latest", "earliest", "next"):
+            assert col is not None
+            dated = [(r, col.dates[index[id(r)]]) for r in rows]
+            dated = [(r, d) for r, d in dated if d is not None]
+            if op == "next":
+                today = self.today()
+                dated = [(r, d) for r, d in dated if d >= today]
+                if not dated:
+                    text = f"No {col.name} on or after {today.isoformat()} in '{name}'{where} [{cite}]."
+                    return CalcResult(text, op, column=col.name, **base)
+            if not dated:
+                return None
+            target = max(d for _, d in dated) if op == "latest" else min(d for _, d in dated)
+            winners = [r for r, d in dated if d == target]
+            word = {"latest": "latest", "earliest": "earliest", "next": "next"}[op]
+            shown = _show_date(winners[0][col.index])
+            who = " and ".join(x for x in (label_of(r) for r in winners) if x)
+            detail = _detail(columns, winners, col, label)
+            subject = f"{who} {'has' if len(winners) == 1 else 'share'} the {word} {col.name}" if who \
+                else f"The {word} {col.name} is"
+            text = f"{subject}: {shown}{detail} [{cite}]. Compared across {scope} of '{name}'{where}."
+            return CalcResult(text, op, column=col.name, **base)
+
+        if group is not None:
+            return CalcResult(self._grouped(op, noun, col, group, label, rows, index, name, where, scope, cite), op,
+                              column=col.name if col else None, **base)
+
         if op == "count":
-            names = [r[label.index] for r in rows if label is not None and r[label.index]]
+            names = [label_of(r) for r in rows if label_of(r)]
             listed = f": {', '.join(names[:10])}{' …' if len(names) > 10 else ''}" if names else ""
-            what = noun + ("s" if noun and not noun.endswith("s") and len(rows) != 1 else "") if noun else "rows"
+            what = _plural(noun, len(rows)) if noun else "rows"
             text = f"{len(rows)} {what} in '{name}'{where}{listed} [{cite}]."
             return CalcResult(text, "count", column=None, **base)
         assert col is not None
-        pairs = [(r, v) for r, v in zip(table["rows"], col.values, strict=False) if v is not None and r in rows]
+        pairs = [(r, col.values[index[id(r)]]) for r in rows if col.values[index[id(r)]] is not None]
         if not pairs:
             return None
         values = [v for _, v in pairs]
@@ -297,12 +470,8 @@ class TableCalculator:
             winners = [r for r, v in pairs if v == target]
             word = "largest" if op == "max" else "smallest"
             value = format_number(target, col.unit)
-            who = " and ".join(r[label.index] for r in winners if label is not None and r[label.index])
-            detail = ""
-            if len(winners) == 1:
-                extra = [f"{c.name}: {winners[0][c.index]}" for c in columns
-                         if c is not col and c is not label and winners[0][c.index] and not _SENSITIVE.search(c.name)]
-                detail = f" ({'; '.join(extra[:3])})" if extra else ""
+            who = " and ".join(x for x in (label_of(r) for r in winners) if x)
+            detail = _detail(columns, winners, col, label)
             subject = f"{who} {'has' if len(winners) == 1 else 'share'} the {word} {col.name}" if who \
                 else f"The {word} {col.name} is"
             text = (f"{subject}: {value}{detail} [{cite}]. Compared across {scope} of '{name}'{where}.")
@@ -312,7 +481,7 @@ class TableCalculator:
         if op == "sum":
             parts = ""
             if label is not None and 1 < len(pairs) <= 6:
-                parts = " (" + " + ".join(f"{r[label.index]} {format_number(v, col.unit)}" for r, v in pairs) + ")"
+                parts = " (" + " + ".join(f"{label_of(r)} {format_number(v, col.unit)}" for r, v in pairs) + ")"
             # "Total Budget ... adds up to", not "The total Total Budget ... is"
             subject = (f"{col.name}{where} adds up to" if "total" in col.raw_tokens
                        else f"The total {col.name}{where} is")
@@ -320,6 +489,174 @@ class TableCalculator:
         else:
             text = f"The average {col.name}{where} is {value} [{cite}], over {scope} of '{name}'."
         return CalcResult(text, op, column=col.name, **base)
+
+    @staticmethod
+    def _grouped(op: str, noun: str | None, col: Column | None, group: Column, label: Column | None,
+                 rows: list[list[str]], index: dict[int, int], name: str, where: str, scope: str, cite: int) -> str:
+        """One line per group, largest first: "Sam Ortiz $2,180,000 (2 rows); Dave Sales $2,050,000 (2 rows)".
+
+        ``index`` maps a row (by identity) to its position in the table, which the column values follow."""
+        by: dict[str, list[list[str]]] = {}
+        for r in rows:
+            by.setdefault(_cell(r, group.index) or "(blank)", []).append(r)
+        lines: list[tuple[float, str]] = []
+        for key, members in by.items():
+            if op == "count" or col is None:
+                names = [_cell(r, label.index) for r in members if label is not None and label is not group
+                         and _cell(r, label.index)]
+                listed = f" ({', '.join(names[:5])}{' …' if len(names) > 5 else ''})" if names else ""
+                lines.append((len(members), f"{key}: {len(members)}{listed}"))
+                continue
+            values = [(r, v) for r in members if (v := col.values[index[id(r)]]) is not None]
+            if not values:
+                continue
+            nums = [v for _, v in values]
+            if op in ("max", "min"):
+                target = max(nums) if op == "max" else min(nums)
+                who = [_cell(r, label.index) for r, v in values if v == target and label is not None
+                       and label is not group]
+                named = " and ".join(who) + " " if who else ""
+                lines.append((target, f"{key}: {named}{format_number(target, col.unit)}"))
+            else:
+                result = sum(nums) if op == "sum" else sum(nums) / len(nums)
+                count = f" ({len(nums)} {'row' if len(nums) == 1 else 'rows'})" if op == "sum" and len(rows) > len(by) \
+                    else ""
+                lines.append((result, f"{key}: {format_number(result, col.unit)}{count}"))
+        if not lines:
+            return f"No values to group in '{name}'{where} [{cite}]."
+        lines.sort(key=lambda x: x[0], reverse=op != "min")
+        shown = [text for _, text in lines[:12]]
+        more = f"; … and {len(lines) - 12} more" if len(lines) > 12 else ""
+        singletons = all(len(m) == 1 for m in by.values())
+        if op == "count" or col is None:
+            what = (_plural(noun, 2) if noun else "Rows").capitalize()
+        elif singletons and op == "sum":
+            what = col.name  # one row per group: a listing, not totals
+        else:
+            what = {"max": f"Largest {col.name}", "min": f"Smallest {col.name}", "avg": f"Average {col.name}",
+                    "sum": col.name if "total" in col.raw_tokens else f"Total {col.name}"}[op]
+        text = f"{what} by {group.name}{where} [{cite}]: {'; '.join(shown)}{more}."
+        if op == "sum" and col is not None and len(lines) > 1:
+            text += f" Overall: {format_number(sum(v for v, _ in lines), col.unit)}, from {scope} of '{name}'."
+        else:
+            text += f" From {scope} of '{name}'."
+        return text
+
+
+def _cell(row: list[str], index: int) -> str:
+    return row[index].strip() if index < len(row) else ""
+
+
+def _plural(noun: str | None, n: int) -> str:
+    if not noun:
+        return "rows"
+    return noun + ("s" if not noun.endswith("s") and n != 1 else "")
+
+
+def _show_date(cell: str) -> str:
+    return re.sub(r"[ T]00:00(?::00(?:\.0+)?)?$", "", cell.strip())
+
+
+def _detail(columns: list[Column], winners: list[list[str]], col: Column, label: Column | None) -> str:
+    if len(winners) != 1:
+        return ""
+    extra = [f"{c.name}: {_show_date(winners[0][c.index]) if c.is_date else winners[0][c.index]}" for c in columns
+             if c is not col and c is not label and c.index < len(winners[0]) and winners[0][c.index]
+             and not _SENSITIVE.search(c.name)]
+    return f" ({'; '.join(extra[:3])})" if extra else ""
+
+
+# ----------------------------------------------------------------------------- dates and groups
+def _date_column(columns: list[Column], question: str) -> Column | None:
+    """The date column a question orders by: one whose header shares a word ("closes" / "Expected Close"), or the
+    only date column when the question says "when" or "date"."""
+    dated = [c for c in columns if c.is_date]
+    if not dated:
+        return None
+    words = {w for w in _tokens(question) if len(w) >= 4}
+    named = [c for c in dated if any(_same_root(w, t) for w in words for t in c.raw_tokens if len(t) >= 4)]
+    if len(named) == 1:
+        return named[0]
+    if not named and len(dated) == 1 and re.search(r"\b(?:when|date|dated|deadline|due)\b", question.lower()):
+        return dated[0]
+    return None
+
+
+def _same_root(a: str, b: str) -> bool:
+    """"closing" / "close", "expires" / "expiry", "starts" / "start": they share all but the last letter of the
+    shorter word, and at least 4 letters ("status" / "start" don't)."""
+    common = 0
+    for x, y in zip(a, b, strict=False):
+        if x != y:
+            break
+        common += 1
+    return common >= max(4, min(len(a), len(b)) - 1)
+
+
+_QUARTER = re.compile(r"\bq([1-4])\s*(?:fy\s*)?(\d{4})\b")
+_DATE_EXPR = re.compile(
+    rf"\b(?P<rel>before|after|by|until|in|during|from|since|on)\s+(?:the\s+)?"
+    rf"(?P<what>q[1-4]\s*(?:fy\s*)?\d{{4}}|{_MONTH_RE}(?:\s+\d{{4}})?|\d{{4}})\b")
+
+
+def _date_filter(question: str, columns: list[Column]) -> DateFilter | None:
+    """"closing in December", "close before 2027", "due in Q1 2027": a range on the date column the words before it
+    name. A date phrase not tied to a date column ("the Q4 2026 pipeline") filters nothing."""
+    dated = [c for c in columns if c.is_date]
+    if not dated:
+        return None
+    q = question.lower()
+    for m in _DATE_EXPR.finditer(q):
+        before = _tokens(q[: m.start()])[-3:]
+        col = next((c for c in dated if any(_same_root(w, t) for w in before for t in c.raw_tokens
+                                            if len(t) >= 4 and len(w) >= 4)), None)
+        if col is None:
+            continue
+        rel, what = m["rel"], m["what"].strip()
+        month, start, end = None, None, None
+        if qm := _QUARTER.match(what):
+            year, quarter = int(qm[2]), int(qm[1])
+            start = date(year, 3 * quarter - 2, 1)
+            end = date(year + (quarter == 4), 1 if quarter == 4 else 3 * quarter + 1, 1)
+        elif what.isdigit():
+            start, end = date(int(what), 1, 1), date(int(what) + 1, 1, 1)
+        else:
+            parts = what.split()
+            mon = _MONTHS[parts[0][:3]]
+            if len(parts) == 2:
+                year = int(parts[1])
+                start, end = date(year, mon, 1), date(year + (mon == 12), 1 if mon == 12 else mon + 1, 1)
+            elif rel in ("in", "during", "on"):
+                month = mon
+            else:
+                continue  # "before March" without a year: which March?
+        if rel in ("before", "until", "by"):
+            start, end = None, (end if rel == "by" else start)
+        elif rel in ("after",):
+            start, end = end, None
+        elif rel in ("from", "since"):
+            end = None
+        return DateFilter(col.index, start, end, month, f"{'in' if rel == 'during' else rel} {_title(what)}")
+    return None
+
+
+def _title(what: str) -> str:
+    return " ".join(p.upper() if p[0] == "q" else p.capitalize() for p in what.split())
+
+
+def _group_column(columns: list[Column], groups: list[str], filters: dict[int, list[str]]) -> Column | None:
+    """The text column named after "per" / "by" / "for each" ("by stage", "per owner"); never a row value
+    ("owned by Sam Ortiz" filters by Owner, it doesn't group)."""
+    for phrase in groups:
+        words = phrase.split()
+        for n in range(len(words), 0, -1):
+            head = set(words[:n]) - _STOP
+            if not head:
+                continue
+            hits = [c for c in columns if not c.numeric and not c.is_date and head <= c.raw_tokens]
+            if len(hits) == 1 and hits[0].index not in filters:
+                return hits[0]
+    return None
 
 
 # ----------------------------------------------------------------------------- filters
