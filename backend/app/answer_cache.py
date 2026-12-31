@@ -43,7 +43,7 @@ UNCACHEABLE_EVENTS = frozenset({
     "context_quarantined", "web_egress_blocked",
 })
 CACHEABLE_ROUTES = frozenset({"internal", "direct"})
-STORED_FIELDS = ("answer", "citations", "route", "route_reason", "generation_mode", "output_verdict",
+STORED_FIELDS = ("answer", "answer_en", "citations", "route", "route_reason", "generation_mode", "output_verdict",
                  "standalone_question")
 
 
@@ -95,23 +95,26 @@ class AnswerCache:
                                                      default=str).encode()).hexdigest()[:16]
 
     # --------------------------------------------------------------- keys
-    def scope(self, principal: Principal, allow_web: bool) -> tuple[str, list[str]]:
+    def scope(self, principal: Principal, allow_web: bool, language: str = "en") -> tuple[str, list[str]]:
         scope = retrieval_scope(principal)
         web = bool(allow_web) and principal.has(Permission.WEB_SEARCH)
         key = {"scope": scope, "web": web, "settings": self.fingerprint}
+        if language != "en":  # the question is matched in English; the answer is in the asker's language
+            key["language"] = language
         if self.sharing == "user":
             key["user"] = principal.user_id
         departments = sorted({*scope["departments"], *(d for d, _ in scope["grants"]), GLOBAL})
         return hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest(), departments
 
     # ------------------------------------------------------------- lookup
-    def lookup(self, principal: Principal, question: str, *, allow_web: bool, history: list | None) -> Lookup:
+    def lookup(self, principal: Principal, question: str, *, allow_web: bool, history: list | None,
+               language: str = "en") -> Lookup:
         started = time.perf_counter()
         if history:
             return Lookup("skipped", "follow-up question", started=started)
         if pii.redact(question, include_low_risk=True)[1]:
             return Lookup("skipped", "personal data in the question", started=started)
-        scope_key, departments = self.scope(principal, allow_web)
+        scope_key, departments = self.scope(principal, allow_web, language)
         found = Lookup("miss", scope_key=scope_key, generations=self.db.corpus_generations(departments),
                        exact=exact_key(question), sig=signature(question), started=started)
         now = time.time()

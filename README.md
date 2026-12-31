@@ -58,6 +58,12 @@ live web search.
   reusing "below 15 %" (0 of 40 look-alikes matched; embeddings alone matched 33). With a local LLM at 4 users:
   0.18 → **0.81 req/s**, median 21 s → 61 ms; 0 differences from uncached answers over 585 golden questions.
   [docs/ANSWER_CACHE.md](docs/ANSWER_CACHE.md)
+- **Questions in other languages.** Hindi and Spanish questions are translated to English **on the server** (free
+  OPUS-MT models on ONNX Runtime, nothing sent out), answered by the unchanged English pipeline, and the answer
+  translated back line by line; a line whose figures would change stays in English. The injection guard scans the
+  original *and* the translation. On 58 translated golden questions: Spanish 5 % → **88 %**, Hindi 33 % → **69 %**
+  (English 90 %), translated attacks blocked 16 → 22 and 6 → 21 of 25. A multilingual embedder, the usual
+  suggestion, was measured too: it barely helped and cost English 14 points. [docs/MULTILINGUAL.md](docs/MULTILINGUAL.md)
 - **Data retention and the right to be forgotten.** Conversations expire per department (HR 60 days, Legal
   kept…), closed access requests and old audit entries too, applied daily with a deletion report per run. **Legal
   holds** stop both retention and erasure. Erasing a person deletes their account, chats, feedback and requests;
@@ -234,7 +240,7 @@ refused. Setup for your own identity provider: [docs/SSO.md](docs/SSO.md).
 make install        # venv + backend deps + frontend deps
 make dev-backend    # API on :8000 with the sample corpus (embedded Qdrant)
 make dev-frontend   # UI on :5173
-make test           # 395 tests, no network needed
+make test           # 415 tests, no network needed
 make eval           # evaluation report -> backend/eval/results/
 make bench          # prompt-injection detector on 4 public benchmarks
 ```

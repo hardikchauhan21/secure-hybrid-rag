@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 FROM python:3.14-slim AS base
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 \
-    HF_HUB_DISABLE_XET=1 FASTEMBED_CACHE_PATH=/opt/models
+    HF_HUB_DISABLE_XET=1 FASTEMBED_CACHE_PATH=/opt/models HF_HOME=/opt/models/hf
 WORKDIR /app
 
 # git: Git repository document-sync sources (shallow clones over https)
@@ -28,6 +28,12 @@ RUN if [ -n "$RERANKER_MODEL" ]; then \
 
 COPY app ./app
 COPY scripts ./scripts
+# Translation models for questions in other languages (about 110 MB per direction). Empty to skip; they are then
+# downloaded on first use. docker build --build-arg TRANSLATION_LANGUAGES="hi es fr"
+ARG TRANSLATION_LANGUAGES="hi es"
+RUN if [ -n "$TRANSLATION_LANGUAGES" ]; then \
+      python -m scripts.download_translation_models --languages $TRANSLATION_LANGUAGES \
+      || echo "WARNING: translation models not pre-downloaded; they will be fetched at first use"; fi
 COPY eval ./eval
 COPY data/sample_corpus ./data/sample_corpus
 

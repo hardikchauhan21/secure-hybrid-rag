@@ -17,6 +17,7 @@ export function DeptBadge({ dept }: { dept?: string | null }) {
 
 const EVENT_LABELS: Record<string, [string, string]> = {
   input_blocked: ["Prompt injection blocked", "danger"],
+  language_not_translated: ["Language not translated on this server", "info"],
   input_suspicious: ["Suspicious input (audited)", "warn"],
   output_blocked: ["Answer blocked (leak prevention)", "danger"],
   output_redacted: ["Sensitive data redacted", "warn"],

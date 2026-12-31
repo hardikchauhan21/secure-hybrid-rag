@@ -96,6 +96,9 @@ class ChatResponse(BaseModel):
     trace: list[dict]
     input_verdict: dict | None = None
     latency_ms: float
+    language: str | None = None     # set when the question was not in English
+    question_en: str | None = None  # the English question the pipeline answered
+    answer_en: str | None = None    # the verified English answer, when the answer was translated
     cache: dict | None = None  # {"status": "hit" | "stored" | "miss" | "skipped", "match": "exact" | "reworded", ...}
 
 

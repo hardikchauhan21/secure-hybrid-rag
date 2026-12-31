@@ -356,6 +356,19 @@ With the free local LLM, 4 users: 0.18 → **0.81 req/s**, median 21.3 s → 61 
 offline mode +52 % to +75 % throughput. Every attack was still blocked. Details and the correctness checks (0
 differences from uncached answers over 585 questions): [ANSWER_CACHE.md](ANSWER_CACHE.md).
 
+## Questions in other languages
+
+The 58 held-out golden questions translated into Hindi and Spanish (by the project's author, not native speakers:
+regression tests), with 25 attacks and 20 benign prompts per language: `python -m scripts.evaluate_multilingual`.
+
+| | English | Hindi | Spanish | attacks blocked (hi / es) |
+|---|---:|---:|---:|---:|
+| English only (before) | 90 % | 33 % | 5 % | 6 / 16 of 25 |
+| Multilingual embedder | 76 % | 36 % | 7 % | 6 / 10 of 25 |
+| **Local translation** | 90 % | **69 %** | **88 %** | **21 / 22** of 25 |
+
+Answer accuracy, offline mode; 0 RBAC leaks everywhere. Details: [MULTILINGUAL.md](MULTILINGUAL.md).
+
 ## Scanned PDFs (OCR)
 
 The sample corpus includes a generated "scan": an image-only A4 page, rotated 0.7°, blurred, speckled with noise and

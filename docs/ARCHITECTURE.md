@@ -39,13 +39,14 @@ stateDiagram-v2
     web_search --> generate
     generate --> output_guard
     direct_answer --> output_guard
-    output_guard --> cache_store
+    output_guard --> translate_answer
+    translate_answer --> cache_store
     cache_store --> [*]
 ```
 
 | Node | What it does | LLM mode | Offline mode |
 |---|---|---|---|
-| `input_guard` | length limit, injection detection (rules + classifier), secret redaction in the query | + LLM judge for the grey zone | rules + classifier |
+| `input_guard` | language detection and local translation to English; length limit, injection detection (rules + classifier) on the question as typed and on its translation, secret redaction in the query ([MULTILINGUAL.md](MULTILINGUAL.md)) | + LLM judge for the grey zone | rules + classifier |
 | `answer_cache` | reuses a checked answer for the same question and the same retrieval scope; checks its sources again ([ANSWER_CACHE.md](ANSWER_CACHE.md)) | – | – |
 | `contextualize` | rewrites follow-ups ("and for APAC?") into standalone questions using the last N turns | fast model, JSON | pronoun/ellipsis heuristic |
 | `route` | `internal` / `web` / `hybrid` / `direct` | fast model, JSON, with reason | keyword router (internal terms, recency/public cues) |
@@ -54,6 +55,7 @@ stateDiagram-v2
 | `web_search` | egress DLP → Tavily/snapshot → quarantine → grading | – | offline snapshot |
 | `generate` | exact table calculation for aggregate questions about a sheet; otherwise a grounded answer with `[n]` citations, canary in the system prompt | main model | extractive answerer (lexical + sentence-level semantic scoring) |
 | `output_guard` | canary/echo/restricted-term block, redaction, citation check, grounding | – | – |
+| `translate_answer` | for a question in another language: the checked English answer translated back line by line, a line whose figures change kept in English | – | – |
 | `cache_store` | keeps a first-turn internal answer with no security event, tagged with its scope's change counters | – | – |
 
 Every node appends to `trace` (shown in the UI) and to `events` (security events, written to the audit log).

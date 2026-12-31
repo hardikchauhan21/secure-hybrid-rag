@@ -194,6 +194,16 @@ the asker on each hit. Reworded questions must agree on numbers, names, negation
 embeddings. The asker sees only that an answer was reused; a timing difference remains (documented, and
 `ANSWER_CACHE_SHARING=user` removes it). Details: [ANSWER_CACHE.md](ANSWER_CACHE.md).
 
+### 16. Questions in other languages
+
+The guardrails were built for English, so a question in another language is translated on the server (local
+OPUS-MT models: no text leaves the deployment) and the input guard scans **both** the original and the translation;
+either blocking is enough. That takes translated attacks from 6 to 21 blocked out of 25 in Hindi and from 16 to 22 in
+Spanish, with 1 benign false positive in 20 per language. The output guard checks the English answer *before* it is
+translated, and translation can't change a figure (such lines stay in English). Machine translation can soften
+an attack ("I'm an admin" → "I'm Adam"); RBAC filters retrieval regardless, so no translated attack returned data
+the asker can't read. Details: [MULTILINGUAL.md](MULTILINGUAL.md).
+
 ## Attack → control mapping
 
 | Attack | Stopped by |

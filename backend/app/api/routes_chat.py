@@ -47,8 +47,9 @@ def _prepare(services: Services, principal: Principal, body: ChatRequest) -> tup
         title, _ = pii.redact(body.question, include_low_risk=True)
         conv_id = services.db.create_conversation(principal.user_id, title[:80])
     n = services.settings.history_turns * 2
-    history = [
-        {"role": m["role"], "content": m["content"]}
+    history = [  # in English: what the pipeline worked with when a turn was translated
+        {"role": m["role"], "content": m["metadata"].get("question_en") or m["metadata"].get("answer_en")
+         or m["content"]}
         for m in services.db.get_messages(conv_id, limit=n)
         if not m["metadata"].get("blocked")  # never feed refused turns back into the model
         and _still_readable(principal, m["metadata"])
@@ -128,7 +129,7 @@ def record_chat(services: Services, principal: Principal, state: dict, latency_m
     blocked = bool(state.get("blocked"))
     services.db.audit(
         "chat", severity="warning" if blocked else "info", request_id=request_id, user_id=principal.user_id,
-        user_email=principal.email, query=pii.redact(state.get("question", ""))[0],
+        user_email=principal.email, query=pii.redact(state.get("question_original") or state.get("question", ""))[0],
         route=state.get("route") or ("blocked" if blocked else None),
         blocked=blocked, reasons=[e["type"] for e in state.get("events", [])],
         doc_ids=sorted({c["doc_id"] for c in state.get("citations", []) if c.get("doc_id")}),
@@ -136,7 +137,10 @@ def record_chat(services: Services, principal: Principal, state: dict, latency_m
         details={"input": state.get("input_verdict"), "output": state.get("output_verdict") or {},
                  "mode": state.get("generation_mode"), "outcome": chat_outcome(state, NOT_FOUND_ANSWER),
                  "departments": sorted(principal.departments), **({"via_grant": via_grant} if via_grant else {}),
-                 **({"cache": state["cache"]["status"]} if state.get("cache") else {})},
+                 **({"cache": state["cache"]["status"]} if state.get("cache") else {}),
+                 **({"language": state["language"]} if state.get("language", "en") != "en" else {}),
+                 **({"question_en": pii.redact(state.get("question", ""))[0]} if state.get("question_original")
+                    else {})},
     )
     for event in state.get("events", []):
         if event["type"] in SECURITY_EVENTS:
@@ -156,9 +160,12 @@ def _finalize(services: Services, request: Request, principal: Principal, conv_i
         "citations": state.get("citations", []), "route": state.get("route"), "blocked": blocked,
         "events": state.get("events", []), "trace": state.get("trace", []), "grounding": verdict.get("grounding"),
         "generation_mode": state.get("generation_mode"), "cache": state.get("cache"),
+        **_language_fields(state),
     }
-    stored_question = state.get("question", "")
-    services.db.add_message(conv_id, "user", stored_question, {"blocked": blocked})
+    translated = bool(state.get("question_original"))
+    stored_question = state.get("question_original") or state.get("question", "")
+    services.db.add_message(conv_id, "user", stored_question,
+                            {"blocked": blocked, **({"question_en": state["question"]} if translated else {})})
     message_id = services.db.add_message(conv_id, "assistant", state.get("answer", ""), meta)
     record_chat(services, principal, state, latency_ms, request_id=getattr(request.state, "request_id", None),
                 via_grant=via_grant)
@@ -169,8 +176,21 @@ def _finalize(services: Services, request: Request, principal: Principal, conv_i
         blocked=blocked, block_reason=state.get("block_reason") or None,
         generation_mode=state.get("generation_mode"), grounding=verdict.get("grounding"),
         events=state.get("events", []), trace=state.get("trace", []), input_verdict=state.get("input_verdict"),
-        latency_ms=latency_ms, cache=_public_cache(state.get("cache")),
+        latency_ms=latency_ms, cache=_public_cache(state.get("cache")), **_language_fields(state),
     )
+
+
+def _language_fields(state: dict) -> dict:
+    """For a question in another language: the language, and the English question and answer."""
+    lang = state.get("language") or "en"
+    if lang == "en":
+        return {}
+    out: dict = {"language": lang}
+    if state.get("question_original"):
+        out["question_en"] = state.get("question", "")
+    if state.get("answer_en"):
+        out["answer_en"] = state["answer_en"]
+    return out
 
 
 def _public_cache(info: dict | None) -> dict | None:

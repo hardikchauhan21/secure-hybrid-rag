@@ -33,6 +33,39 @@ interface Msg {
   rating?: 1 | -1;
   explained?: boolean; // the user said what went wrong
   reused?: "exact" | "reworded"; // answered from the answer cache
+  language?: string;   // the question was not in English
+  questionEn?: string; // what the pipeline answered (translated question)
+  answerEn?: string;   // the verified English answer, when the answer was translated
+}
+
+const LANGUAGES: Record<string, string> = {
+  hi: "Hindi", es: "Spanish", fr: "French", de: "German", it: "Italian", pt: "Portuguese", nl: "Dutch",
+  ru: "Russian", zh: "Chinese", ja: "Japanese", ko: "Korean", ar: "Arabic",
+};
+
+/** A question asked in another language: what was understood, and the English answer on demand. */
+function LanguagePill({ m, showEnglish, onToggle }: { m: Msg; showEnglish: boolean; onToggle: () => void }) {
+  if (!m.language) return null;
+  const name = LANGUAGES[m.language] ?? m.language;
+  if (!m.questionEn) {
+    return (
+      <span className="pill subtle" title={`${name} questions are not translated on this server: answered as written.`}>
+        {name}
+      </span>
+    );
+  }
+  return (
+    <>
+      <span className="pill lang" title={`Translated on this server and answered as: “${m.questionEn}”`}>
+        {name} · translated
+      </span>
+      {m.answerEn && (
+        <button type="button" className="link" onClick={onToggle}>
+          {showEnglish ? `show ${name}` : "show English"}
+        </button>
+      )}
+    </>
+  );
 }
 
 type RateFn = (rating: 1 | -1, extra?: { reason?: FeedbackReason; comment?: string }) => Promise<void>;
@@ -91,6 +124,7 @@ function toMsg(r: ChatResponse): Msg {
     id: r.message_id, role: "assistant", content: r.answer, citations: r.citations, trace: r.trace,
     events: r.events, route: r.route, grounding: r.grounding, blocked: r.blocked, mode: r.generation_mode,
     latency: r.latency_ms, reused: r.cache?.status === "hit" ? r.cache.match : undefined,
+    language: r.language ?? undefined, questionEn: r.question_en ?? undefined, answerEn: r.answer_en ?? undefined,
   };
 }
 
@@ -101,20 +135,22 @@ const NOT_FOUND_PREFIX = "I couldn't find information about that in the document
 function AssistantMessage({ m, onRate, onRequestAccess }: { m: Msg; onRate: RateFn; onRequestAccess?: () => void }) {
   const [highlight, setHighlight] = useState<number | null>(null);
   const [showTrace, setShowTrace] = useState(false);
+  const [showEnglish, setShowEnglish] = useState(false);
   const [askWhy, setAskWhy] = useState(false);
   const thumbsDown = async () => {
     if (m.rating !== -1) await onRate(-1);
     setAskWhy(true);
   };
-  const events = m.events ?? [];
+  // the language pill already says a question was translated
+  const events = (m.events ?? []).filter((e) => e.type !== "question_translated");
   return (
     <div className={`msg assistant ${m.blocked ? "blocked" : ""}`}>
       {m.pending && <Trace steps={m.trace ?? []} live />}
       {m.error && <div className="error">{m.error}</div>}
       {!m.pending && !m.error && (
         <>
-          <AnswerText text={m.content} onCite={setHighlight} />
-          {onRequestAccess && !m.blocked && m.content.startsWith(NOT_FOUND_PREFIX) && (
+          <AnswerText text={showEnglish && m.answerEn ? m.answerEn : m.content} onCite={setHighlight} />
+          {onRequestAccess && !m.blocked && (m.answerEn ?? m.content).startsWith(NOT_FOUND_PREFIX) && (
             <button type="button" className="link request-access" onClick={onRequestAccess}>
               Need another department's documents? Request access
             </button>
@@ -128,6 +164,7 @@ function AssistantMessage({ m, onRate, onRequestAccess }: { m: Msg; onRate: Rate
           <SourceNotices events={events} />
           <div className="meta">
             {m.route && <span className={`pill route-${m.route}`}>{m.route}</span>}
+            <LanguagePill m={m} showEnglish={showEnglish} onToggle={() => setShowEnglish((s) => !s)} />
             {m.mode && (
               <span className="pill subtle" title={m.mode === "table" ? "Calculated over every row of the cited sheet" : undefined}>
                 {m.mode === "table" ? "calculated from table" : m.mode}
@@ -204,6 +241,8 @@ export default function Chat({ user, onRequestAccess }: { user: User; onRequestA
               grounding: m.metadata.grounding, blocked: m.metadata.blocked, mode: m.metadata.generation_mode,
               rating: m.feedback?.rating, explained: Boolean(m.feedback?.reason || m.feedback?.comment),
               reused: m.metadata.cache?.status === "hit" ? m.metadata.cache.match : undefined,
+              language: m.metadata.language ?? undefined, questionEn: m.metadata.question_en ?? undefined,
+              answerEn: m.metadata.answer_en ?? undefined,
             },
       ),
     );

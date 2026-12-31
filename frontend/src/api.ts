@@ -58,6 +58,9 @@ export interface ChatResponse {
   trace: TraceStep[];
   latency_ms: number;
   cache?: AnswerCacheInfo | null;
+  language?: string | null;    // set when the question was not in English
+  question_en?: string | null; // the English question the pipeline answered
+  answer_en?: string | null;   // the verified English answer, when the answer was translated
 }
 
 export interface AnswerCacheInfo {

@@ -26,6 +26,7 @@ from app.guardrails.output import OutputGuard
 from app.ingestion.ocr import OcrOptions
 from app.ingestion.pipeline import IngestionService
 from app.llm.client import OpenAICompatibleLLM, build_llm
+from app.multilingual import Multilingual
 from app.retrieval.embeddings import build_embedder
 from app.retrieval.reranker import build_reranker
 from app.retrieval.vectorstore import QdrantStore
@@ -107,7 +108,8 @@ def build_services(settings: Settings, *, embedder=None, llm=None, web_search=No
         fingerprint={k: getattr(settings, k) for k in (
             "llm_provider", "llm_model", "embedding_provider", "embedding_model", "reranker_model", "retrieval_top_k",
             "retrieval_candidates", "min_relevance_score", "extractive_min_score", "min_grounding_score",
-            "verify_llm_answers", "table_calculations", "max_query_rewrites", "redact_contact_pii_in_output")},
+            "verify_llm_answers", "table_calculations", "max_query_rewrites", "redact_contact_pii_in_output",
+            "translation", "translation_languages", "answer_translation_languages", "translation_beams")},
     ) if settings.answer_cache else None
     agent = CopilotAgent(
         store=store,
@@ -132,6 +134,10 @@ def build_services(settings: Settings, *, embedder=None, llm=None, web_search=No
         web_max_results=settings.web_max_results,
         min_grounding=settings.min_grounding_score,
         answer_cache=cache,
+        multilingual=Multilingual(settings.translation_languages,
+                                  answer_languages=settings.answer_translation_languages,
+                                  beams=settings.translation_beams, local_only=settings.translation_offline)
+        if settings.translation else None,
     )
     ingestion = IngestionService(
         db, store, detector, upload_dir=settings.upload_dir, chunk_size=settings.chunk_size_words,

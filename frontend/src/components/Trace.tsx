@@ -13,13 +13,21 @@ const NODE_LABEL: Record<string, string> = {
   output_guard: "Output guardrails",
   answer_cache: "Answer cache",
   cache_store: "Store answer",
+  translate_answer: "Translate answer",
 };
 
 function detail(step: TraceStep): string {
   const s = step as Record<string, unknown>;
   switch (step.node) {
     case "input_guard":
-      return `risk ${s.risk ?? "-"}${s.blocked ? " · BLOCKED" : ""}`;
+      return `risk ${s.risk ?? "-"}${s.blocked ? " · BLOCKED" : ""}${
+        s.translated ? ` · ${s.language} → en: "${s.translated}" (${s.translation_ms} ms, both texts scanned)` : ""
+      }`;
+    case "translate_answer":
+      if (!s.translated) return "kept in English";
+      return s.machine
+        ? `en → ${s.language}${s.kept_english ? ` · ${s.kept_english} line(s) kept in English so no figure changes` : ""}`
+        : `en → ${s.language}: fixed sentences only, facts kept in English`;
     case "route":
       return `${s.route} (${s.mode})${s.reason ? ` – ${s.reason}` : ""}`;
     case "retrieve":

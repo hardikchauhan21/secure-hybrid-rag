@@ -221,11 +221,12 @@ def knowledge_gaps(rows: Iterable[dict], embed, *, threshold: float, user_depart
     asks: dict[str, list[dict]] = defaultdict(list)  # identical questions (case and punctuation aside)
     total = 0
     for r in rows:
-        q = (r.get("query") or "").strip()
+        details = json.loads(r.get("details") or "{}")
+        # a question asked in another language is grouped by its English translation, with the same topic in English
+        q = (details.get("question_en") or r.get("query") or "").strip()
         if not q:
             continue
         total += 1
-        details = json.loads(r.get("details") or "{}")
         asks[_key(q)].append({"q": q, "ts": r["ts"], "user_id": r["user_id"],
                               "departments": details.get("departments")
                               or user_departments.get(r["user_id"] or "", [])})

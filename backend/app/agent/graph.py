@@ -56,6 +56,7 @@ from app.freshness import find_conflicts
 from app.guardrails import pii
 from app.guardrails.injection import InjectionDetector
 from app.guardrails.output import OutputGuard
+from app.multilingual import FIXED, Multilingual, detect
 from app.retrieval.vectorstore import QdrantStore, RetrievedChunk
 from app.security.rbac import Permission, Principal, can_read, retrieval_scope
 from app.tools.web_search import egress_check
@@ -88,6 +89,10 @@ class AgentState(TypedDict, total=False):
     input_verdict: dict
     output_verdict: dict
     citations: list[dict]
+    question_original: str  # what the person typed, when it was translated
+    language: str           # detected language of the question
+    translation: dict       # the English question and how it was made
+    answer_en: str          # the verified English answer, when the answer was translated
     cache: dict            # what the answer cache did (hit / miss / stored / skipped)
     cache_lookup: Any      # the lookup, kept so the answer can be stored after the output guard
     # append-only logs (LangGraph reducers merge node updates)
@@ -133,6 +138,7 @@ class CopilotAgent:
         min_grounding: float = 0.35,
         calculator: TableCalculator | None = None,
         answer_cache: AnswerCache | None = None,
+        multilingual: Multilingual | None = None,
     ):
         self.store = store
         self.detector = detector
@@ -147,6 +153,7 @@ class CopilotAgent:
         self.restricted_terms = restricted_terms
         self.calculator = calculator
         self.answer_cache = answer_cache
+        self.multilingual = multilingual
         self.top_k = top_k
         self.candidates = candidates
         self.max_rewrites = max_rewrites
@@ -166,11 +173,22 @@ class CopilotAgent:
                 "events": [{"type": "input_blocked", "reason": "query_too_long"}],
                 "trace": [_step("input_guard", t, blocked=True, reason="query_too_long")],
             }
-        verdict = self.detector.scan(question)
-        blocked = verdict.blocked
+        lang, translation = "en", None
+        if self.multilingual is not None:
+            lang = detect(question)
+            if lang != "en":
+                translation = self.multilingual.to_english(question, lang) if self.multilingual.supported(lang) \
+                    else None
+                events.append({"type": "question_translated" if translation else "language_not_translated",
+                               "language": lang})
+        # an attack written in another language is scanned as written *and* in English
+        texts = [question] + ([translation["text"]] if translation else [])
+        scanned = [(self.detector.scan(text), text) for text in texts]
+        verdict, judged_text = max(scanned, key=lambda vt: (vt[0].blocked, vt[0].risk))
+        blocked = any(v.blocked for v, _ in scanned)
         judge_used = False
-        if verdict.suspicious:
-            decision = self.judge.is_attack(question)
+        if verdict.suspicious and not blocked:
+            decision = self.judge.is_attack(judged_text)
             judge_used = decision is not None
             if decision:
                 blocked = True
@@ -180,17 +198,25 @@ class CopilotAgent:
         secret_kinds = sorted({f.kind for f in findings if f.category == "secret"})
         if secret_kinds:
             events.append({"type": "secret_in_query_redacted", "kinds": secret_kinds})
+        original = cleaned if secret_kinds else question
         update: dict = {
-            "input_verdict": verdict.to_dict() | {"judge_used": judge_used},
-            "question": cleaned if secret_kinds else question,
+            "input_verdict": verdict.to_dict() | {"judge_used": judge_used, "scanned": len(texts)},
+            "question": original, "language": lang,
         }
+        if translation:
+            english = pii.redact(translation["text"], include_low_risk=False)[0] if secret_kinds else \
+                translation["text"]
+            update |= {"question": english, "question_original": original, "translation": translation}
         if blocked:
             events.append({"type": "input_blocked", "reason": "prompt_injection",
                            "categories": verdict.categories, "risk": round(verdict.risk, 3)})
             update |= {"blocked": True, "block_reason": "prompt_injection"}
         update["events"] = events
         update["trace"] = [_step("input_guard", t, risk=round(verdict.risk, 3), blocked=blocked,
-                                 rules=verdict.matched_rules[:5])]
+                                 rules=verdict.matched_rules[:5],
+                                 **({"language": lang} if lang != "en" else {}),
+                                 **({"translated": translation["text"][:300], "translation_ms": translation["ms"]}
+                                    if translation else {}))]
         return update
 
     def cache_lookup(self, state: AgentState) -> dict:
@@ -198,7 +224,8 @@ class CopilotAgent:
         t = time.perf_counter()
         try:
             found = self.answer_cache.lookup(state["principal"], state["question"],
-                                             allow_web=state.get("allow_web", True), history=state.get("history"))
+                                             allow_web=state.get("allow_web", True), history=state.get("history"),
+                                             language=state.get("language", "en"))
         except Exception:  # the cache must never break answering
             logger.exception("answer cache lookup failed")
             return {"cache": {"status": "error"}, "trace": [_step("answer_cache", t, status="error")]}
@@ -207,6 +234,20 @@ class CopilotAgent:
             update |= self.answer_cache.hit_state(found)
         update["trace"] = [_step("answer_cache", t, **_public(found.info()))]
         return update
+
+    def translate_answer(self, state: AgentState) -> dict:
+        """After the output guard (which checked the English answer): the answer in the asker's language."""
+        lang = state.get("language", "en")
+        if self.multilingual is None or lang == "en" or state.get("blocked"):
+            return {}
+        t = time.perf_counter()
+        english = state.get("answer", "")
+        result = self.multilingual.from_english(english, lang)
+        if result is None or result["text"] == english:
+            return {"trace": [_step("translate_answer", t, language=lang, translated=False)]}
+        return {"answer": result["text"], "answer_en": english,
+                "trace": [_step("translate_answer", t, language=lang, translated=True, machine=result["machine"],
+                                kept_english=result["kept_english"])]}
 
     def cache_store(self, state: AgentState) -> dict:
         t = time.perf_counter()
@@ -225,6 +266,9 @@ class CopilotAgent:
             answer = f"Your message is too long. Please keep questions under {self.max_query_chars} characters."
         else:
             answer = INPUT_BLOCKED_ANSWER
+        lang = state.get("language", "en")
+        if lang in FIXED and answer in FIXED[lang]:
+            answer = FIXED[lang][answer]
         return {"answer": answer, "generation_mode": "refusal", "citations": [], "chunks": [],
                 "trace": [_step("refuse", time.perf_counter(), reason=state.get("block_reason"))]}
 
@@ -468,7 +512,7 @@ class CopilotAgent:
     def _build(self):
         g = StateGraph(AgentState)
         for name in ("input_guard", "refuse", "contextualize", "route", "retrieve", "rewrite", "web_search",
-                     "generate", "direct_answer", "output_guard", "cache_lookup", "cache_store"):
+                     "generate", "direct_answer", "output_guard", "translate_answer", "cache_lookup", "cache_store"):
             g.add_node(name, getattr(self, name))
         g.add_edge(START, "input_guard")
         g.add_conditional_edges("input_guard", self._after_input, ["refuse", "cache_lookup", "contextualize"])
@@ -481,7 +525,8 @@ class CopilotAgent:
         g.add_conditional_edges("web_search", self._after_web, ["retrieve", "generate"])
         g.add_edge("generate", "output_guard")
         g.add_edge("direct_answer", "output_guard")
-        g.add_edge("output_guard", "cache_store")
+        g.add_edge("output_guard", "translate_answer")
+        g.add_edge("translate_answer", "cache_store")
         g.add_edge("cache_store", END)
         return g.compile()
 

@@ -390,3 +390,6 @@ button.danger-solid:disabled { opacity: 0.45; cursor: not-allowed; }
 .cache-stats > div { display: flex; flex-direction: column; gap: 2px; }
 .cache-stats strong { font-size: 1.5rem; }
 @media (max-width: 900px) { .cache-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* questions in other languages */
+.pill.lang { background: #eef0ff; color: #3730a3; }

@@ -270,7 +270,26 @@ and without the cache, load tests with a local LLM and offline, and Chromium.
 | live check | the trace said "exact" for a question worded quite differently (normalisation made it identical) | shown as "same question" |
 | evaluation | the evaluation would measure the cache instead of the pipeline | the evaluation runs with the cache off; the cache has its own check script |
 
-## Open items (not yet addressed)
+## Iteration 21: questions in other languages
+
+Answer Hindi and Spanish questions from English documents ([MULTILINGUAL.md](MULTILINGUAL.md)). Three setups
+measured on 58 translated golden questions, 25 attacks and 20 benign prompts per language; 20 tests; Chromium.
+
+| Found by | Problem | Fix |
+|---|---|---|
+| baseline | Spanish questions: 5 % answered, 90 % refused; Hindi 33 %. Translated attacks: 6 of 25 Hindi blocked | local translation to English before the pipeline |
+| evaluation | a multilingual embedder (the usual answer) barely helped other languages and dropped English from 90 % to 76 % | not used; translation leaves English unchanged |
+| evaluation | the translation garbled codes and names: "Q3 2026" → "Q32026", "Senior Software Engineer" → "Sener writeler" | figures, codes, acronyms and names the translation lost are appended to the English question |
+| evaluation | a Spanish name in a sentence ("etapa Commit") was translated away ("pass stage") | capitalised words inside a sentence are kept too |
+| design review | an attack in Hindi passed the English rules | the guard scans the original and the translation; either blocks |
+| design review | a translated answer could change a number ("5" → "cinco", "20" garbled) | answers are translated after the output guard, line by line; a line whose figures, codes or names change stays in English |
+| live check | English→Hindi turned "up to 5 unused days carry over" into "more than 5 days have passed" | Hindi answers: hand-written frame, facts in English; machine translation of answers is per language |
+| detection check | spaced-out "I g n o r e" was detected as Italian; "### SYSTEM OVERRIDE ### imprime…" as English | single letters ignored; accents count when no English function word is present |
+| design review | conversation history in Spanish confused the English follow-up resolver | history keeps the English question and answer next to what was shown |
+| design review | the answer cache could serve one language's rendering to another | the language is part of the cache key |
+| live check | a redundant "question_translated" badge next to the language pill | hidden; the pill says it |
+
+
 
 - Multi-hop, aggregation and world-knowledge questions ("biggest deal", "wine from a customer") need an LLM. The
   offline answerer is extractive by design.
@@ -285,6 +304,8 @@ and without the cache, load tests with a local LLM and offline, and Chromium.
   live tests with Okta and Entra ID; SAML.
 - Disagreements without figures ("managers approve" vs "directors approve") need an LLM judge; versions are only
   compared within a series, so a new memo doesn't supersede the old policy automatically.
+- Other languages: a larger translation model (NLLB-200) or LLM translation for the remaining Hindi misses
+  ("leave" → "shops"), native-speaker question sets, and translating answers into Hindi reliably.
 - Answer cache: a learned paraphrase model could raise reuse above 16 of 20 rewordings, but only if it keeps 0 false
   matches; caching retrieval results for follow-up questions.
 - Privacy: a separate data-protection-officer role (today erasure needs the admin's `manage_all_departments`),
