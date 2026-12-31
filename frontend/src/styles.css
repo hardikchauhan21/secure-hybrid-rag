@@ -315,6 +315,7 @@ a.button { display: inline-block; text-decoration: none; border: 1px solid var(-
 
 /* document sync */
 .badge.synced { background: #e0f2fe; color: #075985; margin-top: 4px; display: inline-block; }
+.suggestion { margin-top: 6px; padding: 4px 8px; border-radius: 6px; background: #fefce8; color: #713f12; }
 .sync-source { display: grid; gap: 10px; margin-bottom: 12px; }
 .sync-source.disabled { opacity: 0.75; }
 .sync-form { display: grid; gap: 10px; margin-bottom: 12px; }
@@ -397,3 +398,6 @@ button.danger-solid:disabled { opacity: 0.45; cursor: not-allowed; }
 
 /* questions in other languages */
 .pill.lang { background: #eef0ff; color: #3730a3; }
+.row.wrap { flex-wrap: wrap; }
+.warn-text { color: #9a3412; }
+.mentions input[type="checkbox"] { width: auto; }

@@ -1,9 +1,10 @@
 """Do two cited documents disagree? The rules, and the rules plus an LLM judge, on labelled sentence pairs.
 
-``eval/conflict_pairs.jsonl``: 68 pairs, each a statement from one document and one from another, labelled
+``eval/conflict_pairs.jsonl``: 92 pairs, each a statement from one document and one from another, labelled
 ``contradict`` or ``consistent``. The consistent pairs are the hard ones: paraphrases, one side adding detail, two
-cases of one rule ("under 2,000" / "2,000 or more"), other groups of people, other topics. ``dev`` (32) was used to
-write the rules and the judge prompt; ``test`` (36) was written afterwards and run once. The pairs were written by
+cases of one rule ("under 2,000" / "2,000 or more"), other groups of people, other topics. ``dev`` (44) was used to
+write the rules, the judge prompt and the similarity threshold; ``test`` (48) was written before the code it tests
+and run once per version (t37-t48, pairs that share few words, were added for the similarity gate). The pairs were written by
 the project's author (an AI assistant): treat the scores as regression tests, not as a benchmark.
 
 Each pair is scored through ``find_conflicts`` exactly as an answer is: two documents, one sentence each.
@@ -31,13 +32,13 @@ from app.llm.client import OpenAICompatibleLLM
 EVAL = Path(__file__).resolve().parents[1] / "eval"
 
 
-def score(rows: list[dict], llm) -> dict:
+def score(rows: list[dict], llm, embed=None) -> dict:
     tp = fp = fn = tn = 0
     started = time.perf_counter()
     detail = []
     for r in rows:
         chunks = [SimpleNamespace(doc_id="a", title="A", text=r["a"]), SimpleNamespace(doc_id="b", title="B", text=r["b"])]
-        found = find_conflicts(chunks, llm=llm)
+        found = find_conflicts(chunks, llm=llm, embed=embed)
         flagged, gold = bool(found), r["label"] == "contradict"
         tp, fp = tp + (flagged and gold), fp + (flagged and not gold)
         fn, tn = fn + (gold and not flagged), tn + (not gold and not flagged)
@@ -53,18 +54,22 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--llm-url", help="OpenAI-compatible endpoint for the judge (e.g. llama.cpp's llama-server)")
     parser.add_argument("--llm-model", default="qwen2.5-7b-instruct")
-    parser.add_argument("--splits", nargs="+", default=["dev", "test"], choices=["dev", "test"])
+    parser.add_argument("--splits", nargs="+", default=["dev", "test", "test2"], choices=["dev", "test", "test2"])
     parser.add_argument("--out", type=Path, default=EVAL / "results" / "conflicts")
     args = parser.parse_args()
 
     rows = [json.loads(line) for line in (EVAL / "conflict_pairs.jsonl").read_text().splitlines() if line.strip()]
-    setups = {"rules": None}
+    setups: dict[str, tuple] = {"rules": (None, None)}
     if args.llm_url:
-        setups[f"rules+judge ({args.llm_model})"] = OpenAICompatibleLLM(
-            provider="local", base_url=args.llm_url, api_key="", model=args.llm_model, fast_model=args.llm_model,
-            timeout=120)
-    results = {name: {split: score([r for r in rows if r["split"] == split], llm) for split in args.splits}
-               for name, llm in setups.items()}
+        from app.retrieval.embeddings import FastEmbedEmbedder
+
+        llm = OpenAICompatibleLLM(provider="local", base_url=args.llm_url, api_key="", model=args.llm_model,
+                                  fast_model=args.llm_model, timeout=120)
+        setups[f"rules+judge ({args.llm_model}), shared words"] = (llm, None)
+        setups[f"rules+judge ({args.llm_model}), shared words or meaning"] = (
+            llm, FastEmbedEmbedder().embed_documents)
+    results = {name: {split: score([r for r in rows if r["split"] == split], llm, embed) for split in args.splits}
+               for name, (llm, embed) in setups.items()}
 
     args.out.mkdir(parents=True, exist_ok=True)
     name = "conflicts" + ("_" + args.llm_model if args.llm_url else "_rules")

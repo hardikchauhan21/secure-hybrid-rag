@@ -19,10 +19,12 @@ from app.api.schemas import (
     LogoutResponse,
     RestrictedTermIn,
     SessionResponse,
+    Supersede,
     UserOut,
 )
 from app.ingestion.parsers import UnsupportedDocument
 from app.ingestion.pipeline import DuplicateDocument, VersionConflict
+from app.privacy import DOCUMENT_TYPES
 from app.security.auth import AuthError, principal_from_user
 from app.security.oidc import TRANSACTION_SECONDS, SSOError
 from app.security.rbac import DEPARTMENTS, Classification, Permission, Principal, can_manage, can_read
@@ -224,7 +226,7 @@ def sso_backchannel_logout(request: Request, logout_token: str = Form("", max_le
 # ------------------------------------------------------------------- documents
 def _doc_out(principal: Principal, services: Services, d: dict) -> DocumentOut:
     manage = can_manage(principal, d["department"], d["classification"])
-    fields = {k: d[k] for k in DocumentOut.model_fields if k in d and k not in ("review_by",)}
+    fields = {k: d[k] for k in DocumentOut.model_fields if k in d and k not in ("review_by", "suggested_replaces")}
     return DocumentOut(**fields, can_delete=principal.has(Permission.DELETE) and manage, can_manage=manage,
                        effective_date=freshness.iso_date(d.get("effective_at")),
                        review_by=freshness.iso_date(d.get("review_by")),
@@ -260,7 +262,15 @@ def list_documents(principal: Principal = Depends(get_principal),
                    services: Services = Depends(get_services)) -> list[DocumentOut]:
     docs = [d for d in services.db.list_documents() if can_read(principal, d["department"], d["classification"])]
     synced = services.db.sync_source_of([d["id"] for d in docs])
-    return [_doc_out(principal, services, d).model_copy(update={"synced_from": synced.get(d["id"])}) for d in docs]
+    by_id = {d["id"]: d for d in docs}  # current and readable: a suggestion never names a document you can't read
+    return [_doc_out(principal, services, d).model_copy(update={
+        "synced_from": synced.get(d["id"]),
+        "suggested_replaces": _suggestion(by_id, d)}) for d in docs]
+
+
+def _suggestion(readable: dict[str, dict], d: dict) -> dict | None:
+    target = readable.get(d.get("suggested_replaces") or "")
+    return {k: target[k] for k in ("id", "title", "version")} if target else None
 
 
 @docs_router.post("", response_model=IngestResponse, status_code=201)
@@ -274,11 +284,14 @@ def upload_document(
     change_note: str | None = Form(default=None, max_length=500),
     effective_date: str | None = Form(default=None, max_length=10),
     review_by: str | None = Form(default=None, max_length=10),
+    doc_type: str | None = Form(default=None, max_length=20),
     principal: Principal = Depends(require(Permission.UPLOAD)),
     services: Services = Depends(get_services),
 ) -> IngestResponse:
     if department not in DEPARTMENTS:
         raise HTTPException(422, f"department must be one of {list(DEPARTMENTS)}")
+    if doc_type and doc_type not in DOCUMENT_TYPES:
+        raise HTTPException(422, f"doc_type must be one of {list(DOCUMENT_TYPES)}")
     try:
         level = Classification.parse(classification)
     except ValueError as exc:
@@ -301,7 +314,7 @@ def upload_document(
         result = services.ingestion.ingest(file.filename or "upload", data, department=department,
                                            classification=level.label, uploaded_by=principal.email, title=title,
                                            replaces=replaces or None, change_note=change_note,
-                                           effective_at=effective_at, review_by=review_at)
+                                           effective_at=effective_at, review_by=review_at, doc_type=doc_type or None)
     except (DuplicateDocument, VersionConflict) as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
     except (UnsupportedDocument, ValueError) as exc:
@@ -363,11 +376,48 @@ def restore_version(doc_id: str, request: Request, principal: Principal = Depend
     return _doc_out(principal, services, restored)
 
 
+@docs_router.post("/{doc_id}/supersede", response_model=DocumentOut)
+def supersede_document(doc_id: str, body: Supersede, request: Request,
+                       principal: Principal = Depends(require(Permission.UPLOAD)),
+                       services: Services = Depends(get_services)) -> DocumentOut:
+    """Make this document the next version of ``replaces`` (typically after it said "this memo replaces …")."""
+    new, old = _readable_doc(principal, services, doc_id), _readable_doc(principal, services, body.replaces)
+    for d in (new, old):
+        if not can_manage(principal, d["department"], d["classification"]):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "You cannot manage this document")
+        _not_synced(services, d["id"])
+    try:
+        updated = services.ingestion.supersede(doc_id, body.replaces)
+    except VersionConflict as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    services.db.audit("document_superseded", user_id=principal.user_id, user_email=principal.email,
+                      request_id=getattr(request.state, "request_id", None), doc_ids=[doc_id, body.replaces],
+                      details={"title": updated["title"], "replaced": old["title"], "version": updated["version"],
+                               "suggested": new.get("suggested_replaces") == body.replaces})
+    return _doc_out(principal, services, updated)
+
+
+@docs_router.post("/{doc_id}/suggestion/dismiss", status_code=204)
+def dismiss_suggestion(doc_id: str, request: Request, principal: Principal = Depends(require(Permission.UPLOAD)),
+                       services: Services = Depends(get_services)) -> Response:
+    doc = _readable_doc(principal, services, doc_id)
+    if not can_manage(principal, doc["department"], doc["classification"]):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "You cannot manage this document")
+    if doc.get("suggested_replaces"):
+        services.db.set_suggested_replaces(doc_id, None)
+        services.db.audit("replacement_suggestion_dismissed", user_id=principal.user_id,
+                          user_email=principal.email, request_id=getattr(request.state, "request_id", None),
+                          doc_ids=[doc_id, doc["suggested_replaces"]], details={"title": doc["title"]})
+    return Response(status_code=204)
+
+
 @docs_router.patch("/{doc_id}", response_model=DocumentOut)
 def set_document_dates(doc_id: str, body: DocumentDates, request: Request,
                        principal: Principal = Depends(require(Permission.UPLOAD)),
                        services: Services = Depends(get_services)) -> DocumentOut:
-    """Set or clear the date on the document and its review date."""
+    """Set or clear the date on the document and its review date; set its type (for retention rules)."""
     doc = _readable_doc(principal, services, doc_id)
     if not can_manage(principal, doc["department"], doc["classification"]):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "You cannot manage this document")
@@ -376,12 +426,16 @@ def set_document_dates(doc_id: str, body: DocumentDates, request: Request,
         fields["effective_at"] = _date(body.effective_date, "effective_date")
     if "review_by" in body.model_fields_set:
         fields["review_by"] = _date(body.review_by, "review_by")
+    if body.doc_type is not None:
+        if body.doc_type not in DOCUMENT_TYPES:
+            raise HTTPException(422, f"doc_type must be one of {list(DOCUMENT_TYPES)}")
+        fields["doc_type"] = body.doc_type
     if not fields:
         raise HTTPException(422, "Nothing to change")
     services.db.update_document_dates(doc_id, **fields)
     services.db.audit("document_dates", user_id=principal.user_id, user_email=principal.email,
                       request_id=getattr(request.state, "request_id", None), doc_ids=[doc_id],
-                      details={k: freshness.iso_date(v) for k, v in fields.items()})
+                      details={k: v if k == "doc_type" else freshness.iso_date(v) for k, v in fields.items()})
     return _doc_out(principal, services, services.db.get_document(doc_id))
 
 

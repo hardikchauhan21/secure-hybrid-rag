@@ -140,6 +140,9 @@ def build_services(settings: Settings, *, embedder=None, llm=None, web_search=No
                                   beams=settings.translation_beams, local_only=settings.translation_offline)
         if settings.translation else None,
         conflict_llm=llm if settings.conflict_judge else None,
+        # hashed vectors don't measure meaning: with them only shared words bring a pair to the judge
+        conflict_embed=embedder.embed_documents if settings.conflict_judge and llm is not None
+        and settings.embedding_provider != "hash" else None,
     )
     ingestion = IngestionService(
         db, store, detector, upload_dir=settings.upload_dir, chunk_size=settings.chunk_size_words,

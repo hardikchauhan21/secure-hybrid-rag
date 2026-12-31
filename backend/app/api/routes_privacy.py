@@ -7,7 +7,7 @@ import json
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from app import privacy
+from app import privacy, redaction
 from app.api.deps import get_principal, get_services, require
 from app.security.rbac import Permission, Principal
 from app.services import Services
@@ -26,6 +26,8 @@ class Policy(BaseModel):
     audit_days: int = Field(ge=0, le=36500)
     document_days: int = Field(0, ge=0, le=36500)
     department_document_days: dict[str, int] = Field(default_factory=dict)
+    classification_document_days: dict[str, int] = Field(default_factory=dict)
+    type_document_days: dict[str, int] = Field(default_factory=dict)
     superseded_days: int = Field(0, ge=0, le=36500)
 
 
@@ -52,6 +54,18 @@ class EraseBody(BaseModel):
     dry_run: bool = False
     confirm_email: str | None = Field(default=None, max_length=320)  # required to erase
     reference: str | None = Field(default=None, max_length=200)      # the request or ticket it answers
+
+
+class MentionsBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    terms: list[str] = Field(default_factory=list, max_length=redaction.MAX_TERMS)  # names, email addresses
+    user_id: str | None = Field(default=None, max_length=64)  # adds this person's name and email
+
+
+class RedactBody(MentionsBody):
+    doc_ids: list[str] = Field(default_factory=list, max_length=500)  # current document ids, from the preview
+    conversations: bool = True
+    reference: str | None = Field(default=None, max_length=200)
 
 
 def _bad(exc: privacy.PrivacyError) -> HTTPException:
@@ -143,7 +157,9 @@ def documents(_: Principal = Depends(admin), services: Services = Depends(get_se
     synced = services.db.sync_source_of([d["id"] for d in docs])
     return [{"id": d["id"], "title": d["title"], "department": d["department"],
              "classification": d["classification"], "versions": d["versions"], "uploaded_at": d["created_at"],
-             "synced": d["id"] in synced, "keep_days": privacy.document_days_for(policy, d["department"])}
+             "synced": d["id"] in synced, "doc_type": d.get("doc_type"),
+             **dict(zip(("keep_days", "rule"), privacy.document_rule(policy, d["department"], d["classification"],
+                                                                    d.get("doc_type")), strict=True))}
             for d in sorted(docs, key=lambda d: d["created_at"])]
 
 
@@ -205,6 +221,32 @@ def erase_user(user_id: str, body: EraseBody, principal: Principal = Depends(adm
     try:
         return privacy.erase_user(services, user_id, actor=_actor(principal), reference=body.reference,
                                   dry_run=body.dry_run)
+    except privacy.PrivacyError as exc:
+        raise _bad(exc) from exc
+
+
+@router.post("/mentions")
+def find_mentions(body: MentionsBody, principal: Principal = Depends(admin),
+                  services: Services = Depends(get_services)) -> dict:
+    """Where a person is named inside documents and conversations: titles and counts, never the text."""
+    try:
+        terms = redaction.terms_for(services, body.terms, body.user_id)
+        found = redaction.find_mentions(services, terms)
+    except privacy.PrivacyError as exc:
+        raise _bad(exc) from exc
+    services.db.audit("mentions_searched", user_id=principal.user_id, user_email=principal.email,
+                      details={"subject_id": body.user_id, "terms": len(terms), "documents": len(found["documents"])})
+    return found
+
+
+@router.post("/mentions/redact")
+def redact_mentions(body: RedactBody, principal: Principal = Depends(admin),
+                    services: Services = Depends(get_services)) -> dict:
+    """Replace the person's name with [redacted] in these documents (every version) and in conversations."""
+    try:
+        terms = redaction.terms_for(services, body.terms, body.user_id)
+        return redaction.redact_mentions(services, terms, body.doc_ids, conversations=body.conversations,
+                                         actor=_actor(principal), subject_id=body.user_id, reference=body.reference)
     except privacy.PrivacyError as exc:
         raise _bad(exc) from exc
 

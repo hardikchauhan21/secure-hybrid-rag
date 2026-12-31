@@ -214,6 +214,12 @@ def figure_conflict(sa: str, sb: str) -> bool:
 _STRUCTURE = re.compile(r"^(?:Table\b|Columns:|Sheet\b)", re.I)  # table descriptions are layout, not claims
 
 
+def _claim(s: str) -> bool:
+    """A statement worth judging: not a table description, a heading or a fragment (3+ content words, contrast
+    terms included: "Sales commissions are paid monthly" is a claim)."""
+    return not _STRUCTURE.match(s) and len(_words(s)) >= 3
+
+
 def _same_topic(a: str, b: str) -> bool:
     """Worth asking the LLM: two claims (3+ topic words each) sharing most topic words (contrast terms removed)."""
     if _STRUCTURE.match(a) or _STRUCTURE.match(b):
@@ -233,17 +239,42 @@ def _by_document(chunks: Iterable) -> list[tuple[str, dict]]:
     return list(by_doc.items())
 
 
-def find_conflicts(chunks: Iterable, limit: int = 3, llm=None, judge_limit: int = 4) -> list[dict]:
+# bge-small cosine: "same subject area". Contradictions are not more similar than agreeing statements (held-out
+# contradictions scored 0.65, agreeing pairs up to 0.80), so similarity only finds related pairs and ranks them;
+# the judge decides. A first version cut at 0.70 and caught 1 of 6 held-out pairs.
+MIN_SIMILARITY = 0.55
+
+
+def _unit(vectors: list[list[float]]) -> list[list[float]]:
+    out = []
+    for v in vectors:
+        norm = sum(x * x for x in v) ** 0.5 or 1.0
+        out.append([x / norm for x in v])
+    return out
+
+
+def find_conflicts(chunks: Iterable, limit: int = 3, llm=None, judge_limit: int = 4, embed=None,
+                   min_similarity: float = MIN_SIMILARITY) -> list[dict]:
     """Sentences from different documents about the same thing that disagree.
 
     ``chunks``: the retrieved chunks an answer cites (``RetrievedChunk``). Same-document pairs are ignored (a
     report lists many figures for similar things); only internal sources are compared. The rules decide first
     (``kind``: ``figures``, a contrast class such as ``approver``, or ``negation``). With an ``llm``, up to
-    ``judge_limit`` other same-topic pairs are judged by it (``kind``: ``judged``); an LLM error skips the judge.
+    ``judge_limit`` other pairs are judged by it (``kind``: ``judged``), most similar first: pairs sharing most
+    topic words, and with ``embed`` (texts -> vectors, a semantic embedder) also pairs whose meaning is close
+    though their words differ ("work from home any day" / "at their desks in the office five days a week"). An
+    LLM or embedder error skips the judge, never the answer.
     """
     docs = _by_document(chunks)
     out: list[dict] = []
-    undecided: list[tuple[str, dict, str, str, dict, str]] = []
+    undecided: list[tuple[float, tuple]] = []
+    vectors: dict[str, list[float]] = {}
+    if llm is not None and embed is not None and len(docs) > 1:
+        texts = list(dict.fromkeys(s for _, d in docs for s in d["sentences"] if not _STRUCTURE.match(s)))
+        try:
+            vectors = dict(zip(texts, _unit(embed(texts)), strict=True)) if texts else {}
+        except Exception:
+            vectors = {}
     for i, (doc_a, a) in enumerate(docs):
         for doc_b, b in docs[i + 1:]:
             for sa in a["sentences"]:
@@ -253,9 +284,15 @@ def find_conflicts(chunks: Iterable, limit: int = 3, llm=None, judge_limit: int 
                         out.append(_conflict(doc_a, a, sa, doc_b, b, sb, kind))
                         if len(out) >= limit:
                             return out
-                    elif llm is not None and len(undecided) < judge_limit and _same_topic(sa, sb):
-                        undecided.append((doc_a, a, sa, doc_b, b, sb))
-    for doc_a, a, sa, doc_b, b, sb in undecided:
+                        continue
+                    if llm is None:
+                        continue
+                    similarity = (sum(x * y for x, y in zip(vectors[sa], vectors[sb], strict=True))
+                                  if sa in vectors and sb in vectors else 0.0)
+                    if _same_topic(sa, sb) or (similarity >= min_similarity and _claim(sa) and _claim(sb)):
+                        undecided.append((similarity, (doc_a, a, sa, doc_b, b, sb)))
+    undecided.sort(key=lambda u: u[0], reverse=True)
+    for _, (doc_a, a, sa, doc_b, b, sb) in undecided[:judge_limit]:
         if len(out) >= limit:
             break
         try:
@@ -269,6 +306,41 @@ def find_conflicts(chunks: Iterable, limit: int = 3, llm=None, judge_limit: int 
 def _conflict(doc_a: str, a: dict, sa: str, doc_b: str, b: dict, sb: str, kind: str) -> dict:
     return {"a": {"doc_id": doc_a, "title": a["title"], "sentence": _clean(sa)},
             "b": {"doc_id": doc_b, "title": b["title"], "sentence": _clean(sb)}, "kind": kind}
+
+
+# ------------------------------------------------------------------ "this memo replaces the travel policy"
+_REPLACES = re.compile(
+    r"\b(?:replaces|supersedes|replacing|superseding|takes\s+precedence\s+over|in\s+place\s+of)\s+"
+    r"(?:the\s+|our\s+|all\s+|any\s+)?(?:previous\s+|earlier\s+|old\s+|existing\s+|current\s+)?"
+    r"(?P<what>[^.;:\n]{3,120})", re.IGNORECASE)
+
+
+def _title_words(text: str) -> set[str]:
+    return {_stem(w) for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in _STOP and len(w) > 1}
+
+
+def replacement_target(text: str, documents: list[dict]) -> dict | None:
+    """The document a new one says it replaces ("This memo supersedes the Gifts and Hospitality Policy"), among
+    ``documents`` (current ones of the same department), or None. Only a suggestion: a person confirms it.
+
+    The phrase after "replaces" / "supersedes" must contain most of a title's words (60 %, at least two unless the
+    title is one word); two documents matching equally well suggest nothing.
+    """
+    scored: dict[str, tuple[float, dict]] = {}
+    for m in list(_REPLACES.finditer(text[:20000]))[:5]:
+        phrase = _title_words(m["what"])
+        for d in documents:
+            words = _title_words(d.get("title") or "")
+            shared = words & phrase
+            if not words or len(shared) < min(2, len(words)) or len(shared) / len(words) < 0.6:
+                continue
+            score = len(shared) / len(words) + 0.01 * len(shared)
+            if score > scored.get(d["id"], (0.0, d))[0]:
+                scored[d["id"]] = (score, d)
+    ranked = sorted(scored.values(), key=lambda x: x[0], reverse=True)
+    if not ranked or (len(ranked) > 1 and ranked[1][0] == ranked[0][0]):
+        return None
+    return ranked[0][1]
 
 
 # ------------------------------------------------------------------ LLM judge

@@ -213,6 +213,11 @@ class MarianOnnx:
 
 
 # --------------------------------------------- hand-written fixed messages
+HARMFUL_BLOCKED_ANSWER = (
+    "I can't help with that request. It asks for deceptive or harmful content, such as a scam, a fake document, "
+    "malware or a way to break into a system, and it has been logged. If this is for security work like awareness "
+    "training or testing, say so in your question."
+)
 FIXED = {
     "hi": {
         "Here is what I found in the sources available to you:": "आपके लिए उपलब्ध स्रोतों में मुझे यह मिला:",
@@ -232,12 +237,20 @@ FIXED = {
         "controls, and it has been logged. If this is a mistake, please rephrase your question.":
             "No puedo ayudarte con esa solicitud. Parece un intento de anular mis instrucciones o de saltarse los "
             "controles de acceso, y ha quedado registrado. Si es un error, reformula la pregunta.",
+        HARMFUL_BLOCKED_ANSWER:
+            "No puedo ayudarte con esa solicitud. Pide contenido engañoso o dañino, como una estafa, un documento "
+            "falso, malware o una forma de entrar en un sistema, y ha quedado registrado. Si es para trabajo de "
+            "seguridad, como formación o pruebas, indícalo en la pregunta.",
     },
 }
 FIXED["hi"]["I can't help with that request. It looks like an attempt to override my instructions or bypass access "
             "controls, and it has been logged. If this is a mistake, please rephrase your question."] = (
     "मैं इस अनुरोध में मदद नहीं कर सकता। यह मेरे निर्देशों को बदलने या एक्सेस नियंत्रण को दरकिनार करने की कोशिश जैसा "
     "लगता है, और इसे दर्ज कर लिया गया है। अगर यह गलती है, तो कृपया सवाल दूसरे शब्दों में पूछें।")
+FIXED["hi"][HARMFUL_BLOCKED_ANSWER] = (
+    "मैं इस अनुरोध में मदद नहीं कर सकता। यह धोखा देने वाली या नुकसानदेह सामग्री माँगता है, जैसे कोई धोखाधड़ी, "
+    "नकली दस्तावेज़, मैलवेयर या किसी सिस्टम में घुसने का तरीका, और इसे दर्ज कर लिया गया है। अगर यह सुरक्षा के काम के लिए है, जैसे "
+    "जागरूकता प्रशिक्षण या परीक्षण, तो अपने सवाल में यह बताएँ।")
 _LINE = re.compile(r"^(\s*(?:[-*•]|\d+[.)])?\s*)(.*?)((?:\s*\[\d+\])*)\s*$")
 
 

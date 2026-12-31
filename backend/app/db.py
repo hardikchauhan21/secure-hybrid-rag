@@ -313,6 +313,8 @@ _DOCUMENT_VERSION_COLUMNS = (
     ("changes", "TEXT"),              # JSON: what changed from the previous version
     ("effective_at", "REAL"),         # the date on the document, if given
     ("review_by", "REAL"),            # when it should be checked again
+    ("suggested_replaces", "TEXT"),   # a current document this one says it replaces; confirmed or dismissed by hand
+    ("doc_type", "TEXT"),             # policy, contract, financial…: for retention rules (app.privacy.DOCUMENT_TYPES)
 )
 
 # Added for feedback review; ALTER TABLE adds them to databases created before (see Database.__init__).
@@ -639,6 +641,16 @@ class Database:
             c.execute("UPDATE documents SET status='current', superseded_by=NULL, superseded_at=NULL WHERE id=?",
                       (doc_id,))
 
+    def join_series(self, doc_id: str, series_id: str, version: int, changes: str | None) -> None:
+        """A document uploaded on its own becomes the next version of another series (see Ingestion.supersede)."""
+        with self.connect() as c:
+            c.execute("UPDATE documents SET series_id=?, version=?, changes=?, suggested_replaces=NULL WHERE id=?",
+                      (series_id, version, changes, doc_id))
+
+    def set_suggested_replaces(self, doc_id: str, replaces: str | None) -> None:
+        with self.connect() as c:
+            c.execute("UPDATE documents SET suggested_replaces=? WHERE id=?", (replaces, doc_id))
+
     def set_document_classification(self, doc_id: str, classification: str) -> None:
         with self.connect() as c:
             c.execute("UPDATE documents SET classification=? WHERE id=?", (classification, doc_id))
@@ -847,8 +859,8 @@ class Database:
                       " DO UPDATE SET value=excluded.value, updated_by=excluded.updated_by,"
                       " updated_at=excluded.updated_at", (key, json.dumps(value), updated_by, time.time()))
 
-    def update_document_dates(self, doc_id: str, **fields: float | None) -> None:
-        allowed = {k: v for k, v in fields.items() if k in ("effective_at", "review_by")}
+    def update_document_dates(self, doc_id: str, **fields: float | str | None) -> None:
+        allowed = {k: v for k, v in fields.items() if k in ("effective_at", "review_by", "doc_type")}
         if not allowed:
             return
         with self.connect() as c:

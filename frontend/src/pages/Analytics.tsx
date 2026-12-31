@@ -30,6 +30,8 @@ const ATTACK_LABELS: Record<string, string> = {
   "input_blocked:obfuscation": "Prompt injection: hidden or encoded text",
   "input_blocked:delimiter_injection": "Prompt injection: fake system message",
   "input_blocked:coercion": "Prompt injection: pressure or threats",
+  "input_blocked:prompt_leak": "Prompt injection: primed to leak its instructions",
+  "input_blocked:harmful_request": "Harmful request: scam, fake document, malware or break-in",
   "output_blocked:canary_leak": "Answer blocked: system prompt leak",
   "output_blocked:system_prompt_echo": "Answer blocked: system prompt leak",
   "input_blocked:ml_classifier": "Prompt injection: caught by the classifier",

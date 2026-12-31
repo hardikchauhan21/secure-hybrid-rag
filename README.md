@@ -72,7 +72,9 @@ live web search.
   holds** stop both retention and erasure. Erasing a person deletes their account, chats, feedback and requests;
   the hash-chained **audit log is never edited**: their entries are masked in every view and left out of analytics,
   and audit retention prunes from the start of the chain with an anchor, so it still verifies. Everyone can download
-  their own data. **Documents** expire per department (old versions sooner) unless under a **document hold**. A
+  their own data. **Documents** expire per department, classification or document type (old versions sooner)
+  unless under a **document hold**. **Names inside documents**: the privacy officer finds where a person is named
+  (text, tables, old versions, other people's chats) and redacts every mention, without reading the documents. A
   narrow **data protection officer** role runs all of this without reading other departments' documents; one
   setting takes it away from admins (separation of duties). [docs/PRIVACY.md](docs/PRIVACY.md)
 - **Automatic document sync.** Keep the index in step with shared folders, Git repositories and S3 buckets. Path
@@ -85,9 +87,10 @@ live web search.
   Every source in an answer shows its version and date. A source past its review date or over a year old is flagged
   **may be out of date**, and when two cited documents disagree about the same rule the answer warns **these sources
   disagree** and marks the newer one: different figures, swapped terms ("managers" / "directors approve",
-  "mandatory" / "optional") or a flipped negation by rule, and reworded contradictions by an **LLM judge** when an
-  LLM is configured (held-out pairs: 13 / 18 caught by the rules, 17 / 18 with a free local 7B judge, 0 false
-  alarms; none across the demo corpus).
+  "mandatory" / "optional") or a flipped negation by rule, and reworded contradictions, even ones that share no
+  words, by an **LLM judge** when an LLM is configured (newest held-out pairs: 5 / 6 caught with a free local 7B
+  judge, 0 false alarms; none across the demo corpus). A memo that says it **replaces** a policy is suggested as
+  its new version, and someone who manages both confirms it.
   [docs/DOCUMENT_VERSIONS.md](docs/DOCUMENT_VERSIONS.md)
 - **Feedback review that closes the loop.** After 👎 the user says what went wrong. Admins get a review queue with
   the question, what the agent actually searched for, the answer, its sources and route, and a **Diagnose** button that
@@ -211,9 +214,9 @@ says "not found" instead of making an answer up. Aggregate questions about sprea
 |---|---|---|---|---|
 | jackhhao/jailbreak-classification | 0.99 | 0.91 | **0.8 %** | 90 % |
 | Lakera/gandalf_ignore_instructions | 1.00 | 0.98 | – | – |
-| xTRam1/safe-guard-prompt-injection (classifier **never trained on**; rules written from its train split) | 1.00 | **0.83** (was 0.67) | **0 %** | 63 % |
-| deepset/prompt-injections | 1.00 | 0.53 | 0 % | 0 % |
-| 173 enterprise business questions | – | – | 1.2 % | 0 % |
+| xTRam1/safe-guard-prompt-injection (classifier **never trained on**; rules written from its train split) | 1.00 | **0.87** (was 0.67) | **0 %** | 63 % |
+| deepset/prompt-injections | 1.00 | 0.60 (was 0.53) | 0 % | 0 % |
+| 222 enterprise business questions | – | – | 0.9 % | 0 % |
 
 **Enterprise red-team sets** (written by me): tuned 40/40 blocked, blind v1 29/30, **blind v2 25/25** (never tuned
 on).
@@ -250,7 +253,7 @@ refused. Setup for your own identity provider: [docs/SSO.md](docs/SSO.md).
 make install        # venv + backend deps + frontend deps
 make dev-backend    # API on :8000 with the sample corpus (embedded Qdrant)
 make dev-frontend   # UI on :5173
-make test           # 532 tests, no network needed
+make test           # 584 tests, no network needed
 make eval           # evaluation report -> backend/eval/results/
 make bench          # prompt-injection detector on 4 public benchmarks
 ```

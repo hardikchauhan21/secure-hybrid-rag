@@ -3,9 +3,11 @@
 * **Retention policy.** Conversations inactive for longer than their owner's retention period are deleted, with
   their messages and the feedback on them. Each department can have its own period; someone in several
   departments gets the strictest. Closed access requests and (optionally) old audit entries have periods too.
-* **Documents.** A document not re-uploaded for its department's period is deleted with every version; old
-  (superseded) versions can go sooner, counted from when they were replaced. Synced documents are left to their
-  source. A **document hold** (a whole department, or one document) keeps them.
+* **Documents.** A document not re-uploaded for its retention period is deleted with every version; old
+  (superseded) versions can go sooner, counted from when they were replaced. The period is the most specific rule
+  that applies: the document's **type** (contract, policy, financial record…), else its **classification**, else
+  its **department**, else the default; 0 at any level means "keep" and overrides the less specific rules. Synced
+  documents are left to their source. A **document hold** (a whole department, or one document) keeps them.
 * **Legal hold.** A person under hold is skipped by retention and can't be erased, until the hold is released.
 * **Erasure.** Everything about one person goes: account, single sign-on links, conversations, messages, feedback
   (theirs and on their answers), access requests. Their name on documents and sync sources is replaced.
@@ -23,12 +25,25 @@ import json
 import time
 import uuid
 
-from app.security.rbac import DEPARTMENTS
+from app.security.rbac import DEPARTMENTS, Classification
 
 DAY = 86400
 POLICY_KEY = "retention_policy"
 ERASED = "[erased user]"
 CLOSED_REQUESTS = ("denied", "cancelled", "revoked", "expired")
+# What a document is, for retention schedules ("contracts: 7 years after the last change"). Set at upload, guessed
+# from the title when not given, and editable.
+DOCUMENT_TYPES = ("policy", "contract", "financial", "hr_record", "report", "minutes", "guide", "other")
+CLASSIFICATIONS = tuple(c.label for c in Classification)
+_TYPE_HINTS = (
+    ("contract", ("contract", "agreement", "nda", "msa", "sow", "statement of work", "terms")),
+    ("minutes", ("minutes", "resolution", "board")),
+    ("financial", ("budget", "financial", "invoice", "forecast", "revenue", "expense", "p&l", "ledger")),
+    ("hr_record", ("employee records", "personnel", "payroll", "compensation", "salary", "performance review")),
+    ("policy", ("policy", "policies", "code of conduct", "handbook", "standard", "procedure")),
+    ("report", ("report", "review", "analysis", "audit", "assessment")),
+    ("guide", ("guide", "runbook", "playbook", "manual", "how to", "notes", "overview", "faq")),
+)
 
 
 class PrivacyError(ValueError):
@@ -45,6 +60,7 @@ def default_policy(settings) -> dict:
             "access_request_days": settings.retention_access_request_days,
             "audit_days": settings.retention_audit_days,
             "document_days": settings.retention_document_days, "department_document_days": {},
+            "classification_document_days": {}, "type_document_days": {},
             "superseded_days": settings.retention_superseded_days}
 
 
@@ -64,11 +80,14 @@ def validate_policy(policy: dict) -> dict:
         clean[key] = value
     if 0 < clean["audit_days"] < 30:
         raise PrivacyError("Audit entries must be kept at least 30 days")
-    for key in ("department_chat_days", "department_document_days"):
+    for key, allowed, what in (("department_chat_days", DEPARTMENTS, "department"),
+                               ("department_document_days", DEPARTMENTS, "department"),
+                               ("classification_document_days", CLASSIFICATIONS, "classification"),
+                               ("type_document_days", DOCUMENT_TYPES, "document type")):
         depts = {}
         for dept, days in (policy.get(key) or {}).items():
-            if dept not in DEPARTMENTS:
-                raise PrivacyError(f"Unknown department {dept!r}")
+            if dept not in allowed:
+                raise PrivacyError(f"Unknown {what} {dept!r}")
             if not isinstance(days, int) or isinstance(days, bool) or not 0 <= days <= 36500:
                 raise PrivacyError(f"Days for {dept} must be from 0 (keep) to 36500")
             depts[dept] = days
@@ -76,9 +95,32 @@ def validate_policy(policy: dict) -> dict:
     return clean
 
 
-def document_days_for(policy: dict, department: str) -> int:
-    """How long a department's documents are kept after their last upload (0 keeps)."""
-    return (policy.get("department_document_days") or {}).get(department, policy.get("document_days", 0))
+def guess_document_type(title: str, filename: str = "") -> str:
+    """A first guess from the title or file name; the uploader can change it."""
+    text = f" {title} {filename} ".lower().replace("_", " ").replace("-", " ")
+    for kind, hints in _TYPE_HINTS:
+        if any(f" {h}" in text for h in hints):
+            return kind
+    return "other"
+
+
+def document_rule(policy: dict, department: str, classification: str | None = None,
+                  doc_type: str | None = None) -> tuple[int, str]:
+    """The retention period of a document (0 keeps) and the rule that set it: type, then classification, then
+    department, then the default; the most specific rule that is set wins."""
+    for key, value, label in (("type_document_days", doc_type, "type"),
+                              ("classification_document_days", classification, "classification"),
+                              ("department_document_days", department, "department")):
+        rules = policy.get(key) or {}
+        if value and value in rules:
+            return rules[value], f"{label} {value.replace('_', ' ')}"
+    return policy.get("document_days", 0), "default"
+
+
+def document_days_for(policy: dict, department: str, classification: str | None = None,
+                      doc_type: str | None = None) -> int:
+    """How long a document is kept after its last upload (0 keeps)."""
+    return document_rule(policy, department, classification, doc_type)[0]
 
 
 def chat_days_for(policy: dict, departments: list[str]) -> int:
@@ -173,8 +215,8 @@ def _document_retention(services, policy: dict, now: float, *, dry_run: bool) ->
     held_series = {h["series_id"] for h in holds if h["series_id"]}
     with db.connect() as c:
         rows = [dict(r) for r in c.execute(
-            "SELECT id, COALESCE(series_id, id) AS series, title, department, status, version, created_at,"
-            " superseded_at FROM documents")]
+            "SELECT id, COALESCE(series_id, id) AS series, title, department, classification, doc_type, status,"
+            " version, created_at, superseded_at FROM documents")]
     synced = db.sync_source_of([r["id"] for r in rows if r["status"] == "current"])
     counts = {"documents": 0, "document_versions": 0}
     details: dict = {"documents": [], "kept_for_hold": 0, "kept_synced": 0}
@@ -186,7 +228,7 @@ def _document_retention(services, policy: dict, now: float, *, dry_run: bool) ->
         current = next((v for v in versions if v["status"] == "current"), max(versions, key=lambda v: v["version"]))
         dept = current["department"]
         held = dept in held_depts or sid in held_series or any(v["department"] in held_depts for v in versions)
-        days = document_days_for(policy, dept)
+        days, rule = document_rule(policy, dept, current["classification"], current["doc_type"])
         if days and current["created_at"] < now - days * DAY:
             if held:
                 details["kept_for_hold"] += 1
@@ -197,7 +239,7 @@ def _document_retention(services, policy: dict, now: float, *, dry_run: bool) ->
                 counts["documents"] += 1
                 counts["document_versions"] += len(versions)
                 details["documents"].append({"title": current["title"], "department": dept, "versions": len(versions),
-                                             "why": f"not updated for {days} days",
+                                             "why": f"not updated for {days} days ({rule} rule)",
                                              "age_days": int((now - current["created_at"]) // DAY)})
                 continue
         if policy.get("superseded_days") and not held:

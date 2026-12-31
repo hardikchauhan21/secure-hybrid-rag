@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState, type FormEvent } from "react";
-import { api, ApiError, type DocumentInfo, type DocumentVersion, type User } from "../api";
+import { api, ApiError, DOCUMENT_TYPES, type DocumentInfo, type DocumentVersion, type User } from "../api";
 import { DeptBadge, LevelBadge } from "../components/Badges";
 
 const ALL_DEPTS = ["company", "finance", "hr", "engineering", "sales", "legal"];
@@ -41,6 +41,7 @@ function DocumentPanel({ doc, levels, onChange }: {
   const [level, setLevel] = useState(doc.classification);
   const [effective, setEffective] = useState(doc.effective_date ?? "");
   const [review, setReview] = useState(doc.review_by ?? "");
+  const [kind, setKind] = useState(doc.doc_type ?? "other");
   // a new version has its own dates: never the previous version's
   const [newEffective, setNewEffective] = useState("");
   const [newReview, setNewReview] = useState("");
@@ -118,18 +119,24 @@ function DocumentPanel({ doc, levels, onChange }: {
           </form>
           )}
           <div className="card">
-            <strong>Dates of the current version</strong>
+            <strong>Dates and type of the current version</strong>
             <label>Date on the document
               <input type="date" value={effective} onChange={(e) => setEffective(e.target.value)} />
             </label>
             <label>Review by
               <input type="date" value={review} onChange={(e) => setReview(e.target.value)} />
             </label>
+            <label>Type
+              <select value={kind} onChange={(e) => setKind(e.target.value)}>
+                {DOCUMENT_TYPES.map((t) => <option key={t} value={t}>{t.replace("_", " ")}</option>)}
+              </select>
+            </label>
             <button disabled={busy} onClick={() => act(
               async () => (await api.setDocumentDates(doc.id, { effective_date: effective || null,
-                review_by: review || null })).id,
-              `Saved the dates of "${doc.title}".`)}>Save dates</button>
-            <span className="muted small">Answers flag a source past its review date or over a year old.</span>
+                review_by: review || null, doc_type: kind })).id,
+              `Saved the dates and type of "${doc.title}".`)}>Save</button>
+            <span className="muted small">Answers flag a source past its review date or over a year old. The type
+              decides how long it is kept, if the retention policy has a rule for it.</span>
           </div>
         </div>
       )}
@@ -172,6 +179,7 @@ export default function Documents({ user }: { user: User }) {
   const [level, setLevel] = useState("internal");
   const [effective, setEffective] = useState("");
   const [review, setReview] = useState("");
+  const [docType, setDocType] = useState("");
   const [msg, setMsg] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
@@ -193,10 +201,13 @@ export default function Documents({ user }: { user: User }) {
     form.append("classification", level);
     if (effective) form.append("effective_date", effective);
     if (review) form.append("review_by", review);
+    if (docType) form.append("doc_type", docType);
     try {
       const res = await api.upload(form);
       const warnings = (res.warnings as string[]) ?? [];
-      setMsg({ tone: "ok", text: `Indexed "${res.title}" – ${res.num_chunks} chunks via ${res.parser}. ${warnings.join(" ")}` });
+      const said = res.suggested_replaces as { title: string } | null;
+      const hint = said ? ` It says it replaces "${said.title}": confirm that below.` : "";
+      setMsg({ tone: "ok", text: `Indexed "${res.title}" – ${res.num_chunks} chunks via ${res.parser}. ${warnings.join(" ")}${hint}` });
       setFile(null);
       (e.target as HTMLFormElement).reset();
       load();
@@ -216,6 +227,28 @@ export default function Documents({ user }: { user: User }) {
       load();
     } catch (err) {
       setMsg({ tone: "error", text: errorText(err, "Delete failed") });
+    }
+  };
+
+  const confirmReplace = async (d: DocumentInfo) => {
+    const old = d.suggested_replaces!;
+    if (!confirm(`Make "${d.title}" version ${old.version + 1} of "${old.title}"? "${old.title}" will be superseded ` +
+      "and no longer used in answers (it can be restored).")) return;
+    try {
+      await api.supersede(d.id, old.id);
+      setMsg({ tone: "ok", text: `"${d.title}" is now the current version; "${old.title}" is superseded.` });
+      load();
+    } catch (err) {
+      setMsg({ tone: "error", text: errorText(err, "That didn't work") });
+    }
+  };
+
+  const dismiss = async (d: DocumentInfo) => {
+    try {
+      await api.dismissSuggestion(d.id);
+      load();
+    } catch (err) {
+      setMsg({ tone: "error", text: errorText(err, "That didn't work") });
     }
   };
 
@@ -254,6 +287,12 @@ export default function Documents({ user }: { user: User }) {
           <label>Review by
             <input type="date" value={review} onChange={(e) => setReview(e.target.value)} />
           </label>
+          <label>Type
+            <select value={docType} onChange={(e) => setDocType(e.target.value)}>
+              <option value="">Guess from the title</option>
+              {DOCUMENT_TYPES.map((t) => <option key={t} value={t}>{t.replace("_", " ")}</option>)}
+            </select>
+          </label>
           <button className="primary" disabled={busy || !file}>{busy ? "Indexing…" : "Upload & index"}</button>
           <span className="muted small">PDF (Docling/LlamaParse/pypdf), DOCX, XLSX, CSV, Markdown · max 25 MB.
             To update a document, open it below and upload a new version.</span>
@@ -275,6 +314,17 @@ export default function Documents({ user }: { user: User }) {
                     <span className="badge synced" title={`${d.synced_from.source}: ${d.synced_from.path}`}>
                       synced · {d.synced_from.source}
                     </span>
+                  )}
+                  {d.suggested_replaces && (
+                    <div className="suggestion small">
+                      Says it replaces <b>{d.suggested_replaces.title}</b>.
+                      {d.can_manage && !d.synced_from && (
+                        <>
+                          {" "}<button className="link" onClick={() => confirmReplace(d)}>Make it the new version</button>
+                          {" · "}<button className="link" onClick={() => dismiss(d)}>Dismiss</button>
+                        </>
+                      )}
+                    </div>
                   )}
                 </td>
                 <td><DeptBadge dept={d.department} /></td>

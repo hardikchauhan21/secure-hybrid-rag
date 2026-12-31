@@ -145,6 +145,8 @@ class DocumentOut(BaseModel):
     review_by: str | None = None
     stale: str | None = None  # why it may be out of date
     synced_from: dict | None = None  # {"source", "source_id", "path"}: its content comes from a sync source
+    suggested_replaces: dict | None = None  # {"id", "title", "version"}: it says it replaces this document
+    doc_type: str | None = None  # for retention rules: policy, contract, financial, …
 
 
 class IngestResponse(BaseModel):
@@ -159,12 +161,19 @@ class IngestResponse(BaseModel):
     version: int = 1
     replaced: str | None = None
     changes: dict | None = None
+    suggested_replaces: dict | None = None
+
+
+class Supersede(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    replaces: str = Field(..., min_length=1, max_length=64)
 
 
 class DocumentDates(BaseModel):
     model_config = ConfigDict(extra="forbid")
     effective_date: str | None = Field(None, max_length=10)  # YYYY-MM-DD; null clears
     review_by: str | None = Field(None, max_length=10)
+    doc_type: str | None = Field(None, max_length=20)
 
 
 class RestrictedTermIn(BaseModel):

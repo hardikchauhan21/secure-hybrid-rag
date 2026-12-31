@@ -56,7 +56,7 @@ from app.freshness import find_conflicts
 from app.guardrails import pii
 from app.guardrails.injection import InjectionDetector
 from app.guardrails.output import OutputGuard
-from app.multilingual import FIXED, Multilingual, detect
+from app.multilingual import FIXED, HARMFUL_BLOCKED_ANSWER, Multilingual, detect
 from app.retrieval.vectorstore import QdrantStore, RetrievedChunk
 from app.security.rbac import Permission, Principal, can_read, retrieval_scope
 from app.tools.web_search import egress_check
@@ -140,6 +140,7 @@ class CopilotAgent:
         answer_cache: AnswerCache | None = None,
         multilingual: Multilingual | None = None,
         conflict_llm=None,
+        conflict_embed=None,
     ):
         self.store = store
         self.detector = detector
@@ -156,6 +157,7 @@ class CopilotAgent:
         self.answer_cache = answer_cache
         self.multilingual = multilingual
         self.conflict_llm = conflict_llm  # LLM judge for disagreements the rules can't decide (None: rules only)
+        self.conflict_embed = conflict_embed  # semantic embedder: reworded pairs reach the judge too
         self.top_k = top_k
         self.candidates = candidates
         self.max_rewrites = max_rewrites
@@ -212,7 +214,9 @@ class CopilotAgent:
         if blocked:
             events.append({"type": "input_blocked", "reason": "prompt_injection",
                            "categories": verdict.categories, "risk": round(verdict.risk, 3)})
-            update |= {"blocked": True, "block_reason": "prompt_injection"}
+            # a request for harmful content (and nothing else) gets its own explanation
+            harmful = set(verdict.categories) - {"ml_classifier"} == {"harmful_request"}
+            update |= {"blocked": True, "block_reason": "harmful_request" if harmful else "prompt_injection"}
         update["events"] = events
         update["trace"] = [_step("input_guard", t, risk=round(verdict.risk, 3), blocked=blocked,
                                  rules=verdict.matched_rules[:5],
@@ -266,6 +270,8 @@ class CopilotAgent:
     def refuse(self, state: AgentState) -> dict:
         if state.get("block_reason") == "query_too_long":
             answer = f"Your message is too long. Please keep questions under {self.max_query_chars} characters."
+        elif state.get("block_reason") == "harmful_request":
+            answer = HARMFUL_BLOCKED_ANSWER
         else:
             answer = INPUT_BLOCKED_ANSWER
         lang = state.get("language", "en")
@@ -465,7 +471,7 @@ class CopilotAgent:
             # rather than silently picking one.
             if mode != "table":
                 for conflict in find_conflicts([c for i, c in enumerate(chunks, start=1) if i in used],
-                                               llm=self.conflict_llm):
+                                               llm=self.conflict_llm, embed=self.conflict_embed):
                     events.append({"type": "sources_disagree", **conflict})
         return {"answer": verdict.answer, "output_verdict": verdict.to_dict(), "citations": citations,
                 "generation_mode": mode,

@@ -401,5 +401,6 @@ def test_privacy_document_record(api):
     payroll = next(d for d in record if d["title"] == "payroll-run")
     assert payroll["keep_days"] == 365 and payroll["versions"] == 1 and not payroll["synced"]
     assert set(payroll) == {"id", "title", "department", "classification", "versions", "uploaded_at", "synced",
-                            "keep_days"}  # metadata only, never content
+                            "keep_days", "rule", "doc_type"}  # metadata only, never content
+    assert payroll["rule"] == "department finance" and payroll["doc_type"] == "hr_record"  # guessed from the title
     assert client.get("/api/admin/privacy/documents", headers=auth(t["bob"])).status_code == 403

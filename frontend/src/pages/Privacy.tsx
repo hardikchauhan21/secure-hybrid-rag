@@ -3,10 +3,12 @@ import {
   api,
   ApiError,
   apiUrl,
+  DOCUMENT_TYPES,
   type DocumentHold,
   type DocumentRecord,
   type ErasurePreview,
   type LegalHold,
+  type Mentions as MentionResult,
   type PrivacyCounts,
   type PrivacyPerson,
   type PrivacyRun,
@@ -29,7 +31,14 @@ const LABELS: Record<keyof PrivacyCounts, string> = {
   audit_rows_masked: "audit entries masked",
   documents: "documents",
   document_versions: "document versions",
+  versions: "versions rewritten",
+  mentions: "mentions redacted",
+  conversation_titles: "conversation titles",
+  feedback_comments: "feedback comments",
+  cached_answers: "cached answers dropped",
 };
+const CLASSES = ["public", "internal", "confidential", "restricted"];
+const typeName = (t: string) => t.replace("_", " ");
 const when = (ts: number | null | undefined) => (ts ? new Date(ts * 1000).toLocaleString() : "");
 const errorText = (err: unknown, fallback: string) => (err instanceof ApiError ? err.message : fallback);
 const daysText = (d: number) => (d === 0 ? "kept" : d % 365 === 0 ? `${d / 365} year${d === 365 ? "" : "s"}` : `${d} days`);
@@ -56,7 +65,8 @@ function PolicyCard({ onSaved }: { onSaved: () => void }) {
   if (!policy) return <div className="card">{error ?? "Loading…"}</div>;
 
   const num = (v: string) => Math.max(0, Math.min(36500, Math.round(Number(v) || 0)));
-  const setDept = (key: "department_chat_days" | "department_document_days", d: string, v: string) => {
+  const setDept = (key: "department_chat_days" | "department_document_days" | "classification_document_days" |
+    "type_document_days", d: string, v: string) => {
     const next = { ...policy[key] };
     if (v === "") delete next[d];
     else next[d] = num(v);
@@ -126,6 +136,31 @@ function PolicyCard({ onSaved }: { onSaved: () => void }) {
               <DeptBadge dept={d} />
               <input type="number" min={0} aria-label={`${d} document days`} placeholder={`${policy.document_days}`}
                 value={policy.department_document_days[d] ?? ""} onChange={(e) => setDept("department_document_days", d, e.target.value)} />
+            </label>
+          ))}
+        </div>
+      </div>
+      <div>
+        <div className="small"><strong>Documents by classification</strong> <span className="muted">· overrides the department</span></div>
+        <div className="dept-days">
+          {CLASSES.map((c) => (
+            <label key={c}>
+              <span className={`badge level-${c}`}>{c}</span>
+              <input type="number" min={0} aria-label={`${c} document days`} placeholder="–"
+                value={policy.classification_document_days?.[c] ?? ""}
+                onChange={(e) => setDept("classification_document_days", c, e.target.value)} />
+            </label>
+          ))}
+        </div>
+      </div>
+      <div>
+        <div className="small"><strong>Documents by type</strong> <span className="muted">· overrides everything else, e.g. contracts 7 years; 0 keeps</span></div>
+        <div className="dept-days">
+          {DOCUMENT_TYPES.map((t) => (
+            <label key={t}>
+              <span className="badge">{typeName(t)}</span>
+              <input type="number" min={0} aria-label={`${typeName(t)} document days`} placeholder="–"
+                value={policy.type_document_days?.[t] ?? ""} onChange={(e) => setDept("type_document_days", t, e.target.value)} />
             </label>
           ))}
         </div>
@@ -288,7 +323,7 @@ function DocumentHolds({ record, holds, onChange }: { record: DocumentRecord[]; 
           <optgroup label="One document">
             {record.map((d) => (
               <option key={d.id} value={`doc:${d.id}`}>
-                {d.title} · {d.department}{d.keep_days ? ` · kept ${daysText(d.keep_days)}` : ""}
+                {d.title} · {d.department}{d.keep_days ? ` · kept ${daysText(d.keep_days)}${d.rule && d.rule !== "default" ? ` (${d.rule})` : ""}` : ""}
               </option>
             ))}
           </optgroup>
@@ -348,6 +383,114 @@ function Holds({ users, holds, onChange }: { users: PrivacyPerson[]; holds: Lega
         <button className="ghost">Place hold</button>
       </form>
       {error && <div className="error">{error}</div>}
+    </div>
+  );
+}
+
+function Mentions({ users, onDone }: { users: PrivacyPerson[]; onDone: () => void }) {
+  const [who, setWho] = useState("");
+  const [terms, setTerms] = useState("");
+  const [found, setFound] = useState<MentionResult | null>(null);
+  const [chosen, setChosen] = useState<Set<string>>(new Set());
+  const [chats, setChats] = useState(true);
+  const [reference, setReference] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<PrivacyRun | null>(null);
+  const query = () => ({ terms: terms.split(/[;\n]/).map((t) => t.trim()).filter(Boolean), user_id: who || null });
+
+  const find = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setDone(null);
+    setFound(null);
+    try {
+      const res = await api.findMentions(query());
+      setFound(res);
+      setChosen(new Set(res.documents.filter((d) => !d.blocked).map((d) => d.id)));
+    } catch (err) {
+      setError(errorText(err, "Couldn't search"));
+    }
+  };
+  const redact = async () => {
+    if (!confirm("Replace every mention with [redacted] in the chosen documents (all versions)" +
+      (chats ? " and in conversations" : "") + "? This can't be undone.")) return;
+    setBusy(true);
+    setError(null);
+    try {
+      setDone(await api.redactMentions({ ...query(), doc_ids: [...chosen], conversations: chats, reference: reference || null }));
+      setFound(null);
+      onDone();
+    } catch (err) {
+      setError(errorText(err, "Not redacted"));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const toggle = (id: string) => {
+    const next = new Set(chosen);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setChosen(next);
+  };
+  const c = found?.conversations;
+  return (
+    <div className="card mentions">
+      <strong>Names inside documents</strong>
+      <div className="muted small">
+        Finds where a person is named in document text, tables and every old version, and in other people's
+        conversations, then replaces it with [redacted]. You see titles and counts, never the text. Do this before
+        erasing someone: afterwards their name is no longer on record.
+      </div>
+      <form className="row wrap" onSubmit={find}>
+        <select aria-label="Person to find" value={who} onChange={(e) => setWho(e.target.value)}>
+          <option value="">A person (name and email)…</option>
+          {users.map((u) => <option key={u.user_id} value={u.user_id}>{u.name} · {u.email}</option>)}
+        </select>
+        <input aria-label="Other names" placeholder="and/or other names, separated by ;" value={terms}
+          onChange={(e) => setTerms(e.target.value)} />
+        <button disabled={!who && !terms.trim()}>Find mentions</button>
+      </form>
+      {error && <div className="error">{error}</div>}
+      {found && (
+        <div className="sync-report">
+          {found.documents.length === 0 ? <span className="muted small">No document mentions them.</span> : (
+            <table className="table compact">
+              <thead><tr><th /><th>Document</th><th>Mentions</th><th>Versions</th></tr></thead>
+              <tbody>
+                {found.documents.map((d) => (
+                  <tr key={d.id} className={d.blocked ? "muted" : ""}>
+                    <td><input type="checkbox" aria-label={`Redact ${d.title}`} disabled={!!d.blocked}
+                      checked={chosen.has(d.id)} onChange={() => toggle(d.id)} /></td>
+                    <td>{d.title} <DeptBadge dept={d.department} />
+                      {d.blocked && <div className="small warn-text">{d.blocked}</div>}</td>
+                    <td>{d.mentions}</td>
+                    <td>{d.versions}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {c && (
+            <label className="small">
+              <input type="checkbox" checked={chats} onChange={(e) => setChats(e.target.checked)} /> Also conversations:
+              {" "}{c.messages} messages, {c.titles} titles, {c.feedback_comments} feedback comments, {c.cached_answers} cached answers
+            </label>
+          )}
+          <div className="row">
+            <input aria-label="Request or ticket" placeholder="Request or ticket, e.g. DSAR-2026-114" value={reference}
+              maxLength={200} onChange={(e) => setReference(e.target.value)} />
+            <button className="danger-solid" disabled={busy || (chosen.size === 0 && !(chats && c && c.messages + c.titles + c.feedback_comments + c.cached_answers > 0))}
+              onClick={redact}>{busy ? "Redacting…" : `Redact ${chosen.size} document${chosen.size === 1 ? "" : "s"}`}</button>
+          </div>
+        </div>
+      )}
+      {done && (
+        <div className="sync-report">
+          <strong className="ok">Redacted. The report is under Deletion reports.</strong>
+          <CountList counts={done.counts} />
+        </div>
+      )}
     </div>
   );
 }
@@ -464,6 +607,7 @@ export default function Privacy({ me }: { me: string }) {
         <Reports runs={runs} />
         <Holds users={users} holds={holds} onChange={load} />
         <DocumentHolds record={record} holds={docHolds} onChange={load} />
+        <Mentions users={users} onDone={load} />
         <Forget users={users} me={me} onDone={load} />
       </div>
     </div>

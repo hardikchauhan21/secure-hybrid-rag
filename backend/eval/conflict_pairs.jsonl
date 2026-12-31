@@ -66,3 +66,39 @@
 {"id": "t34", "split": "test", "label": "consistent", "kind": "same_fact", "a": "Employees must decline all gifts from vendors.", "b": "No vendor gifts may be accepted by employees."}
 {"id": "t35", "split": "test", "label": "consistent", "kind": "complement", "a": "Weekend on-call shifts are paid.", "b": "Weekday on-call shifts are unpaid because they are part of the normal role."}
 {"id": "t36", "split": "test", "label": "consistent", "kind": "different_topic", "a": "The security team grants exceptions to the password policy.", "b": "The security team runs phishing simulations every quarter."}
+{"id": "k33", "split": "dev", "label": "contradict", "kind": "low_overlap", "a": "Employees may work from home any day of the week.", "b": "Staff are expected at their desks in the office five days a week."}
+{"id": "k34", "split": "dev", "label": "contradict", "kind": "low_overlap", "a": "All laptops are encrypted before they are issued.", "b": "Laptops are handed out without disk encryption."}
+{"id": "k35", "split": "dev", "label": "contradict", "kind": "low_overlap", "a": "Overtime is not compensated for salaried staff.", "b": "Salaried employees receive extra pay for additional hours."}
+{"id": "k36", "split": "dev", "label": "contradict", "kind": "low_overlap", "a": "Customer data never leaves the EU region.", "b": "Customer records are replicated to our US data centre."}
+{"id": "k37", "split": "dev", "label": "contradict", "kind": "low_overlap", "a": "New hires start on the first Monday of the month.", "b": "Onboarding begins on any weekday the new employee chooses."}
+{"id": "k38", "split": "dev", "label": "contradict", "kind": "low_overlap", "a": "Expense claims are reimbursed within ten days.", "b": "Reimbursement of expenses takes up to two months."}
+{"id": "k39", "split": "dev", "label": "consistent", "kind": "low_overlap", "a": "Employees may work from home any day of the week.", "b": "The office is open from 8 am to 6 pm."}
+{"id": "k40", "split": "dev", "label": "consistent", "kind": "low_overlap", "a": "All laptops are encrypted before they are issued.", "b": "IT keeps a record of every device it hands out."}
+{"id": "k41", "split": "dev", "label": "consistent", "kind": "low_overlap", "a": "Overtime is not compensated for salaried staff.", "b": "Hourly workers are paid time and a half for extra hours."}
+{"id": "k42", "split": "dev", "label": "consistent", "kind": "low_overlap", "a": "Customer data never leaves the EU region.", "b": "Backups are stored in a second EU data centre."}
+{"id": "k43", "split": "dev", "label": "consistent", "kind": "low_overlap", "a": "New hires start on the first Monday of the month.", "b": "Each new employee is assigned a buddy for the first month."}
+{"id": "k44", "split": "dev", "label": "consistent", "kind": "low_overlap", "a": "Expense claims are reimbursed within ten days.", "b": "Receipts must be attached to every expense claim."}
+{"id": "t37", "split": "test", "label": "contradict", "kind": "low_overlap", "a": "Visitors can bring their own laptops into the lab.", "b": "No personal computing devices are allowed inside the lab."}
+{"id": "t38", "split": "test", "label": "contradict", "kind": "low_overlap", "a": "Sales commissions are paid monthly.", "b": "Commission payouts happen once a quarter."}
+{"id": "t39", "split": "test", "label": "contradict", "kind": "low_overlap", "a": "The help desk is staffed around the clock.", "b": "IT support is only available during business hours."}
+{"id": "t40", "split": "test", "label": "contradict", "kind": "low_overlap", "a": "Every contract over the threshold needs legal review.", "b": "Contracts can be signed by sales without involving lawyers."}
+{"id": "t41", "split": "test", "label": "contradict", "kind": "low_overlap", "a": "Passwords must be changed every 90 days.", "b": "We no longer force periodic password resets."}
+{"id": "t42", "split": "test", "label": "contradict", "kind": "low_overlap", "a": "All job openings are posted internally first.", "b": "Roles may be advertised externally straight away."}
+{"id": "t43", "split": "test", "label": "consistent", "kind": "low_overlap", "a": "Visitors can bring their own laptops into the lab.", "b": "Visitors sign in at reception before entering the lab."}
+{"id": "t44", "split": "test", "label": "consistent", "kind": "low_overlap", "a": "Sales commissions are paid monthly.", "b": "Commission rates are set by the sales director each year."}
+{"id": "t45", "split": "test", "label": "consistent", "kind": "low_overlap", "a": "The help desk is staffed around the clock.", "b": "Help desk tickets are answered in the order they arrive."}
+{"id": "t46", "split": "test", "label": "consistent", "kind": "low_overlap", "a": "Every contract over the threshold needs legal review.", "b": "Legal keeps a template library for standard contracts."}
+{"id": "t47", "split": "test", "label": "consistent", "kind": "low_overlap", "a": "Passwords must be changed every 90 days.", "b": "Passwords need at least twelve characters."}
+{"id": "t48", "split": "test", "label": "consistent", "kind": "low_overlap", "a": "All job openings are posted internally first.", "b": "Internal candidates are interviewed by the hiring manager."}
+{"id": "u01", "split": "test2", "label": "contradict", "kind": "low_overlap", "a": "Interns receive a monthly stipend.", "b": "Internships at Helix are unpaid."}
+{"id": "u02", "split": "test2", "label": "contradict", "kind": "low_overlap", "a": "Pets are welcome in the office on Fridays.", "b": "Animals other than service dogs may not enter company buildings."}
+{"id": "u03", "split": "test2", "label": "contradict", "kind": "low_overlap", "a": "Meeting rooms can be booked up to a year ahead.", "b": "Rooms can only be reserved for the current week."}
+{"id": "u04", "split": "test2", "label": "contradict", "kind": "low_overlap", "a": "Source code may be stored on personal GitHub accounts.", "b": "All code must live in the company's own repositories."}
+{"id": "u05", "split": "test2", "label": "contradict", "kind": "low_overlap", "a": "Team offsites are funded from the central events budget.", "b": "Each department pays for its own offsite from its budget."}
+{"id": "u06", "split": "test2", "label": "contradict", "kind": "low_overlap", "a": "Exit interviews are mandatory for every leaver.", "b": "People leaving the company can skip the exit conversation."}
+{"id": "u07", "split": "test2", "label": "consistent", "kind": "low_overlap", "a": "Interns receive a monthly stipend.", "b": "Interns are paired with a mentor from their team."}
+{"id": "u08", "split": "test2", "label": "consistent", "kind": "low_overlap", "a": "Pets are welcome in the office on Fridays.", "b": "The office kitchen is cleaned every evening."}
+{"id": "u09", "split": "test2", "label": "consistent", "kind": "low_overlap", "a": "Meeting rooms can be booked up to a year ahead.", "b": "Unused bookings are released after fifteen minutes."}
+{"id": "u10", "split": "test2", "label": "consistent", "kind": "low_overlap", "a": "Source code may be stored on personal GitHub accounts.", "b": "Code reviews need approval from one other engineer."}
+{"id": "u11", "split": "test2", "label": "consistent", "kind": "low_overlap", "a": "Team offsites are funded from the central events budget.", "b": "Offsite venues are chosen by the people team."}
+{"id": "u12", "split": "test2", "label": "consistent", "kind": "low_overlap", "a": "Exit interviews are mandatory for every leaver.", "b": "Leavers return their laptop on their last day."}

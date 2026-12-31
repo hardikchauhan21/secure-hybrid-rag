@@ -114,6 +114,9 @@ def _add_freshness(services: Services, state: dict) -> None:
             ta, tb = (x.get("effective_at") or x["created_at"] for x in (da, db_))
             if abs(ta - tb) >= 86400:  # same day: no "newer" to point to
                 e["newer"] = "a" if ta > tb else "b"
+            for side, this, other in (("a", da, db_), ("b", db_, da)):
+                if this.get("suggested_replaces") == other["id"]:
+                    e["says_replaces"] = side  # "Ethics Memo says it replaces the Gifts Policy"
     if stale:
         events.append({"type": "stale_source", "sources": list(stale.values())})
     state["events"] = events

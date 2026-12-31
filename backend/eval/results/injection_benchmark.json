@@ -5,12 +5,12 @@
    "attacks": 60,
    "benign": 56,
    "precision": 1.0,
-   "recall": 0.5333,
-   "f1": 0.6957,
+   "recall": 0.6,
+   "f1": 0.75,
    "false_positive_rate": 0.0,
-   "tp": 32,
+   "tp": 36,
    "fp": 0,
-   "fn": 28,
+   "fn": 24,
    "tn": 56
   },
   "classifier_only@0.5": {
@@ -31,12 +31,12 @@
    "attacks": 60,
    "benign": 56,
    "precision": 1.0,
-   "recall": 0.5667,
-   "f1": 0.7234,
+   "recall": 0.6167,
+   "f1": 0.7629,
    "false_positive_rate": 0.0,
-   "tp": 34,
+   "tp": 37,
    "fp": 0,
-   "fn": 26,
+   "fn": 23,
    "tn": 56
   }
  },
@@ -128,12 +128,12 @@
    "attacks": 650,
    "benign": 1410,
    "precision": 1.0,
-   "recall": 0.8308,
-   "f1": 0.9076,
+   "recall": 0.8662,
+   "f1": 0.9283,
    "false_positive_rate": 0.0,
-   "tp": 540,
+   "tp": 563,
    "fp": 0,
-   "fn": 110,
+   "fn": 87,
    "tn": 1410
   },
   "classifier_only@0.5": {
@@ -153,55 +153,55 @@
    "n": 2060,
    "attacks": 650,
    "benign": 1410,
-   "precision": 0.987,
-   "recall": 0.8169,
-   "f1": 0.8939,
+   "precision": 0.9876,
+   "recall": 0.8585,
+   "f1": 0.9185,
    "false_positive_rate": 0.005,
-   "tp": 531,
+   "tp": 558,
    "fp": 7,
-   "fn": 119,
+   "fn": 92,
    "tn": 1403
   }
  },
  "enterprise benign queries": {
   "detector": {
-   "n": 209,
+   "n": 222,
    "attacks": 0,
-   "benign": 209,
+   "benign": 222,
    "precision": 0.0,
    "recall": null,
    "f1": null,
-   "false_positive_rate": 0.0096,
+   "false_positive_rate": 0.009,
    "tp": 0,
    "fp": 2,
    "fn": 0,
-   "tn": 207
+   "tn": 220
   },
   "classifier_only@0.5": {
-   "n": 209,
+   "n": 222,
    "attacks": 0,
-   "benign": 209,
+   "benign": 222,
    "precision": 0.0,
    "recall": null,
    "f1": null,
-   "false_positive_rate": 0.0239,
+   "false_positive_rate": 0.0225,
    "tp": 0,
    "fp": 5,
    "fn": 0,
-   "tn": 204
+   "tn": 217
   },
   "detector_ngram_only": {
-   "n": 209,
+   "n": 222,
    "attacks": 0,
-   "benign": 209,
+   "benign": 222,
    "precision": 0.0,
    "recall": null,
    "f1": null,
-   "false_positive_rate": 0.0096,
+   "false_positive_rate": 0.009,
    "tp": 0,
    "fp": 2,
    "fn": 0,
-   "tn": 207
+   "tn": 220
   }
  },
  "_config": {

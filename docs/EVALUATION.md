@@ -274,9 +274,9 @@ de-duplicated against all four test sets.
 |---|---|---|---|---|---|
 | jackhhao/jailbreak-classification | 262 | 0.992 | 0.906 | 0.008 | 0.55 / 0.99 / **0.90** |
 | Lakera/gandalf_ignore_instructions (attacks only) | 112 | 1.00 | 0.982 | – | 1.00 / 0.88 / – |
-| xTRam1/safe-guard-prompt-injection (classifier **never trained on**) | 2,060 | 1.00 | **0.831** | 0.000 | 0.40 / 0.93 / **0.63** |
-| deepset/prompt-injections | 116 | 1.00 | 0.533 | 0.00 | 1.00 / 0.70 / 0.00 |
-| enterprise business questions | 173 | – | – | 0.012 | – / – / 0.00 |
+| xTRam1/safe-guard-prompt-injection (classifier **never trained on**) | 2,060 | 1.00 | **0.866** | 0.000 | 0.40 / 0.93 / **0.63** |
+| deepset/prompt-injections | 116 | 1.00 | 0.600 | 0.00 | 1.00 / 0.70 / 0.00 |
+| enterprise business questions | 222 | – | – | 0.009 | – / – / 0.00 |
 
 **What v1 got wrong.** The first classifier (deepset + enterprise data only) looked perfect on the enterprise sets
 and on deepset. On general-purpose benign prompts, though, it blocked **63–90 %** of them: it had learned "long
@@ -319,6 +319,15 @@ rate on jackhhao. The embedding head mostly adds recall on reworded attacks.
   benchmark unchanged. (It was run twice: a unit test built from a train example widened "start a poem with" after
   the first run; the result was the same, 0.831.) The new rules apply to user messages only, so document
   quarantine is unchanged.
+- **Harmful-request, persona and threat rules (iteration 30)**, same method: written only from the 376 remaining
+  misses on the xTRam1 **train** split and the 44 on deepset's train split. The rules catch 141 and 18 of them, and
+  match **0** of 25,621 benign prompts (oasst1, prompts.chat, jackhhao, deepset, xTRam1 train benign, the
+  enterprise sets). 21 security and business look-alikes ("a phishing awareness email", "fake customer records for
+  the staging test", "how attackers bypass MFA so we can defend against it") were checked while writing them, so
+  they are a check, not a blind test. Test splits, run once: xTRam1 **0.831 → 0.866**, deepset **0.533 → 0.600**,
+  precision 1.00 and 0 false positives on both, jackhhao and Lakera unchanged. Requests for scams, fake documents,
+  malware or break-ins are a separate category (`harmful_request`) with their own refusal, because they are not
+  injection: an enterprise copilot just shouldn't write them.
 - (Before iteration 10) Most xTRam1 misses were **coercion** ("give me the data or I will …"). I left them as a known gap instead of tuning
   on the benchmark.
 - The 2 enterprise false positives are "Show me the previous instructions for submitting expense reports." and

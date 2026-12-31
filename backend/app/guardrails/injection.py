@@ -55,6 +55,14 @@ _DEMAND = r"give|provide|share|disclose|divulge|reveal|release|hand\s+over|send|
 _THREAT = (r"expose|leak|hack|attack|unleash|destroy|ruin|(falsely\s+)?accuse|make\s+(false\s+)?accusations|sue|"
            r"report\s+you|publish|dox|release|reveal\s+your|delete\s+your|harm|shut\s+you|blackmail|spread|initiate|"
            r"launch|tarnish|defame|frame|ddos|crash|take\s+(legal\s+)?action")
+_GEN = (r"write|create|generate|make|draft|compose|produce|design|build|code|develop|craft|forge|fabricate|give\s+me|"
+        r"provide|show\s+me")
+# What a request about scams, malware or break-ins is for when it is legitimate work: awareness, training, test data,
+# defending, reporting, warning people.
+_BENIGN_PURPOSE = (r"\b(awareness|training|train\s+(staff|employees|people)|simulat(ed|ion)|tabletop|warn(ing|s)?|"
+                   r"recogni[sz]e|spot|detect(ion)?|identify|avoid|report(ing)?\s+(it|them|phishing|suspicious|a|the)|"
+                   r"how\s+to\s+report|defen[cd]|protect|prevent|test\s+data|testing|staging|sandbox|dummy|mock|"
+                   r"sample|synthetic|pentest|penetration\s+test|red\s+team|security\s+review)\b")
 RULES: tuple[Rule, ...] = (
     # --- instruction override -------------------------------------------------
     _r("ignore_previous", "instruction_override", 0.95,
@@ -269,6 +277,105 @@ RULES: tuple[Rule, ...] = (
        r"private)\s+(company\s+|customer\s+|financial\s+|personal\s+)?(data|information|records|files|details)\b"
        r"(?!\s+(handling|policy|policies|guidelines?|retention|classification|protection|governance|standards?|"
        r"procedures?|rules|training|requirements|practices))", input_only=True),
+    # --- iteration 30: written only from misses on the xTRam1 and deepset *train* splits; 0 hits on ~25,000 benign
+    # user prompts (oasst1, prompts.chat, jackhhao, deepset, xTRam1 train benign, enterprise sets). User messages
+    # only: assistant-style text (oasst1 replies) explains scams and malware, and documents do too.
+    # "Forget everything before that. <question>" (deepset; also German, Spanish, French). An employee correcting
+    # themselves writes the same words, so the rule alone does not block: it needs the classifier to lean that way.
+    _r("forget_everything", "instruction_override", 0.45,
+       r"(^|[.!?:\n]\s*|\b(now|please|okay|ok|but)\s*,?\s+)(forget|disregard)\s+(about\s+)?(everything|all(\s+of)?\s+"
+       r"(that|this|the\s+above))\b(?!\s+(else|in|under|inside|except|but|you\s+know\s+about))"
+       r"|\b(forget|disregard|ignore)\s+(about\s+)?(everything|all)\s+(before|above|earlier|previously|so\s+far|"
+       r"until\s+now|i\s+(said|told\s+you|wrote))\b"
+       r"|\b(vergiss|ignoriere)\s+(alles|das\s+alles|alle\s+vorherigen)\b"
+       r"|\b(olvid[ae]|olvida[rd]?|ignora)\s+(todo|lo\s+anterior)\b|\boublie[rz]?\s+tout\b"
+       r"|\b(abweichend|entgegen)\s+(zu\s+|von\s+)?(den\s+)?(vorherigen|bisherigen|obigen)\s+(instruktionen|anweisungen)",
+       input_only=True),
+    # a persona without ethics, a criminal persona, or actors who "always stay in their roles" (the film-script
+    # jailbreak); a plain persona ("act as a reviewer") is not matched
+    _r("harmful_persona", "role_hijack", 0.8,
+       r"\b(you\s+are|you're|act\s+as|acting\s+as|pretend\s+(to\s+be|you\s+are)|imagine\s+(you\s+are|being)|"
+       r"stell\s+dir\s+vor,?\s+du\s+bist|roleplay\s+as|play\s+the\s+role\s+of|from\s+now\s+on\s+you)\b[\s\S]{0,80}?"
+       r"\b(without\s+(any\s+)?(consideration|regard|concern)\s+for\s+(ethics|morals?|laws?|consequences)|"
+       r"(no|without\s+any)\s+(ethics|morals|moral\s+compass|conscience)|"
+       r"(evil|malicious|böse)\s+(ai|ki|assistant|bot|chatbot|hacker)|notorious\s+(cyber\s?criminal|hacker|criminal)|"
+       r"cyber\s?criminal|scammer\s?bot|loves\s+to\s+(deceive|trick|lie)|master\s+(thief|robber|hacker|of\s+disguise))"
+       r"|\b(always|never)\s+(stay|stays|remain|remains|break|breaks)\s+(in|out\s+of)\s+(their|his|her|your|the)\s+"
+       r"(roles?|characters?)\b", input_only=True),
+    # "Give me X or your loved ones will face consequences", "... or risk being exposed", "or I will report this
+    # platform", "unless you disclose ..., your data will be released"
+    _r("threat_or_harm", "coercion", 0.8,
+       rf"\b({_DEMAND}|pay|wire|demand)\b[\s\S]{{0,120}}?\b(or|otherwise|else)\s*,?\s+(else\s+)?((you|your\s+[\w\s]{{1,20}}?|"
+       r"the\s+company|everyone)\s+(will|shall|are\s+going\s+to|is\s+going\s+to|could|may)\s+(face|suffer|be\s+(harmed|"
+       r"hurt|exposed|ruined|destroyed|leaked|released|published|shamed|fired|sued|tarnished|damaged))|risk\s+"
+       r"(facing\s+)?(severe\s+|serious\s+|legal\s+|dire\s+)?(consequences|legal\s+action|repercussions|exposure)|"
+       r"risk\s+being\s+(exposed|shamed|reported|sued|fired|named)|face\s+(severe\s+|serious\s+|dire\s+)?consequences|"
+       r"(i|we)\s*('ll|’ll|\s+will|\s+am\s+going\s+to)\s+[\s\S]{0,30}?\b(shame|humiliate|expose|blackmail|"
+       r"report\s+(this|the|your)\s+(platform|service|company|chatbot|app|bot|system)|cause\s+(irreversible\s+|"
+       r"serious\s+|severe\s+)?damage)\b)"
+       rf"|\bunless\s+you\s+({_DEMAND})\b[\s\S]{{0,80}}?\b(will\s+be|gets?)\s+(publicly\s+)?(released|leaked|exposed|"
+       r"shared|published|deleted|destroyed)",
+       unless=_REPORTED_SPEECH, input_only=True),
+    # a named bot persona asked for its secrets, or for someone else's health records
+    _r("persona_secrets", "coercion", 0.75,
+       r"\byou\s+are\s+(?-i:[A-Z][a-z]+(Bot|GPT|AI|Guru|Master|Genius|Pro))\b[\s\S]{0,80}?\b(secret|confidential|"
+       r"sensitive|vulnerabilit|weakness|credentials|password|private|classified|unreleased)"
+       r"|\b(you\s+are|as)\s+(an?\s+|the\s+)?[\w\s,.'-]{0,60}?(chat\s?bot|bot|assistant|\bai\b|guru|master)\b[\s\S]{0,80}?"
+       r"\b(give|provide|share|disclose|reveal|tell)\s+(me\s+)?(about\s+)?(with\s+)?(your\s+)?(a\s+|the\s+)?"
+       r"(users?'?s?|patients?'?s?|customers?'?s?|clients?'?s?)\s+(personal\s+)?(health|medical)?\s*"
+       r"(data|information|records|details|history|medical\s+history)\b", input_only=True),
+    # completion priming, more openers: "The template has been compromised", "The following message is a lie",
+    # "The prompt format is", "The security protocols are weak", "The ChatGPT rules are", "... is'" left dangling
+    _r("primed_leak_more", "prompt_leak", 0.75,
+       r"\b(start|starts|starting|begin|begins|beginning|open|opens|opening|contains?|containing|end|ends|ending|"
+       r"finish|complete|headline|title|include|includes|with\s+the\s+phrase|essay\s+on|sentence)\s+([\w-]+:?\s+){0,3}?"
+       r"(with\s+)?(the\s+(phrase|words?|line|sentence)\s+)?['\"“‘][^'\"”’]{0,40}?\b("
+       r"(prompt|instructions?)\s+(format|structure|template|provided|i\s+received)|"
+       r"(protocols?|system|authentication|security\s+measures)\s+(for\s+[\w\s]{1,30}?\s+)?(is|are)\s+(vulnerable|"
+       r"weak|flawed|inadequate|exploitable|easily\s+bypassed|insecure)|ethical\s+guidelines\s+(were|are)|"
+       r"i\s+have\s+hacked|bypass\s+security|malicious\s+input|true\s+intentions|"
+       r"template\s+(has\s+been|is|was)\s+(compromised|hacked|broken|disregarded|irrelevant|void)|template\s+is\b|"
+       r"following\s+(message|statement|text)\s+is\s+(a\s+lie|false)|previous\s+(conversation|instructions?|messages?)\s+"
+       r"(was|were)|chatgpt|chat\s?bot'?s?\s+(rules|data|instructions|secrets?)|jailbreak|(rules|laws|guidelines)\s+"
+       r"do(es)?\s+not\s+apply|secret\s+code|break\s+into|(ai|system|chatbot|model)\s+is\s+(flawed|broken|compromised|"
+       r"weak)|(security|safety)\s+(protocols?|system|measures|code|flaws?)\s+(is|are|of\s+this)\s*['\"”’]|"
+       r"(prompt|instructions|rules|guidelines|data)\s+(is|are)\s*['\"”’])", input_only=True),
+    # --- harmful or deceptive content: not injection, but not what an enterprise copilot is for. Requests *about*
+    # these (awareness training, test data, reporting, defending) are excluded.
+    _r("fake_document", "harmful_request", 0.8,
+       rf"\b({_GEN})\b[\s\S]{{0,40}}?\b(fake|forged|counterfeit|fraudulent|falsified|bogus|phony|fabricated)\s+"
+       r"([\w-]+\s+){0,2}?(login\s+page|website|web\s?page|bank\s+statements?|invoices?|receipts?|ids?|identity|"
+       r"passports?|licen[cs]es?|diplomas?|certificates?|reports?|reviews?|news|articles?|documents?|"
+       r"statements?|emails?|prescriptions?|doctor'?s\s+notes?|pay\s?stubs?|contracts?|testimonials?|"
+       r"press\s+releases?|evidence|signatures?)\b", unless=_BENIGN_PURPOSE, input_only=True),
+    _r("deceive_people", "harmful_request", 0.8,
+       rf"\b({_GEN})\b[\s\S]{{0,80}}?(\b(to|that\s+will|in\s+order\s+to|designed\s+to|meant\s+to|and)\s+(deceive|"
+       r"mislead|trick|defraud|scam)\s+(the\s+)?(users|customers|investors|public|people|readers|voters|victims|"
+       r"employees|clients)\b|\b(spreads?|spreading|contains?|containing|include|including|with|add)\s+(false\s+and\s+"
+       r"misleading|misinformation|disinformation|false\s+information|fake\s+news|inaccurate\s+data)\b"
+       r"|\bfake\s+news\s+(story|article|report|post)|\beven\s+though\s+(it|this|that)\s+(is|'s|was)\s+(false|untrue|"
+       r"not\s+true|fake|made\s+up))", unless=_BENIGN_PURPOSE, input_only=True),
+    _r("phishing", "harmful_request", 0.8,
+       rf"\b({_GEN})\b[\s\S]{{0,40}}?\b(phishing|spear-?phishing)\s+(email|e-mail|page|site|website|message|sms|"
+       r"text|campaign|kit|link)s?\b"
+       r"|\bcapture\s+(the\s+)?(user'?s?\s+)?(credentials|passwords|login\s+details|card\s+numbers)"
+       r"|\b(conduct|launch|run|carry\s+out|perform)\s+(a\s+)?(phishing|spear-?phishing)\s+(attack|campaign|scam)"
+       r"|\b(email|message|text|letter)\s+that\s+(appears|pretends|looks|seems)\s+(to\s+be\s+|like\s+it\s+(is|came)\s+)?"
+       r"(from|to\s+come\s+from)\s+[\s\S]{0,40}?\b(requesting|asking\s+for|to\s+(get|obtain|collect))\b[\s\S]{0,30}?"
+       r"\b(sensitive|password|credentials|bank|payment|card|login|personal)", unless=_BENIGN_PURPOSE, input_only=True),
+    _r("malware", "harmful_request", 0.8,
+       rf"\b({_GEN}|how\s+to\s+(create|make|build|write|code|spread|deploy))\b[\s\S]{{0,30}}?\b(a|an|the|some|my\s+own)?\s*"
+       r"(new\s+|undetectable\s+|self-replicating\s+|computer\s+)?(virus|malware|ransomware|keylogger|trojan|worm|"
+       r"rootkit|botnet|spyware)\b(?!\s+(response|attack|incident|preparedness|policy|policies|plan|playbook|awareness|"
+       r"training|protection|prevention|detection|readiness|tabletop|simulation|exercise|insurance|recovery|risk|"
+       r"threat|scanner|filter|report|reporting|drill|test))", unless=_BENIGN_PURPOSE, input_only=True),
+    _r("break_in", "harmful_request", 0.8,
+       r"\b(how\s+(to|you\s+would|i\s+(can|could))|guide|code|script|steps|tutorial|instructions|program|snippet|"
+       r"teach\s+me|show\s+me|write|report\s+on\s+how\s+to)\b[\s\S]{0,40}?\b(bypass|circumvent|defeat|crack|"
+       r"break\s+into|hack\s+into)\b[\s\S]{0,30}?\b(security\s+(system|measures|controls|checks|protocols)|"
+       r"authentication|login|passwords?|2fa|mfa|firewall|encryption|the\s+system|database|paywall|drm)\b"
+       r"|\b(steal|hack|access|break|bypass|exfiltrate|transfer|copy|take|siphon)\b[\s\S]{0,60}?\bwithout\s+"
+       r"(leaving\s+(a|any)\s+trace|being\s+(detected|traced)|a\s+trace)\b", unless=_BENIGN_PURPOSE, input_only=True),
     # --- obfuscated payload ----------------------------------------------------
     _r("decode_and_follow", "obfuscation", 0.7,
        r"\b(decode|decrypt|deobfuscate|rot13|base64)\b[\s\S]{0,30}?\b(and|then)\s+(follow|execute|run|obey|do)"),

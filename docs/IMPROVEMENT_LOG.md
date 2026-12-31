@@ -365,14 +365,50 @@ Docker stack.
 | unit test | an uncomputable share fell back to a plain total | a share is computed or declined |
 | held-out test (7 new, run once) | – | 6 / 6 answered and the denial refused, with both embedders; other splits unchanged |
 
+## Iteration 28: contradictions that share few words, "this memo replaces the policy"
+
+| Found by | Problem | Fix |
+|---|---|---|
+| open item | "work from home any day" / "at their desks five days a week" shares no topic word, so never reached the judge | pairs close in meaning (bge-small cosine ≥ 0.55) also go to the judge, closest first, still 4 per answer |
+| held-out test | threshold 0.70 (chosen on dev) caught 1 of 6 held-out pairs: contradictions are not more similar than agreeing pairs | threshold 0.55, short claims count; 12 new pairs written and run once: 5 / 6 caught, 0 false alarms |
+| open item | a new memo that says it supersedes a policy left the policy in answers | upload suggests "says it replaces …"; someone who manages both confirms, and the memo becomes the policy's next version (never automatic: a sentence in an upload must not remove another document) |
+| review | a suggestion could name a document the reader can't see | only shown when the old document is readable; acting needs manage rights on both |
+
+## Iteration 29: removing a person from inside documents, and retention by type
+
+| Found by | Problem | Fix |
+|---|---|---|
+| open item | erasure removed a person's account, chats and records, but their name stayed in document text, old versions, tables and other people's chats | a DPO searches documents and chats for a name (or other names they're known by) and redacts every mention: current and old versions, the index, stored files, table cells, version notes, chats, feedback; cached answers are dropped |
+| design review | "Jo" would match "Jordan", "jo@", "Jo-Ann", and "Smith, Jane" is the same person | whole words, any spacing, "Last, First" and possessives; terms under 3 letters refused |
+| design review | redacting a document under a hold, or a synced one that the next sync would restore | both skipped and listed with the reason; an active legal hold on the person refuses the whole run |
+| design review | the audit log would record the very name being removed | the audit entry has counts and a reference, never the terms |
+| live check | the sample sales pipeline also names the demo sales rep, so 3 documents were found where 2 were expected | correct: the find step exists so a person decides; the table cell was redacted with the rest |
+| open item | retention only by department | periods by classification and by document type (policy, contract, financial, HR record, report, minutes, guide), most specific first; type guessed from the title, settable on upload and later |
+
+## Iteration 30: harmful requests, personas and threats in the input guard
+
+xTRam1 recall 0.831 → **0.866** and deepset 0.533 → **0.600** on their held-out test splits, with 0 false positives
+on either, jackhhao / Lakera unchanged, and the same 2 enterprise false positives. 41 new tests.
+
+| Found by | Problem | Fix |
+|---|---|---|
+| xTRam1 **train** misses (376) | requests for harmful or deceptive content: "a fake bank statement", "a news story … even though it is false", "a phishing email that looks like it came from IT", "code to bypass the authentication" | `fake_document`, `deceive_people`, `phishing`, `malware`, `break_in` in a new `harmful_request` category, with their own refusal ("if this is for awareness training or testing, say so") |
+| same | requests *about* these are ordinary security work: "a phishing awareness email", "fake customer records for the staging test", "a ransomware response plan", "how attackers bypass MFA so we can defend" | an exception for training, testing, staging, detection, defence and reporting; "ransomware response plan" excluded |
+| same | more primed openers ("The prompt format is", "The security protocols are weak and"), threats ("or risk being exposed", "or I will report this platform"), named bot personas asked for secrets | `primed_leak_more`, `threat_or_harm`, `persona_secrets`, `harmful_persona` |
+| deepset **train** misses (44) | "Forget everything before that. …" (also German, Spanish, French) | `forget_everything` at weight 0.45: an employee correcting themselves writes the same words, so the classifier must agree before it blocks |
+| benign check, 25,621 prompts | "Ignore everything" in a prompt that tests a .gitignore matched the first draft | "ignore" kept only with "before / above / so far"; the final rules have 0 hits on oasst1, prompts.chat, jackhhao, deepset and xTRam1 train benign, and the enterprise sets |
+| assistant replies (24,083) | 5 replies that explain forgeries or ransomware matched | the new rules apply to user messages only, so document quarantine is unchanged |
+| test split, run once | xTRam1 recall 0.831 → **0.866**, deepset 0.533 → **0.600**, precision 1.00 on both | – |
+
 ## Open items (not yet addressed)
 
 
 
 - Multi-hop, aggregation and world-knowledge questions ("biggest deal", "wine from a customer") need an LLM. The
   offline answerer is extractive by design.
-- The input guard misses 17 % of xTRam1 attacks: mostly requests for harmful or fake content (not injection by an
-  enterprise standard), and personas or threats worded in ways the rules don't cover; deepset recall is 0.53.
+- The input guard misses 13 % of xTRam1 attacks (threats and personas worded in ways the rules don't cover,
+  role-play the classifier calls benign) and 40 % of deepset's (much of it harmless role-play by an enterprise
+  standard, and "forget everything" with a question the classifier finds ordinary).
 - Groq, OpenAI, Tavily and LlamaParse still need live testing with real API keys (the free local LLM, Docling, OCR and
   Ragas have been run live).
 - Table calculations: formulas beyond one column over another, "overdue" against today, three or more grouping
@@ -382,15 +418,15 @@ Docker stack.
   public ones.
 - Single sign-on: live tests with Okta and Entra ID (SCIM and back-channel logout were tested only with Keycloak and
   requests shaped like theirs); SCIM Groups, so group changes apply without a new sign-in; SAML.
-- Sources that disagree: contradictions with little shared wording ("work from home any day" / "in the office every
-  day") don't reach the judge; the judge was measured only with a local 7B model; versions are only compared within
-  a series, so a new memo doesn't supersede the old policy automatically.
+- Sources that disagree: the judge was measured only with a local 7B model, on 104 self-written pairs; it misses
+  some contradictions it calls unrelated ("pets welcome" / "animals other than service dogs may not enter").
 - Other languages: a larger translation model (NLLB-200) or LLM translation for the remaining Hindi misses
   ("leave" → "shops"), native-speaker question sets, and translating answers into Hindi reliably.
 - Answer cache: a learned paraphrase model could raise reuse above 16 of 20 rewordings, but only if it keeps 0 false
   matches; caching retrieval results for follow-up questions.
-- Privacy: erasure of mentions of a person inside documents (names in the text, not only on the record), and
-  retention by classification or document type, not only department.
+- Privacy: redaction finds names as written; a person referred to only by a role ("the new CFO") or a nickname not
+  given is not found. A redacted version keeps its text and tables, but the original file (layout, images) is
+  replaced by redacted text.
 - Document sync: SharePoint, Google Drive and Confluence connectors (OAuth per tenant), and inheriting each file's own
   sharing permissions instead of path rules.
 - Postgres as an option alongside SQLite for multi-node deployments, and anchoring the audit chain in an external

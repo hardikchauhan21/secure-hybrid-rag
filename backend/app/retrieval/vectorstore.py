@@ -183,6 +183,19 @@ class QdrantStore:
                 break
         return "\n".join(text for _, text in sorted(parts))
 
+    def document_payloads(self, doc_id: str) -> list[dict]:
+        """Every chunk's payload of one document, in order (used to rewrite them, e.g. to redact a name)."""
+        flt = qm.Filter(must=[qm.FieldCondition(key="doc_id", match=qm.MatchValue(value=doc_id))])
+        out: list[dict] = []
+        offset = None
+        while True:
+            points, offset = self.client.scroll(self.collection, scroll_filter=flt, limit=256, offset=offset,
+                                                with_payload=True, with_vectors=False)
+            out += [dict(p.payload or {}) for p in points]
+            if offset is None:
+                break
+        return sorted(out, key=lambda p: int(p.get("chunk_index", 0)))
+
     def delete_document(self, doc_id: str) -> None:
         self.client.delete(
             self.collection,

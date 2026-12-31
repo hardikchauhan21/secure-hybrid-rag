@@ -238,3 +238,86 @@ def test_old_databases_gain_the_version_columns(tmp_path):
     [doc] = db.list_documents()
     assert (doc["id"], doc["version"], doc["status"], doc["versions"]) == ("d1", 1, "current", 1)
     assert [v["id"] for v in db.document_versions("d1")] == ["d1"]
+
+
+# ------------------------------------------------------------------ "this memo replaces the policy"
+GIFTS = "# Gifts and Hospitality Policy\n\nGifts from vendors may be accepted if they are worth less than 50 dollars.\n"
+MEMO = ("# Ethics Memo: Vendor Relationships\n\nThis memo supersedes the Gifts and Hospitality Policy.\n"
+        "Employees must decline all gifts from vendors.\n")
+
+
+def test_replacement_target_matches_titles():
+    docs = [{"id": "g", "title": "Gifts and Hospitality Policy"}, {"id": "t", "title": "Travel Policy"},
+            {"id": "h", "title": "Handbook"}]
+    assert freshness.replacement_target("This memo supersedes the Gifts and Hospitality Policy.", docs)["id"] == "g"
+    assert freshness.replacement_target("It replaces the old travel policy from 2024.", docs)["id"] == "t"
+    assert freshness.replacement_target("This replaces the handbook.", docs)["id"] == "h"
+    # no claim, a claim about something else, a word in common only, or two titles equally named: no suggestion
+    assert freshness.replacement_target("Gifts and Hospitality Policy still applies.", docs) is None
+    assert freshness.replacement_target("This replaces the expense form.", docs) is None
+    assert freshness.replacement_target("Replaces the travel booking tool.", docs) is None
+    two = [*docs, {"id": "t2", "title": "Travel Policy"}]
+    assert freshness.replacement_target("This replaces the travel policy.", two) is None
+
+
+def test_a_memo_that_says_it_replaces_a_policy_is_suggested_then_confirmed(env):
+    client, svc, t = env
+    old = upload(client, t["admin"], GIFTS, name="gifts.md", department="legal").json()
+    res = upload(client, t["admin"], MEMO, name="ethics_memo.md", department="legal").json()
+    assert res["suggested_replaces"] == {"id": old["doc_id"], "title": "Gifts and Hospitality Policy", "version": 1}
+    row = listed(client, t["admin"], res["doc_id"])
+    assert row["suggested_replaces"]["id"] == old["doc_id"]
+    # someone who can't read legal documents never sees the suggestion, nor can act on it
+    assert listed(client, t["erin"], res["doc_id"]) is None
+    r = client.post(f"/api/documents/{res['doc_id']}/supersede", json={"replaces": old["doc_id"]},
+                    headers=auth(t["carol"]))
+    assert r.status_code in (403, 404)
+    # confirmed by an admin: the memo becomes version 2 of the policy, the policy leaves the index
+    r = client.post(f"/api/documents/{res['doc_id']}/supersede", json={"replaces": old["doc_id"]},
+                    headers=auth(t["admin"]))
+    assert r.status_code == 200 and r.json()["version"] == 2, r.text
+    assert listed(client, t["admin"], res["doc_id"])["versions"] == 2
+    versions = client.get(f"/api/documents/{res['doc_id']}/versions", headers=auth(t["admin"])).json()
+    assert [v["status"] for v in versions] == ["current", "superseded"]
+    assert all(h.doc_id != old["doc_id"] for h in svc.store.hybrid_search("gifts from vendors", ["legal"], 3, limit=20))
+    assert listed(client, t["admin"], res["doc_id"])["suggested_replaces"] is None
+    events = [e for e in svc.db.list_audit(event_type="document_superseded")]
+    assert events and events[0]["details"]["suggested"] is True
+    # linking again, or linking a document that already has versions, is refused
+    again = client.post(f"/api/documents/{res['doc_id']}/supersede", json={"replaces": old["doc_id"]},
+                        headers=auth(t["admin"]))
+    assert again.status_code == 409
+    client.delete(f"/api/documents/{res['doc_id']}", headers=auth(t["admin"]))
+
+
+def test_a_suggestion_can_be_dismissed_and_never_crosses_departments(env):
+    client, _, t = env
+    old = upload(client, t["admin"], GIFTS.replace("50", "40"), name="gifts2.md", department="legal").json()
+    other = upload(client, t["admin"], MEMO.replace("Employees", "Staff"), name="memo_hr.md", department="hr").json()
+    assert other["suggested_replaces"] is None  # the policy is in legal, the memo in hr
+    res = upload(client, t["admin"], MEMO.replace("decline", "refuse"), name="memo2.md", department="legal").json()
+    assert res["suggested_replaces"]["id"] == old["doc_id"]
+    assert client.post(f"/api/documents/{res['doc_id']}/suggestion/dismiss", headers=auth(t["admin"])).status_code == 204
+    assert listed(client, t["admin"], res["doc_id"])["suggested_replaces"] is None
+    # across departments the link is refused even when asked for explicitly
+    r = client.post(f"/api/documents/{other['doc_id']}/supersede", json={"replaces": old["doc_id"]},
+                    headers=auth(t["admin"]))
+    assert r.status_code == 422
+    for doc in (old, other, res):
+        client.delete(f"/api/documents/{doc['doc_id']}", headers=auth(t["admin"]))
+
+
+def test_disagreement_notice_says_which_document_claims_to_replace_the_other(env):
+    client, _, t = env
+    old = upload(client, t["admin"], "# Parking Rules\n\nEach employee gets 2 parking permits for the garage.\n",
+                 name="parking_rules.md", effective_date="2025-02-01").json()
+    new = upload(client, t["admin"], "# Parking Update\n\nThis update replaces the Parking Rules.\nEach employee "
+                 "gets 3 parking permits for the garage.\n", name="parking_update.md",
+                 effective_date="2026-11-01").json()
+    assert new["suggested_replaces"]["id"] == old["doc_id"]
+    body = client.post("/api/chat", json={"question": "How many parking permits does each employee get for the "
+                                                      "garage?"}, headers=auth(t["erin"])).json()
+    event = next(e for e in body["events"] if e["type"] == "sources_disagree")
+    assert event[event["says_replaces"]]["doc_id"] == new["doc_id"]
+    for doc in (old, new):
+        client.delete(f"/api/documents/{doc['doc_id']}", headers=auth(t["admin"]))

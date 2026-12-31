@@ -69,7 +69,7 @@ def test_contrast_rules_stay_quiet_on_consistent_pairs(a, b):
 
 def test_rules_on_the_labelled_dev_pairs():
     """The dev split the rules were written from: every contradiction, no false alarm (test split: evaluate_conflicts)."""
-    for pair in (p for p in PAIRS if p["split"] == "dev"):
+    for pair in (p for p in PAIRS if p["split"] == "dev" and p["kind"] != "low_overlap"):  # those need the judge
         found = freshness.find_conflicts([chunk("a", pair["a"]), chunk("b", pair["b"])])
         assert bool(found) == (pair["label"] == "contradict"), pair["id"]
 
@@ -144,3 +144,34 @@ def test_agent_gets_the_judge_only_when_enabled(tmp_path):
     assert on.agent.conflict_llm is not None and on.agent.conflict_llm is on.agent.generator.llm
     disabled = build_services(Settings(data_dir=tmp_path / "off", conflict_judge=False, **kwargs))
     assert disabled.agent.conflict_llm is None
+
+
+def test_pairs_close_in_meaning_reach_the_judge_without_shared_words():
+    a = chunk("policy", "Employees may work from home any day of the week.")
+    b = chunk("memo", "Staff are expected at their desks in the office five days a week.")
+    unrelated = chunk("menu", "The canteen serves vegetarian lunches on Thursdays.")
+
+    def embed(texts):  # a fake semantic embedder: the two work-location sentences point the same way
+        return [[1.0, 0.1] if ("home" in t or "office" in t) else [0.0, 1.0] for t in texts]
+
+    judge = FakeJudge("conflict")
+    assert freshness.find_conflicts([a, b], llm=judge) == []  # shared words alone: never asked
+    found = freshness.find_conflicts([a, b, unrelated], llm=judge, embed=embed)
+    assert [c["kind"] for c in found] == ["judged"] and len(judge.calls) == 1  # the canteen pair isn't asked
+    broken = FakeJudge("conflict")
+    assert freshness.find_conflicts([a, b], llm=broken, embed=lambda texts: 1 / 0) == []  # embedder error: skipped
+    assert broken.calls == []
+
+
+def test_meaning_gate_needs_claims_and_ranks_the_closest_first():
+    def embed(texts):
+        return [[1.0, 0.0] for _ in texts]  # everything looks related
+
+    judge = FakeJudge("other")
+    docs = [chunk("a", "Overview. Sales commissions are paid monthly. " + " ".join(
+                f"Rule {i} applies to team {i} members." for i in range(6))),
+            chunk("b", "Contents. Commission payouts happen once a quarter.")]
+    freshness.find_conflicts(docs, llm=judge, embed=embed)
+    asked = [m[-1]["content"] for m in judge.calls]
+    assert len(asked) == 4  # capped per answer
+    assert not any("Overview" in q or "Contents" in q for q in asked)  # headings and fragments aren't claims

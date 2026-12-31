@@ -18,9 +18,19 @@ one person's data, and erases it on request. Every run and every erasure leaves 
 | Audit log | 0 (kept) | oldest entries first, at least 30 days; see below |
 | Documents | 0 (kept) | deleted with every version once not re-uploaded for the period: index, rows, tables and stored files |
 | … per department | none | e.g. HR 2555 days (7 years), Finance 0 (kept) |
+| … per classification | none | e.g. restricted 365 days; overrides the department |
+| … per document type | none | contract, policy, financial, HR record, report, minutes, guide, other; e.g. contracts 2555 days; overrides everything else |
 | Old versions | 0 (kept) | a superseded version, counted from when it was replaced; the current version stays |
 
-0 keeps a record forever. The defaults come from `RETENTION_CHAT_DAYS`, `RETENTION_ACCESS_REQUEST_DAYS`,
+0 keeps a record forever. For a document, **the most specific rule that is set wins**: its type, then its
+classification, then its department, then the default, so "contracts: 7 years" holds even in a department whose
+documents go after 2. A 0 at a more specific level keeps the document whatever the broader rules say. The record
+and the run report name the rule that applied ("not updated for 365 days (classification restricted rule)").
+
+**Document type.** Chosen at upload (or later, on the document's panel) and otherwise guessed from the title or
+file name ("Supply Agreement" → contract, "Board Resolution" → minutes, "payroll" → HR record, "Runbook" → guide;
+"other" when nothing matches). The guess only matters if the policy has a rule for that type, and it can be changed
+in one click; a new version keeps the document's type. The defaults come from `RETENTION_CHAT_DAYS`, `RETENTION_ACCESS_REQUEST_DAYS`,
 `RETENTION_AUDIT_DAYS`, `RETENTION_DOCUMENT_DAYS` and `RETENTION_SUPERSEDED_DAYS`; changes made on the page are stored in the database and audited
 (`retention_policy_changed`, before and after).
 
@@ -89,6 +99,40 @@ ticket it answers (`DSAR-2026-114`).
 
 An admin can't erase their own account. Erasure is refused under a legal hold.
 
+## Names inside documents
+
+Erasure removes what is *recorded* about a person. Their name can also be *written* in documents ("approved by Dave
+Sales", an owner column in a spreadsheet) and in other people's conversations. **Names inside documents** finds and
+removes those:
+
+1. Pick a person (their name and email are searched) and/or type other names, up to 5. Matching is whole-word and
+   case-insensitive, across spacing, possessives ("Dave Sales's") and "Sales, Dave"; "davesales", "Dave
+   Salesforce" and a longer email address don't match. Terms shorter than 3 characters are refused.
+2. The result lists each document that mentions them, with the number of mentions and of versions affected, and
+   counts of messages, conversation titles, feedback comments and cached answers. **Titles and counts only**: the
+   privacy officer reads no extra documents.
+3. Redact the chosen documents (and, by default, conversations). Every mention becomes `[redacted]`:
+   - the current version's chunks are rewritten and re-embedded in place, its title and calculation tables too;
+   - every version's stored original is replaced by its redacted text, so **restoring an old version can't bring the
+     name back** (a restored spreadsheet loses its calculation tables, a known cost);
+   - "what changed" records between versions are redacted;
+   - questions, answers and their cited snippets, conversation titles and feedback comments; cached answers that
+     mention the person are dropped, and the corpus version is bumped so no cached answer quotes the old text.
+
+Not changed: documents under a **document hold** (evidence until released), **synced documents** (their text comes
+from the source and would return at the next sync: the list says to change them there), and the **audit log**.
+Redaction is refused while the person is under a **legal hold**. Each run writes a report (kind `redaction`, with the
+request reference) and a `mentions_redacted` audit entry with counts and document ids **but never the names
+searched for**, so the audit log doesn't put the name back. Searching is audited as `mentions_searched`.
+
+Only names as written are found: a person referred to by a role ("the new CFO") or by a nickname nobody typed in
+stays. Check the list before redacting; a common name can also belong to someone else.
+
+Do this before erasing someone: after erasure their name and email are no longer on record to search for (other
+names can still be typed in).
+
+![Finding where a person is named, then redacting](screenshots/privacy_mentions.png)
+
 ## The audit log stays intact
 
 The audit log is the record of who accessed what. It is kept under the legal-obligation exception to erasure
@@ -133,10 +177,18 @@ them.
 | GET | `/api/admin/privacy/documents` | the record of documents: titles, departments, dates, versions, period, synced |
 | GET, POST | `/api/admin/privacy/document-holds` | active document holds; place one (`department` or `doc_id`, `reason`) |
 | DELETE | `/api/admin/privacy/document-holds/{id}` | release |
+| POST | `/api/admin/privacy/mentions` | `{"user_id"?, "terms"?}`: documents (titles, counts, versions, why blocked) and conversation counts |
+| POST | `/api/admin/privacy/mentions/redact` | the same plus `doc_ids` (from the search), `conversations` (default true), `reference`; 409 under legal hold |
 | GET | `/api/privacy/me/export` | your own data |
 
 ## Checked by
 
+- 5 tests (`backend/tests/test_redaction.py`): name matching (forms that match and near misses that don't); a
+  search and redaction across two versions, a spreadsheet's tables, the index, stored files and another user's
+  conversation, then a restore of the old version that stays redacted, an audit entry without the name, and a
+  search that finds nothing; held and synced documents skipped, refused under a legal hold; the rule order type >
+  classification > department > default and the type guesses; retention through the API by type and
+  classification, with retyping.
 - 11 tests (`backend/tests/test_privacy.py`):
   - document retention per department, old versions, preview, a document hold and a department hold;
   - synced documents left to their source;

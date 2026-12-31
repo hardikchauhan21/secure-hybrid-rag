@@ -9,11 +9,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from app.db import Database
-from app.freshness import version_changes
+from app.freshness import replacement_target, version_changes
 from app.guardrails.injection import InjectionDetector
 from app.ingestion.chunker import Chunk, chunk_document
 from app.ingestion.ocr import OcrOptions
 from app.ingestion.parsers import ParsedDocument, parse_document, validate_upload
+from app.privacy import guess_document_type
 from app.retrieval.vectorstore import QdrantStore
 from app.security.rbac import DEPARTMENTS, Classification
 
@@ -47,6 +48,7 @@ class IngestResult:
     version: int = 1
     replaced: str | None = None  # the previous version's id
     changes: dict | None = None  # what changed from the previous version
+    suggested_replaces: dict | None = None  # {"id", "title", "version"}: a document this one says it replaces
 
 
 MAX_TABLE_CELLS = 500_000  # larger tables stay searchable, they are just not used for calculations
@@ -117,6 +119,7 @@ class IngestionService:
         change_note: str | None = None,
         effective_at: float | None = None,
         review_by: float | None = None,
+        doc_type: str | None = None,
     ) -> IngestResult:
         """Index a new document, or with ``replaces`` a new version of a current one.
 
@@ -150,6 +153,11 @@ class IngestionService:
         changes = None
         if previous:
             changes = version_changes(self.store.document_text(previous["id"]), "\n".join(c.text for c in chunks))
+        suggestion = None
+        if not previous:  # "This memo supersedes the travel policy": suggest making it the policy's next version
+            same_department = [d for d in self.db.list_documents() if d["department"] == department]
+            text = "\n".join(c.text for c in chunks if not c.metadata.get("injection_flag"))  # not quarantined text
+            suggestion = replacement_target(text, same_department)
         self._index(doc_id, parsed.title, safe_name, department, level, chunks)
         added = False
         try:
@@ -163,6 +171,9 @@ class IngestionService:
                 change_note=(change_note or "").strip()[:500] or None,
                 changes=json.dumps(changes) if changes else None,
                 effective_at=effective_at, review_by=review_by,
+                suggested_replaces=suggestion["id"] if suggestion else None,
+                # a new version keeps the type set on the document unless one is given
+                doc_type=doc_type or (previous or {}).get("doc_type") or guess_document_type(parsed.title, safe_name),
             )
             added = True
             if tables:
@@ -184,7 +195,30 @@ class IngestionService:
                     len(chunks), parsed.parser, f", version {previous['version'] + 1}" if previous else "")
         return IngestResult(doc_id, parsed.title, department, level.label, len(chunks), parsed.parser,
                             flagged, warnings, version=(previous["version"] + 1) if previous else 1,
-                            replaced=previous["id"] if previous else None, changes=changes)
+                            replaced=previous["id"] if previous else None, changes=changes,
+                            suggested_replaces={k: suggestion[k] for k in ("id", "title", "version")}
+                            if suggestion else None)
+
+    def supersede(self, doc_id: str, old_id: str) -> dict:
+        """Make a document uploaded on its own the next version of another (it said it replaces it): the old one
+        is superseded and leaves the index, and the pair gets a "what changed" like any new version."""
+        new, old = self.db.get_document(doc_id), self.db.get_document(old_id)
+        if new is None or old is None or doc_id == old_id:
+            raise ValueError("Document not found")
+        if new["status"] != "current" or old["status"] != "current":
+            raise VersionConflict("Only current documents can be linked as versions")
+        if new["department"] != old["department"]:
+            raise ValueError("A new version stays in the same department")
+        if _series(new) == _series(old):
+            raise VersionConflict("These are already versions of the same document")
+        if len(self.db.document_versions(doc_id)) > 1:
+            raise VersionConflict("This document already has versions of its own")
+        changes = version_changes(self.store.document_text(old_id), self.store.document_text(doc_id))
+        self.db.join_series(doc_id, _series(old), old["version"] + 1, json.dumps(changes))
+        self.db.make_current(doc_id, old_id)
+        self.store.delete_document(old_id)
+        self.db.bump_corpus(new["department"])
+        return self.db.get_document(doc_id)
 
     def restore(self, doc_id: str) -> dict:
         """Make an earlier version current again: re-index it from its stored file, take the current one out."""
@@ -197,7 +231,9 @@ class IngestionService:
         files = sorted(self.upload_dir.glob(f"{doc_id}.*"))
         if not files:
             raise VersionConflict("The file of this version is no longer stored, so it can't be restored")
-        _, chunks, tables, _, _ = self._prepare(row["filename"], files[0].read_bytes(), row["title"])
+        # a redacted version keeps only its redacted text (see app.redaction): parse that, not the original's format
+        name = files[0].name if files[0].name.endswith(".redacted.md") else row["filename"]
+        _, chunks, tables, _, _ = self._prepare(name, files[0].read_bytes(), row["title"])
         self._index(doc_id, row["title"], row["filename"], row["department"],
                     Classification.parse(row["classification"]), chunks)
         try:

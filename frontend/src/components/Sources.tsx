@@ -45,7 +45,7 @@ interface Side {
 /** Notices about the sources themselves: two of them disagree, or one may be out of date. */
 export function SourceNotices({ events }: { events: GuardEvent[] }) {
   const conflicts = events.filter((e) => e.type === "sources_disagree") as unknown as
-    { a: Side; b: Side; newer?: "a" | "b"; kind?: string }[];
+    { a: Side; b: Side; newer?: "a" | "b"; kind?: string; says_replaces?: "a" | "b" }[];
   const stale = events.find((e) => e.type === "stale_source") as unknown as
     { sources: { doc_id: string; title: string; reason: string }[] } | undefined;
   if (!conflicts.length && !stale) return null;
@@ -61,6 +61,13 @@ export function SourceNotices({ events }: { events: GuardEvent[] }) {
               {c.newer === side && <span className="badge newer">newer</span>}: “{c[side].sentence}”
             </div>
           ))}
+          {c.says_replaces && (
+            <div className="small">
+              <strong>{c[c.says_replaces].title}</strong> says it replaces{" "}
+              <strong>{c[c.says_replaces === "a" ? "b" : "a"].title}</strong>. Someone who manages both can mark it
+              as the new version on the Documents page.
+            </div>
+          )}
           <span className="muted small">
             {c.kind === "judged" ? "Flagged by the language model, so it may be wrong. " : ""}
             {c.newer ? "The newer document is more likely to be right; " : ""}check with the owner of the documents.

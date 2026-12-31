@@ -262,6 +262,10 @@ export interface DocumentInfo {
   stale: string | null;
   /** its content comes from a sync source: change it there */
   synced_from?: { source_id: string; source: string; path: string } | null;
+  /** the document says it replaces this one ("This memo supersedes …"); someone who manages both confirms */
+  suggested_replaces?: { id: string; title: string; version: number } | null;
+  /** for retention rules; guessed from the title at upload */
+  doc_type?: string | null;
 }
 
 export interface VersionChanges {
@@ -397,6 +401,9 @@ export interface RetentionPolicy {
   audit_days: number;
   document_days: number;
   department_document_days: Record<string, number>;
+  /** the most specific rule wins: type, then classification, then department, then document_days */
+  classification_document_days: Record<string, number>;
+  type_document_days: Record<string, number>;
   superseded_days: number;
   updated_by?: string | null;
   updated_at?: number | null;
@@ -414,7 +421,31 @@ export interface PrivacyCounts {
   audit_rows_masked?: number;
   documents?: number;
   document_versions?: number;
+  versions?: number;
+  mentions?: number;
+  conversation_titles?: number;
+  feedback_comments?: number;
+  cached_answers?: number;
 }
+export interface MentionDocument {
+  id: string;
+  title: string;
+  department: string;
+  classification: string;
+  mentions: number;
+  versions: number;
+  /** why it can't be redacted here (a document hold, a sync source) */
+  blocked: string | null;
+}
+export interface Mentions {
+  documents: MentionDocument[];
+  conversations: { messages: number; titles: number; feedback_comments: number; cached_answers: number };
+}
+export interface MentionQuery {
+  terms: string[];
+  user_id?: string | null;
+}
+export const DOCUMENT_TYPES = ["policy", "contract", "financial", "hr_record", "report", "minutes", "guide", "other"] as const;
 export interface PrivacyRun {
   id: string;
   kind: "retention" | "erasure";
@@ -460,6 +491,9 @@ export interface DocumentRecord {
   uploaded_at: number;
   synced: boolean;
   keep_days: number;
+  doc_type?: string | null;
+  /** which retention rule set keep_days: "type contract", "classification restricted", "department hr", "default" */
+  rule?: string;
 }
 export interface DocumentHold {
   id: string;
@@ -670,6 +704,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ confirm_email, reference: reference || null }),
     }),
+  findMentions: (q: MentionQuery) =>
+    request<Mentions>("/api/admin/privacy/mentions", { method: "POST", body: JSON.stringify(q) }),
+  redactMentions: (q: MentionQuery & { doc_ids: string[]; conversations: boolean; reference: string | null }) =>
+    request<PrivacyRun>("/api/admin/privacy/mentions/redact", { method: "POST", body: JSON.stringify(q) }),
   syncSources: () => request<SyncSource[]>("/api/admin/sync/sources"),
   createSyncSource: (body: SyncSourceInput) =>
     request<SyncSource>("/api/admin/sync/sources", { method: "POST", body: JSON.stringify(body) }),
@@ -696,7 +734,10 @@ export const api = {
   deleteDocument: (id: string) => request<void>(`/api/documents/${id}`, { method: "DELETE" }),
   documentVersions: (id: string) => request<DocumentVersion[]>(`/api/documents/${id}/versions`),
   restoreVersion: (id: string) => request<DocumentInfo>(`/api/documents/${id}/restore`, { method: "POST" }),
-  setDocumentDates: (id: string, body: { effective_date: string | null; review_by: string | null }) =>
+  supersede: (id: string, replaces: string) =>
+    request<DocumentInfo>(`/api/documents/${id}/supersede`, { method: "POST", body: JSON.stringify({ replaces }) }),
+  dismissSuggestion: (id: string) => request<void>(`/api/documents/${id}/suggestion/dismiss`, { method: "POST" }),
+  setDocumentDates: (id: string, body: { effective_date?: string | null; review_by?: string | null; doc_type?: string }) =>
     request<DocumentInfo>(`/api/documents/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   audit: (params: { event_type?: string; blocked?: boolean; limit?: number }) => {
     const q = new URLSearchParams();
