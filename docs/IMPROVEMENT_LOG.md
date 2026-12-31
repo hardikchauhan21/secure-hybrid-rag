@@ -468,6 +468,13 @@ on either, jackhhao / Lakera unchanged, and the same 2 enterprise false positive
 | design review | word counts over the whole index would reveal that a word exists in documents the asker can't read | counted under the same RBAC filter as retrieval: such a word counts 0 (tested) |
 | held-out test | "The expansion must be completed by 31 March 2027" lost: its subject is in the sentence before | counting the previous sentence fixed it but let 2 wrong answers through on dev; not kept, disclosed |
 
+## Iteration 38: compound questions with an LLM
+
+| Found by | Problem | Fix |
+|---|---|---|
+| live run, local 7B model | split, but answered as one by the LLM from every part's sources: both halves right in 53 % of dev pairs (83 % held-out); it dropped or mixed up one half | each part goes to the LLM with only its own sources; security checks on the joined answer, then each LLM part is verified against its own sources (a failing part falls back to extraction, audited per part). dev 53 → 100 %, held-out 83 → 100 %, 0 of 37 LLM part answers replaced |
+| ruff (F823) | the new eval field shadowed the sample-corpus `generate()`: a fresh checkout would fail | renamed in the next commit (a lint run whose exit code was hidden by a pipe let it through) |
+
 ## Open items (not yet addressed)
 
 

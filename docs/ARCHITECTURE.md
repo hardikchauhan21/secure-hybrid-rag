@@ -72,9 +72,11 @@ stays whole). A part that leans on an earlier one ("…and when does it vest?") 
 and grades each part separately, within the same RBAC scope, and the parts share the top-k budget. Offline, each
 part is answered from its own sources, by the calculator or the extractive answerer, under its own heading, with
 citations renumbered to the merged source list. A part the user can't read gets "Not found", and parts answered by
-the same row are shown once. With an LLM, the model answers the whole question from every part's sources and is
-verified as usual. On 18 held-out pairs of golden questions, both parts are now answered 100 % of the time, up from
-22 % ([EVALUATION.md](EVALUATION.md#compound-questions)).
+the same row are shown once. With an LLM, each part that isn't a calculation goes to the model with only its own
+sources. The security checks run on the joined answer; then each LLM part is verified against its own sources and
+replaced by the extractive answer if it fails. On 18 held-out pairs of golden questions, both parts are now
+answered 100 % of the time, offline (was 22 %) and with a local 7B model (was 44 %)
+([EVALUATION.md](EVALUATION.md#compound-questions)).
 
 ## Ingestion
 

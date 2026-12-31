@@ -202,6 +202,23 @@ already gets right alone, so this measures the split and not harder questions. T
 and the golden questions are my own (regression tests). A chain where the second part needs the first part's
 *answer* ("Who owns the largest deal, and what is their quota?") is still beyond the offline answerer.
 
+With a free local LLM (Qwen2.5-7B-Instruct, Q4_K_M, llama.cpp on 4 CPU cores), same pairs
+(`results/compound/dev_test_local_llm*.json`):
+
+| split | mode | pairs | both parts correct | parts correct | both sources cited |
+|---|---|---|---|---|---|
+| dev | not split | 17 | 35 % | 53 % | 65 % |
+| dev | split, LLM answers the whole question from all parts' sources | 17 | 53 % | 62 % | 65 % |
+| dev | split, LLM answers each part from its own sources | 17 | **100 %** | 100 % | 100 % |
+| test | not split | 18 | 44 % | 67 % | 89 % |
+| test | split, LLM answers the whole question from all parts' sources | 18 | 83 % | 92 % | 94 % |
+| test | split, LLM answers each part from its own sources | 18 | **100 %** | 100 % | 100 % |
+
+The middle rows were the first design: even given both parts' sources, the model often answered one half and
+dropped or garbled the other. Per-part answering was decided on dev; the held-out pairs were then run once with
+it. In that run the model wrote 37 part answers and the table calculator 33. None of the 37 failed verification,
+so no part fell back to extraction: the 100 % is the model's own answers.
+
 ## Live test with a free local LLM
 
 The LLM path was run for real with **Qwen2.5-1.5B-Instruct** (Q4_K_M GGUF, 1.1 GB), served by llama.cpp's
