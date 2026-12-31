@@ -49,11 +49,11 @@ stateDiagram-v2
 | `input_guard` | language detection and local translation to English; length limit, injection detection (rules + classifier) on the question as typed and on its translation, secret redaction in the query ([MULTILINGUAL.md](MULTILINGUAL.md)) | + LLM judge for the grey zone | rules + classifier |
 | `answer_cache` | reuses a checked answer for the same question and the same retrieval scope; checks its sources again ([ANSWER_CACHE.md](ANSWER_CACHE.md)) | – | – |
 | `contextualize` | rewrites follow-ups ("and for APAC?") into standalone questions using the last N turns | fast model, JSON | pronoun/ellipsis heuristic |
-| `route` | `internal` / `web` / `hybrid` / `direct` | fast model, JSON, with reason | keyword router (internal terms, recency/public cues) |
-| `retrieve` | RBAC-filtered hybrid search, RBAC re-check, quarantine, relevance grading | fast-model grader | calibrated lexical + dense relevance |
+| `route` | `internal` / `web` / `hybrid` / `direct`; splits a compound question into its parts | fast model, JSON, with reason | keyword router (internal terms, recency/public cues) |
+| `retrieve` | RBAC-filtered hybrid search, RBAC re-check, quarantine, relevance grading; for a compound question, once per part | fast-model grader | calibrated lexical + dense relevance |
 | `rewrite` | keyword-rich reformulation when nothing relevant was found (bounded) | fast model | synonym expansion |
 | `web_search` | egress DLP → Tavily/snapshot → quarantine → grading | – | offline snapshot |
-| `generate` | exact table calculation for aggregate questions about a sheet; otherwise a grounded answer with `[n]` citations, canary in the system prompt | main model | extractive answerer (lexical + sentence-level semantic scoring) |
+| `generate` | exact table calculation for aggregate questions about a sheet; otherwise a grounded answer with `[n]` citations, canary in the system prompt | main model, the whole question from every part's sources | extractive answerer (lexical + sentence-level semantic scoring), part by part |
 | `output_guard` | canary/echo/restricted-term block, redaction, citation check, grounding | – | – |
 | `translate_answer` | for a question in another language: the checked English answer translated back line by line, a line whose figures change kept in English | – | – |
 | `cache_store` | keeps a first-turn internal answer with no security event, tagged with its scope's change counters | – | – |
@@ -64,6 +64,17 @@ Every node appends to `trace` (shown in the UI) and to `events` (security events
 **Routing safety.** When the router chose `internal` *because the question names internal terms*, an empty result
 does **not** fall back to the web. That rule stops "What was Q3 revenue?" from being answered from a public website
 for a user who isn't allowed to see the internal report.
+
+**Compound questions.** "Who approves a $50,000 purchase order and what was Q3 revenue?" asks about two documents.
+Searched as one query, the purchasing policy wins and the revenue half goes unanswered. `route` splits such a question
+when every part starts like a question and has its own subject ("What is the difference between PTO and sick leave?"
+stays whole). A part that leans on an earlier one ("…and when does it vest?") borrows its words. `retrieve` searches
+and grades each part separately, within the same RBAC scope, and the parts share the top-k budget. Offline, each
+part is answered from its own sources, by the calculator or the extractive answerer, under its own heading, with
+citations renumbered to the merged source list. A part the user can't read gets "Not found", and parts answered by
+the same row are shown once. With an LLM, the model answers the whole question from every part's sources and is
+verified as usual. On 18 held-out pairs of golden questions, both parts are now answered 100 % of the time, up from
+22 % ([EVALUATION.md](EVALUATION.md#compound-questions)).
 
 ## Ingestion
 

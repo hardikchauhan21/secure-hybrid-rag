@@ -133,9 +133,6 @@ def test_injection_is_checked_before_the_cache(svc):
 
 def test_what_is_not_cached(svc):
     carol = who(svc, "carol")
-    follow_up = ask(svc, carol, PTO, history=[{"role": "user", "content": "Hi"},
-                                              {"role": "assistant", "content": "Hello"}])
-    assert follow_up["cache"] == {"status": "skipped", "reason": "follow-up question"}
     personal = ask(svc, carol, "My email is carol.home@gmail.com, how many PTO days do new employees receive?")
     assert personal["cache"]["status"] == "skipped"
     assert svc.cache.cacheable({"route": "web", "answer": "x"}) == "route web"
@@ -145,6 +142,60 @@ def test_what_is_not_cached(svc):
     assert svc.cache.cacheable({"route": "internal", "answer": "x",
                                 "citations": [{"source_type": "web"}]}) == "web sources"
     assert svc.db.cache_stats(time.time())["entries"] == 0
+
+
+GREETING = [{"role": "user", "content": "Hi"}, {"role": "assistant", "content": "Hello"}]
+PTO_TALK = [{"role": "user", "content": PTO}, {"role": "assistant", "content": "20 days of PTO per year."}]
+
+
+def test_a_follow_up_reuses_an_earlier_first_questions_answer(svc):
+    carol = who(svc, "carol")
+    first = ask(svc, carol, PTO)
+    assert first["cache"]["status"] == "stored"
+    # the same question later in a conversation: the first lookup skips it, the standalone one finds it
+    later = ask(svc, carol, PTO, history=GREETING)
+    assert later["cache"]["status"] == "hit" and later["cache"]["followup"] is True
+    assert later["answer"] == first["answer"]
+    nodes = [s["node"] for s in later["trace"]]
+    assert nodes == ["input_guard", "answer_cache", "contextualize", "answer_cache"]  # no retrieval
+    # and someone who can't read the same documents doesn't get it
+    assert ask(svc, who(svc, "erin"), PTO, history=GREETING)["cache"]["status"] != "hit"
+
+
+def test_offline_follow_ups_are_stored_under_their_standalone_question(svc):
+    carol = who(svc, "carol")
+    stored = ask(svc, carol, "And how many carry over?", history=PTO_TALK)
+    assert stored["cache"]["status"] == "stored" and stored["cache"]["followup"] is True
+    standalone = stored["standalone_question"]
+    assert standalone != "And how many carry over?"  # it carries the conversation's subject
+    # the same words after another conversation mean something else: no reuse
+    other = [{"role": "user", "content": "What does the incident runbook say about paging?"},
+             {"role": "assistant", "content": "Page the on-call engineer."}]
+    assert ask(svc, carol, "And how many carry over?", history=other)["cache"]["status"] != "hit"
+    # the same follow-up after the same subject is reused
+    again = ask(svc, carol, "And how many carry over?", history=PTO_TALK)
+    assert again["cache"]["status"] == "hit" and again["answer"] == stored["answer"]
+
+
+def test_with_an_llm_follow_ups_are_reused_but_never_stored(svc):
+    from app.llm.client import LLMError
+
+    class DownLLM:  # answers fall back to extraction, but the agent runs as configured with an LLM
+        def chat(self, *a, **k):
+            raise LLMError("down")
+
+    carol = who(svc, "carol")
+    ask(svc, carol, PTO)
+    generator = svc.agent.generator
+    saved, generator.llm = generator.llm, DownLLM()
+    try:
+        assert ask(svc, carol, PTO, history=GREETING)["cache"]["status"] == "hit"
+        miss = ask(svc, carol, "And how many carry over?", history=PTO_TALK)
+        assert miss["cache"] == {"status": "skipped", "reason": "follow-up answered with the conversation",
+                                 "followup": True}
+    finally:
+        generator.llm = saved
+    assert svc.db.cache_stats(time.time())["entries"] == 1
 
 
 def test_document_changes_invalidate_their_departments(svc):

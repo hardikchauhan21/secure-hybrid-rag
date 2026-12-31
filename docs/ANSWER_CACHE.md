@@ -35,7 +35,8 @@ feedback, retention and erasure work the same.
 | The key is the **retrieval scope** (readable departments, clearance, temporary grants), whether web search is on, and the answer settings (model, embedder, thresholds) | two people share an answer only if retrieval would have searched the same documents for both. A grant, a clearance or a department change gives a different key. Tested: Dave (sales) never gets Alice's finance answer; someone with exactly Alice's access does |
 | Each department has a **change counter**, bumped *after* the index changed (upload, new version, restore, reclassify, delete, sync). An entry records the counters of every department in its scope, read at the *start* of the request | an answer computed while a document was changing is never served (tested with a change in the middle of a request). Restricted-term changes bump a global counter |
 | On every hit, **each cited document is checked again**: it must exist, be the current version, and be readable by this person | a second line of defence if invalidation were ever missed (tested by changing a classification behind the cache's back) |
-| Stored only for **first questions** of a conversation, **internal or direct** answers, **no security event**, **no personal data** in the question | follow-ups depend on the history; web results are live; quarantined context and blocked output must be logged each time; a question with an email or phone number would be kept as personal data |
+| A **follow-up** is matched only as the **standalone question** it was rewritten into, and stored only when its answer can't depend on the conversation (offline: the extractive answerer and the calculator never read it). An LLM answer to a follow-up reads the conversation, so it is never stored | "And how many carry over?" means one thing after a PTO question and another after a runbook question: the standalone question carries the subject, so they never share an answer (tested) |
+| Stored only for **internal or direct** answers, **no security event**, **no personal data** in the question | web results are live; quarantined context and blocked output must be logged each time; a question with an email or phone number would be kept as personal data |
 | **Strict matching** of rewordings (below) | embeddings alone confuse "above 15 %" with "below 15 %" |
 | A **thumbs-down** on a reused or original answer evicts it | a wrong answer is not repeated to others |
 | Entries **expire** (24 h by default) and are purged in the background; an **erased person's** questions are deleted | questions are personal data ([PRIVACY.md](PRIVACY.md)) |
@@ -69,10 +70,14 @@ The 4 misses are real rewordings with a word the rule can't equate ("paste" vs "
 
 ## Checked against the golden set
 
-`python -m scripts.answer_cache_check` asks every golden question as written and reworded four ways (585
-questions) with the cache on, and compares against the answer computed without it:
+`python -m scripts.answer_cache_check` asks every golden question as written and reworded four ways (710
+questions) with the cache on, then once more mid-conversation (after the same user's previous question and answer),
+and compares against the answer computed without the cache for the same conversation:
 
-- 428 answered from the cache, 113 computed and stored (the rest are refusals and blocked attacks, never stored);
+- 528 of 710 answered from the cache, 138 computed and stored (the rest are refusals and blocked attacks, never
+  stored);
+- mid-conversation: **94 of 142 reused** (before follow-up matching: 0, every question after the first was
+  computed again), 44 stored;
 - **0** reused answers differ from the uncached answer;
 - **0** citations from a document the asker can't read.
 

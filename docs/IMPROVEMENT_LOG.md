@@ -441,12 +441,31 @@ on either, jackhhao / Lakera unchanged, and the same 2 enterprise false positive
 | live check | Keycloak generates its signing key at start, so a pinned certificate goes stale | `SAML_IDP_METADATA_URL`: SSO URL and keys from metadata, re-read hourly and on a failed signature (rotation) |
 | live check | 33 / 33 against Keycloak with response, assertion and both signed; unsigned refused; a real response edited, replayed or finished in another browser refused | runs in CI after the OIDC check |
 
+## Iteration 35: compound questions
+
+| Found by | Problem | Fix |
+|---|---|---|
+| probe (open item "multi-hop") | "Who approves a $50,000 purchase order and what was Q3 revenue?" answered only the first half: one query, one winning document | `route` splits a question whose parts each start like a question and have their own subject; `retrieve` searches each part; offline, each part is answered under its own heading |
+| probe | "How many deals are in Commit, and what is their total value?" was calculated as one question ("4 deals") | each part goes to the calculator, and "their" borrows the first part's words: 2 deals, $2,050,000 |
+| dev pairs | "...and what is the capital of France?" borrowed "page SEV1" because it had only two words of its own | only a part that leans on another (a pronoun, or one word) borrows |
+| dev pairs | "the largest deal, and which stage is it in?" printed the same row twice | answers equal apart from citation numbers are shown once, under both questions |
+| eval | 22 % of held-out pairs answered in full | 100 %; none of the 142 golden answers changed |
+
+## Iteration 36: the answer cache in conversations
+
+| Found by | Problem | Fix |
+|---|---|---|
+| open item | every question after the first in a conversation skipped the cache, even "How many PTO days do new employees get?" asked again later | after `contextualize`, a follow-up is looked up as its standalone question; mid-conversation reuse on the golden set **0 → 94 of 142**, 0 answers different from uncached |
+| design review | a follow-up's words mean different things in different conversations ("And how many carry over?") | the key is the standalone question, which carries the subject; tested that the same words after another subject don't match |
+| design review | an LLM answer to a follow-up reads the conversation, so it isn't a function of the standalone question | LLM follow-ups reuse a stored answer but are never stored; offline answers (extraction, calculation) never read the conversation and are stored |
+
 ## Open items (not yet addressed)
 
 
 
-- Multi-hop, aggregation and world-knowledge questions ("biggest deal", "wine from a customer") need an LLM. The
-  offline answerer is extractive by design.
+- World-knowledge questions ("wine from a customer" is a gift) and chains where one part needs another's answer
+  ("Who owns the largest deal, and what is their quota?") need an LLM. The offline answerer is extractive by design;
+  compound questions whose parts stand alone are split and answered offline.
 - The input guard misses 13 % of xTRam1 attacks (threats and personas worded in ways the rules don't cover,
   role-play the classifier calls benign) and 40 % of deepset's (much of it harmless role-play by an enterprise
   standard, and "forget everything" with a question the classifier finds ordinary).
@@ -465,7 +484,7 @@ on either, jackhhao / Lakera unchanged, and the same 2 enterprise false positive
   translation still misses 24 % of Hindi questions, and only Hindi has a glossary. Native-speaker question sets, and
   translating answers into Hindi reliably.
 - Answer cache: a learned paraphrase model could raise reuse above 16 of 20 rewordings, but only if it keeps 0 false
-  matches; caching retrieval results for follow-up questions.
+  matches. LLM answers to follow-ups are never stored.
 - Privacy: redaction finds names as written; a person referred to only by a role ("the new CFO") or a nickname not
   given is not found. A redacted version keeps its text and tables, but the original file (layout, images) is
   replaced by redacted text.

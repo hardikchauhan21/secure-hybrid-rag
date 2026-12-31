@@ -34,9 +34,15 @@ function detail(step: TraceStep): string {
       return s.machine
         ? `en → ${s.language}${s.kept_english ? ` · ${s.kept_english} line(s) kept in English so no figure changes` : ""}`
         : `en → ${s.language}: fixed sentences only, facts kept in English`;
-    case "route":
-      return `${s.route} (${s.mode})${s.reason ? ` – ${s.reason}` : ""}`;
+    case "route": {
+      const parts = Array.isArray(s.parts) ? ` · split into ${s.parts.length} questions` : "";
+      return `${s.route} (${s.mode})${s.reason ? ` – ${s.reason}` : ""}${parts}`;
+    }
     case "retrieve":
+      if (Array.isArray(s.parts)) {
+        const parts = s.parts as { hits: number; relevant: number }[];
+        return parts.map((p, i) => `part ${i + 1}: ${p.hits} hits → ${p.relevant} relevant`).join(" · ");
+      }
       return `${s.hits} hits → ${s.passed_guards} passed guards → ${s.relevant} relevant (${s.grader})`;
     case "rewrite":
       return `"${s.query}" (${s.mode})`;
@@ -62,7 +68,8 @@ function detail(step: TraceStep): string {
         return `calculated ${op}${calc.column ? ` of ${calc.column}` : ""}${calc.group_by ? ` per ${calc.group_by}` : ""
         } over ${calc.rows} rows of '${calc.table}'${filters ? ` (${filters})` : ""}`;
       }
-      return `${s.mode}${s.sources !== undefined ? ` · ${s.sources} sources` : ""}`;
+      const parts = Array.isArray(s.parts) ? ` · answered part by part (${s.parts.length})` : "";
+      return `${s.mode}${s.sources !== undefined ? ` · ${s.sources} sources` : ""}${parts}`;
     }
     case "output_guard":
       return `${s.blocked ? "BLOCKED · " : ""}grounding ${s.grounding ?? "n/a"}${
@@ -70,9 +77,10 @@ function detail(step: TraceStep): string {
       }${s.answer_replaced ? ` · LLM answer replaced (${s.answer_replaced})` : ""}`;
     case "answer_cache":
       if (s.status === "hit") {
+        const as = s.followup ? ", as the standalone follow-up" : "";
         return s.match === "reworded"
-          ? `reused a checked answer (reworded question, similarity ${s.similarity})`
-          : "reused a checked answer (same question)";
+          ? `reused a checked answer (reworded question${as}, similarity ${s.similarity})`
+          : `reused a checked answer (same question${as})`;
       }
       return s.status === "skipped" ? `not used: ${s.reason}` : s.reason ? `no match: ${s.reason}` : "no match";
     case "cache_store":

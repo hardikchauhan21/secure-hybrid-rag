@@ -182,6 +182,26 @@ row alone; t05 is answered from the budget again, and every other split gives ex
 Not supported yet: formulas the question doesn't spell out as one column over another ("cost per hire" when no
 *Hires* column exists), "overdue" against today, and three or more grouping columns.
 
+## Compound questions
+
+Two golden questions of the same user, asked as one ("How many PTO days do new employees get, and when is a SEV1
+postmortem due?"). The pairs are built mechanically (`scripts/evaluate_compound.py`): each user's answerable
+questions are shuffled with a fixed seed and joined two by two. dev pairs come from `dev` + `calc_dev`, and the
+held-out test pairs from `test` + `calc_test`, run once. Correct means the key facts of both questions are in the
+answer. Offline, bge-small:
+
+| split | splitting | pairs | both parts correct | parts correct | both sources cited |
+|---|---|---|---|---|---|
+| dev | off (before) | 17 | 12 % | 38 % | 47 % |
+| dev | on | 17 | **100 %** | 100 % | 100 % |
+| test | off (before) | 18 | 22 % | 50 % | 72 % |
+| test | on | 18 | **100 %** | 100 % | 100 % |
+
+Splitting changed none of the 142 golden answers. Caveats: each question in a pair is one the offline answerer
+already gets right alone, so this measures the split and not harder questions. The pairs are joined with ", and",
+and the golden questions are my own (regression tests). A chain where the second part needs the first part's
+*answer* ("Who owns the largest deal, and what is their quota?") is still beyond the offline answerer.
+
 ## Live test with a free local LLM
 
 The LLM path was run for real with **Qwen2.5-1.5B-Instruct** (Q4_K_M GGUF, 1.1 GB), served by llama.cpp's

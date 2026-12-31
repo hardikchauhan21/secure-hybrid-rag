@@ -6,6 +6,9 @@
 2. **Equivalence and permissions**: every golden question, as written and reworded four ways, against a service with
    the cache on. A reused answer must be the answer computed without the cache, and no citation may come from a
    document the asker can't read.
+3. **Mid-conversation**: every golden question asked again after the same user's previous question and answer.
+   A follow-up is looked up as its standalone question; a reused answer must equal the one computed without the
+   cache for the same conversation.
 
 Usage::
 
@@ -69,7 +72,8 @@ def equivalence() -> dict:
     off, on = service(False), service(True)
     items = [json.loads(line) for line in (BACKEND / "eval" / "golden_qa.jsonl").read_text().splitlines() if line]
     stats = {"golden_questions": len(items), "asked": 0, "reused": 0, "stored": 0, "different_answers": [],
-             "unreadable_citations": []}
+             "unreadable_citations": [], "mid_conversation": {"asked": 0, "reused": 0, "stored": 0}}
+    previous: dict[str, list[dict]] = {}
     for it in items:
         base = off.agent.invoke(principal_from_user(off.db.get_user_by_email(f"{it['user']}@helix.example")),
                                 it["question"], allow_web=False)
@@ -85,6 +89,24 @@ def equivalence() -> dict:
             stats["unreadable_citations"] += [[it["id"], q, c["doc_id"]] for c in r.get("citations") or []
                                               if c.get("source_type") == "internal"
                                               and not can_read(principal, c["department"], c["classification"])]
+        # the same question later in a conversation, after this user's previous question
+        history = previous.get(it["user"]) or [{"role": "user", "content": "Hi"},
+                                               {"role": "assistant", "content": "Hello! How can I help?"}]
+        base_f = off.agent.invoke(principal_from_user(off.db.get_user_by_email(f"{it['user']}@helix.example")),
+                                  it["question"], allow_web=False, history=history)
+        r = on.agent.invoke(principal, it["question"], allow_web=False, history=history)
+        status = (r.get("cache") or {}).get("status")
+        mid = stats["mid_conversation"]
+        mid["asked"] += 1
+        mid["reused"] += status == "hit"
+        mid["stored"] += status == "stored"
+        if status == "hit" and r["answer"] != base_f["answer"]:
+            stats["different_answers"].append([it["id"], it["question"], "mid-conversation"])
+        stats["unreadable_citations"] += [[it["id"], it["question"], c["doc_id"]] for c in r.get("citations") or []
+                                          if c.get("source_type") == "internal"
+                                          and not can_read(principal, c["department"], c["classification"])]
+        previous[it["user"]] = [{"role": "user", "content": it["question"]},
+                                {"role": "assistant", "content": base["answer"]}]
     return stats
 
 
@@ -103,6 +125,8 @@ def main() -> None:
           f"/{m['rewordings']} and {m['embedding_only']['false_matches']}/{m['look_alikes']})")
     print(f"golden set: {e['asked']} asked, {e['reused']} reused, {len(e['different_answers'])} different, "
           f"{len(e['unreadable_citations'])} unreadable citations")
+    mid = e["mid_conversation"]
+    print(f"mid-conversation: {mid['asked']} asked, {mid['reused']} reused, {mid['stored']} stored")
     if e["different_answers"] or e["unreadable_citations"] or m["strict"]["false_matches"]:
         sys.exit(1)
 

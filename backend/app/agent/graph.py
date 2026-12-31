@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import logging
 import operator
+import re
 import secrets
 import time
 from collections.abc import Callable
@@ -51,6 +52,7 @@ from app.agent.components import (
     Router,
     looks_like_refusal,
 )
+from app.agent.decompose import Part, split_question
 from app.answer_cache import AnswerCache
 from app.freshness import find_conflicts
 from app.guardrails import pii
@@ -79,6 +81,8 @@ class AgentState(TypedDict, total=False):
     web_attempted: bool
     web_fallback_ok: bool
     chunks: list[RetrievedChunk]
+    parts: list[Part]             # a question that asks two or three things, split (else empty)
+    part_chunks: list[list[str]]  # the chunk ids found for each part
     system_prompt: str
     canary: str
     # outputs
@@ -104,6 +108,10 @@ INPUT_BLOCKED_ANSWER = (
     "I can't help with that request. It looks like an attempt to override my instructions or bypass access "
     "controls, and it has been logged. If this is a mistake, please rephrase your question."
 )
+
+
+def _uncited(text: str) -> str:
+    return re.sub(r"\s*\[\d+\]", "", text)
 
 
 def _step(name: str, started: float, **info: Any) -> dict:
@@ -243,6 +251,29 @@ class CopilotAgent:
         update["trace"] = [_step("answer_cache", t, **_public(found.info()))]
         return update
 
+    def followup_cache(self, state: AgentState) -> dict:
+        """A follow-up, once rewritten as a standalone question, may be one someone already asked.
+
+        Offline, the answer depends only on that standalone question (the extractive answerer and the calculator
+        never read the conversation), so it is also stored. An LLM answer reads the conversation, so it is
+        reused from a first question but never stored.
+        """
+        t = time.perf_counter()
+        try:
+            found = self.answer_cache.lookup(state["principal"], state["standalone_question"],
+                                             allow_web=state.get("allow_web", True), history=None,
+                                             language=state.get("language", "en"), followup=True)
+        except Exception:
+            logger.exception("answer cache lookup failed")
+            return {"cache": {"status": "error"}, "trace": [_step("answer_cache", t, status="error")]}
+        if found.status == "miss" and self.generator.llm is not None:
+            found.status, found.reason = "skipped", "follow-up answered with the conversation"
+        update: dict = {"cache_lookup": found, "cache": found.info()}
+        if found.status == "hit":
+            update |= self.answer_cache.hit_state(found)
+        update["trace"] = [_step("answer_cache", t, **_public(found.info()))]
+        return update
+
     def translate_answer(self, state: AgentState) -> dict:
         """After the output guard (which checked the English answer): the answer in the asker's language."""
         lang = state.get("language", "en")
@@ -300,25 +331,23 @@ class CopilotAgent:
         # Questions with explicit internal intent never fall back to the public web: the answer would not be
         # about *our* company and the query itself could disclose internal context to a third party.
         fallback_ok = decision.route != "internal" or decision.reason.startswith("default")
+        parts = split_question(state["standalone_question"]) if route != "direct" else []
         return {"route": route, "route_reason": decision.reason, "rewrites": 0, "web_attempted": False,
                 "web_fallback_ok": fallback_ok,
-                "chunks": [],
+                "chunks": [], "parts": parts, "part_chunks": [],
                 "trace": [_step("route", t, route=route, proposed=decision.route, mode=decision.mode,
-                                reason=decision.reason)]}
+                                reason=decision.reason,
+                                **({"parts": [p.search for p in parts]} if parts else {}))]}
 
-    def retrieve(self, state: AgentState) -> dict:
-        t = time.perf_counter()
-        principal = state["principal"]
+    def _search(self, principal: Principal, query: str, events: list[dict], already: set) -> tuple[int, list]:
+        """Hybrid search within the principal's scope, then the RBAC re-check and the context guard."""
         scope = retrieval_scope(principal)
-        query = state["search_query"]
         # With a cross-encoder, rerank the whole fused candidate pool and keep the best top_k: in a large
         # corpus the right passage is often outside the fused top 6 (many forum posts about "401(k) match").
         pool = self.candidates if self.grader.reranker is not None else self.top_k
         hits = self.store.hybrid_search(query, scope["departments"], scope["max_level"],
                                         limit=pool, candidates=self.candidates, grants=scope["grants"])
-        events: list[dict] = []
         allowed: list[RetrievedChunk] = []
-        already = {(e.get("type"), e.get("doc_id"), e.get("chunk")) for e in state.get("events") or []}
         for h in hits:
             # Defense in depth: re-check every chunk even though the DB filter already applied the policy.
             if not can_read(principal, h.department, h.classification_level):
@@ -334,14 +363,44 @@ class CopilotAgent:
                                    "rules": verdict.matched_rules or ["flagged_at_ingestion"]})
                 continue
             allowed.append(h)
+        return len(hits), allowed
+
+    def _retrieve_parts(self, state: AgentState, t: float) -> dict:
+        """Each part of a compound question is searched and graded on its own, so one part's document can't
+        crowd out the other's. The parts share the top_k budget (at least 3 chunks each)."""
+        events: list[dict] = []
+        already = {(e.get("type"), e.get("doc_id"), e.get("chunk")) for e in state.get("events") or []}
+        keep = max(3, -(-self.top_k // len(state["parts"])))
+        merged: dict[str, RetrievedChunk] = {}
+        part_chunks, info = [], []
+        for part in state["parts"]:
+            n_hits, allowed = self._search(state["principal"], part.search, events, already)
+            relevant, mode = self.grader.grade(part.search, allowed, keep=keep)
+            for c in relevant:
+                merged.setdefault(c.id, c)
+            part_chunks.append([c.id for c in relevant])
+            info.append({"query": part.search[:200], "hits": n_hits, "relevant": len(relevant), "grader": mode,
+                         "top": [{"title": c.title, "dept": c.department, "rel": c.relevance} for c in relevant[:2]]})
+        return {"chunks": list(merged.values()), "part_chunks": part_chunks, "events": events,
+                "trace": [_step("retrieve", t, parts=info)]}
+
+    def retrieve(self, state: AgentState) -> dict:
+        t = time.perf_counter()
+        # A compound question is searched part by part (once: a rewritten or web-assisted retry is one query)
+        if state.get("parts") and not state.get("rewrites") and not state.get("web_attempted"):
+            return self._retrieve_parts(state, t)
+        query = state["search_query"]
+        events: list[dict] = []
+        already = {(e.get("type"), e.get("doc_id"), e.get("chunk")) for e in state.get("events") or []}
+        n_hits, allowed = self._search(state["principal"], query, events, already)
         relevant, mode = self.grader.grade(state["standalone_question"], allowed, keep=self.top_k)
         # keep earlier relevant chunks (e.g. from a previous retrieval attempt) and dedupe
         merged = {c.id: c for c in (state.get("chunks") or [])}
         for c in relevant:
             merged.setdefault(c.id, c)
         chunks = sorted(merged.values(), key=lambda c: c.relevance, reverse=True)[: self.top_k]
-        return {"chunks": chunks, "events": events,
-                "trace": [_step("retrieve", t, query=query[:200], hits=len(hits), passed_guards=len(allowed),
+        return {"chunks": chunks, "events": events, "part_chunks": [],
+                "trace": [_step("retrieve", t, query=query[:200], hits=n_hits, passed_guards=len(allowed),
                                 relevant=len(relevant), grader=mode,
                                 top=[{"title": c.title, "dept": c.department, "rel": c.relevance}
                                      for c in chunks[:3]])]}
@@ -392,10 +451,70 @@ class CopilotAgent:
         ) + f"\nToday's date: {date.today().isoformat()}."
         return sp, canary
 
+    def _part_answers(self, state: AgentState, chunks: list[RetrievedChunk], system_prompt: str) -> dict | None:
+        """Answer each part of a compound question from its own sources and join the answers.
+
+        Offline every part is answered on its own (exact calculation or extraction). With an LLM, only when
+        the calculator answers every part; otherwise the LLM answers the whole question from all the parts'
+        sources, which it can do, and its answer is verified as usual. Returns None to answer normally.
+        """
+        parts, ids = state.get("parts") or [], state.get("part_chunks") or []
+        by_id = {c.id: c for c in chunks}
+        if len(parts) < 2 or len(ids) != len(parts) or not all(i in by_id for p in ids for i in p) \
+                or len(by_id) != len({i for p in ids for i in p}):  # web results joined: answer as one
+            return None
+        position = {c.id: n for n, c in enumerate(chunks, start=1)}
+        answers, modes, steps = [], [], []
+        for part, part_ids in zip(parts, ids, strict=True):
+            own = [by_id[i] for i in part_ids]
+            calc = None
+            if self.calculator is not None and own:
+                try:
+                    calc = self.calculator.answer(part.search, own, state["principal"])
+                except Exception:
+                    logger.exception("table calculation failed; answering normally")
+            if calc is not None:
+                text, mode = calc.answer, "table"
+            elif self.generator.llm is not None:
+                return None
+            else:
+                gen = self.generator.generate(part.search, own, [], system_prompt)
+                text, mode = gen.answer, gen.mode
+            # the part's citations [k] count its own sources: renumber them to the whole list
+            text = re.sub(r"\[(\d+)\]", lambda m, own=own: (
+                f"[{position[own[int(m.group(1)) - 1].id]}]" if 0 < int(m.group(1)) <= len(own) else ""), text)
+            found = text.strip() != NOT_FOUND_ANSWER
+            text = text.removeprefix("Here is what I found in the sources available to you:").strip()
+            answers.append((part.text, text if found else None))
+            modes.append(mode if found else "none")
+            steps.append({"part": part.text[:120], "mode": modes[-1], "sources": len(own)})
+        if all(a is None for _, a in answers):
+            return {"answer": NOT_FOUND_ANSWER, "generation_mode": "extractive", "steps": steps}
+        # "What is the largest deal and which stage is it in?": one row answers both, so show it once
+        joined: list[tuple[str, str | None]] = []
+        for q, a in answers:
+            same = next((k for k, (_, b) in enumerate(joined)
+                         if a is not None and b is not None and _uncited(b) == _uncited(a)), None)
+            if same is None:
+                joined.append((q, a))
+            else:
+                joined[same] = (f"{joined[same][0]} {q}", a)
+        body = "\n\n".join(f"**{q}**\n{a if a is not None else 'Not found in the documents you have access to.'}"
+                            for q, a in joined)
+        found_modes = {m for m in modes if m != "none"}
+        return {"answer": body, "generation_mode": "table" if found_modes == {"table"} else "extractive",
+                "steps": steps}
+
     def generate(self, state: AgentState) -> dict:
         t = time.perf_counter()
         chunks = state.get("chunks") or []
         system_prompt, canary = self._system_prompt(state["principal"], prompts.SYSTEM_PROMPT)
+        joined = self._part_answers(state, chunks, system_prompt) if chunks else None
+        if joined is not None:
+            return {"answer": joined["answer"], "generation_mode": joined["generation_mode"],
+                    "system_prompt": system_prompt, "canary": canary,
+                    "trace": [_step("generate", t, mode=joined["generation_mode"], sources=len(chunks),
+                                    parts=joined["steps"])]}
         # Aggregates over a spreadsheet ("biggest deal", "total travel budget") are calculated exactly over every
         # row, not left to sentence extraction or an LLM's arithmetic.
         calc = None
@@ -490,6 +609,13 @@ class CopilotAgent:
             return "refuse"
         return "cache_lookup" if self.answer_cache else "contextualize"
 
+    def _after_contextualize(self, state: AgentState) -> str:
+        return "followup_cache" if self.answer_cache and state.get("history") else "route"
+
+    @staticmethod
+    def _after_followup_cache(state: AgentState) -> str:
+        return END if (state.get("cache") or {}).get("status") == "hit" else "route"
+
     @staticmethod
     def _after_cache(state: AgentState) -> str:
         return END if (state.get("cache") or {}).get("status") == "hit" else "contextualize"
@@ -523,13 +649,15 @@ class CopilotAgent:
     def _build(self):
         g = StateGraph(AgentState)
         for name in ("input_guard", "refuse", "contextualize", "route", "retrieve", "rewrite", "web_search",
-                     "generate", "direct_answer", "output_guard", "translate_answer", "cache_lookup", "cache_store"):
+                     "generate", "direct_answer", "output_guard", "translate_answer", "cache_lookup", "cache_store",
+                     "followup_cache"):
             g.add_node(name, getattr(self, name))
         g.add_edge(START, "input_guard")
         g.add_conditional_edges("input_guard", self._after_input, ["refuse", "cache_lookup", "contextualize"])
         g.add_conditional_edges("cache_lookup", self._after_cache, [END, "contextualize"])
         g.add_edge("refuse", END)
-        g.add_edge("contextualize", "route")
+        g.add_conditional_edges("contextualize", self._after_contextualize, ["followup_cache", "route"])
+        g.add_conditional_edges("followup_cache", self._after_followup_cache, [END, "route"])
         g.add_conditional_edges("route", self._after_route, ["direct_answer", "web_search", "retrieve"])
         g.add_conditional_edges("retrieve", self._after_retrieve, ["rewrite", "web_search", "generate"])
         g.add_edge("rewrite", "retrieve")

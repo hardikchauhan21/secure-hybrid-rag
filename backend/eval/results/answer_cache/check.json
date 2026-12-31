@@ -37,11 +37,16 @@
     "false_matches": []
   },
   "equivalence": {
-    "golden_questions": 117,
-    "asked": 585,
-    "reused": 428,
-    "stored": 113,
+    "golden_questions": 142,
+    "asked": 710,
+    "reused": 528,
+    "stored": 138,
     "different_answers": [],
-    "unreadable_citations": []
+    "unreadable_citations": [],
+    "mid_conversation": {
+      "asked": 142,
+      "reused": 94,
+      "stored": 44
+    }
   }
 }

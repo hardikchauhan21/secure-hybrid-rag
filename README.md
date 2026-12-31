@@ -57,11 +57,13 @@ live web search.
   **knowledge-gap report** groups unanswered questions by topic with embeddings and ranks them by how many people
   asked ("per diem: 18 people, 5 wordings"). It then checks each topic: no document exists, the askers lack
   access to one that does, or it is answered now. [docs/ANALYTICS.md](docs/ANALYTICS.md)
-- **Permission-safe answer cache.** Repeated and reworded first questions reuse a checked answer, but only between
+- **Permission-safe answer cache.** Repeated and reworded questions, including follow-ups once rewritten as standalone
+  questions, reuse a checked answer, but only between
   people whose retrieval scope (departments, clearance, grants) is identical; per-department change counters drop it
   when a document changes, and every hit re-checks its sources. Strict matching keeps "discounts above 15 %" from
   reusing "below 15 %" (0 of 40 look-alikes matched; embeddings alone matched 33). With a local LLM at 4 users:
-  0.18 → **0.81 req/s**, median 21 s → 61 ms; 0 differences from uncached answers over 585 golden questions.
+  0.18 → **0.81 req/s**, median 21 s → 61 ms; 0 differences from uncached answers over 852 golden questions
+  (710 first questions, 142 mid-conversation, where reuse went from 0 to 94).
   [docs/ANSWER_CACHE.md](docs/ANSWER_CACHE.md)
 - **Questions in other languages.** Hindi and Spanish questions are translated to English **on the server** (free
   OPUS-MT models on ONNX Runtime, nothing sent out), answered by the unchanged English pipeline, and the answer
@@ -107,6 +109,10 @@ live web search.
   of the sheet, then answers with the result and the rows behind it. No code is generated or executed, tables are
   only read for documents the user may retrieve, and ambiguous plans are declined. **35 / 35** aggregate questions
   and 8 / 8 denial probes.
+- **Questions that ask two things at once.** "Who approves a $50,000 purchase order and what was Q3 revenue?" is
+  split into its parts, each searched (and, without an LLM, answered) on its own, within the user's access. On
+  held-out pairs of golden questions, both halves are answered **100 %** of the time, up from 22 %
+  ([details](docs/EVALUATION.md#compound-questions)).
 - **Document parsing.** Docling → LlamaParse → pypdf fallback chain for PDFs; DOCX headings and tables; XLSX/CSV
   sheets; Markdown sections. Upload hardening: magic-byte checks, zip-bomb limits, size caps, SHA-256 deduplication.
 - **Scanned PDFs (OCR) in the default image.** Pages with no usable text layer are rendered with pypdfium2 and read

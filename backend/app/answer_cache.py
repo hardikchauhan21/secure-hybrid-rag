@@ -61,6 +61,8 @@ class Lookup:
     match: str = ""
     similarity: float = 0.0
     started: float = 0.0
+    question: str = ""              # the text matched and stored (a follow-up's standalone question)
+    followup: bool = False
 
     def info(self) -> dict:
         out = {"status": self.status}
@@ -70,6 +72,8 @@ class Lookup:
             out["entry_id"] = self.entry["id"]
         if self.status == "hit":
             out |= {"match": self.match, "similarity": round(self.similarity, 3)}
+        if self.followup:
+            out["followup"] = True
         return out
 
 
@@ -108,15 +112,18 @@ class AnswerCache:
 
     # ------------------------------------------------------------- lookup
     def lookup(self, principal: Principal, question: str, *, allow_web: bool, history: list | None,
-               language: str = "en") -> Lookup:
+               language: str = "en", followup: bool = False) -> Lookup:
+        """Find an answer to reuse. A follow-up is looked up only as the standalone question it was rewritten
+        into (``followup=True``); its history then no longer matters, because that question stands alone."""
         started = time.perf_counter()
-        if history:
+        if history and not followup:
             return Lookup("skipped", "follow-up question", started=started)
         if pii.redact(question, include_low_risk=True)[1]:
-            return Lookup("skipped", "personal data in the question", started=started)
+            return Lookup("skipped", "personal data in the question", started=started, followup=followup)
         scope_key, departments = self.scope(principal, allow_web, language)
         found = Lookup("miss", scope_key=scope_key, generations=self.db.corpus_generations(departments),
-                       exact=exact_key(question), sig=signature(question), started=started)
+                       exact=exact_key(question), sig=signature(question), started=started,
+                       question=question, followup=followup)
         now = time.time()
         candidates = self.db.cache_candidates(scope_key, now, self.max_candidates)
         stale = [c["id"] for c in candidates if json.loads(c["generations"]) != found.generations]
@@ -198,14 +205,15 @@ class AnswerCache:
         payload = {k: state.get(k) for k in STORED_FIELDS}
         payload["events"] = [e for e in state.get("events") or [] if e.get("type") == "sources_disagree"]
         payload["computed_ms"] = round(sum(s.get("ms", 0) for s in state.get("trace") or []), 1)
-        vector = found.vector if found.vector is not None else self._embed(state.get("question", ""))
+        question = found.question or state.get("question", "")
+        vector = found.vector if found.vector is not None else self._embed(question)
         now = time.time()
         entry_id = self.db.cache_put(
-            scope_key=found.scope_key, exact_key=found.exact, question=state.get("question", "")[:2000],
+            scope_key=found.scope_key, exact_key=found.exact, question=question[:2000],
             signature=_sig_json(found.sig), vector=vector.astype(np.float32).tobytes(),
             generations=found.generations, payload=payload, user_id=user_id, created_at=now,
             expires_at=now + self.ttl)
-        return Lookup("stored", entry={"id": entry_id})
+        return Lookup("stored", entry={"id": entry_id}, followup=found.followup)
 
     # -------------------------------------------------------- maintenance
     def purge(self) -> int:
