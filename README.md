@@ -47,6 +47,11 @@ live web search.
   added to the **vector-store filter itself** as an OR clause, applies to the next question without signing in again,
   marks the sources it opened, and ends on its own. Restricted data can never be requested, and earlier answers
   stop being model context once access ends. [docs/ACCESS_REQUESTS.md](docs/ACCESS_REQUESTS.md)
+- **Analytics and knowledge gaps.** An admin dashboard built from the audit log: questions per day by outcome,
+  "not found" rate, response-time percentiles, attacks blocked by guardrail, feedback trend, by department. The
+  **knowledge-gap report** groups unanswered questions by topic with embeddings and ranks them by how many people
+  asked ("per diem: 18 people, 5 wordings"). It then checks each topic: no document exists, the askers lack
+  access to one that does, or it is answered now. [docs/ANALYTICS.md](docs/ANALYTICS.md)
 - **Document versions and freshness.** Uploading a new version takes the old one out of the index, keeps it
   restorable and records **what changed** ("20 days" → "25 days"), shown only to people who can read both versions.
   Every source in an answer shows its version and date. A source past its review date or over a year old is flagged
@@ -212,7 +217,7 @@ refused. Setup for your own identity provider: [docs/SSO.md](docs/SSO.md).
 make install        # venv + backend deps + frontend deps
 make dev-backend    # API on :8000 with the sample corpus (embedded Qdrant)
 make dev-frontend   # UI on :5173
-make test           # 339 tests, no network needed
+make test           # 348 tests, no network needed
 make eval           # evaluation report -> backend/eval/results/
 make bench          # prompt-injection detector on 4 public benchmarks
 ```

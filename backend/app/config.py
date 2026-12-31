@@ -165,6 +165,8 @@ class Settings(BaseSettings):
     access_requests: bool = True
     access_grant_default_days: int = Field(7, ge=1, le=365)
     access_grant_max_days: int = Field(30, ge=1, le=365)
+    # --- analytics: two unanswered questions are on the same topic at this embedding similarity -------
+    knowledge_gap_similarity: float = Field(0.75, ge=0.3, le=1.0)
 
     # --- rate limiting -----------------------------------------------------
     rate_limit_per_minute: int = 30

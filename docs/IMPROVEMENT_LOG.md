@@ -201,6 +201,22 @@ and a run in Chromium (admin uploads a leave policy and a second version, Erin g
 | live check | the new-version form reused the current version's dates | a new version gets its own (empty) dates |
 | false-alarm scan | a disagreement warning on a correct answer erodes trust | narrow rule (shared words, overlapping wording, different figures, different documents); 0 alarms over 117 golden questions |
 
+## Iteration 17: analytics and knowledge gaps
+
+An admin dashboard and a report of what people ask that the copilot can't answer, grouped by topic and checked for
+why ([ANALYTICS.md](ANALYTICS.md)). Checked by 9 tests, a month of simulated usage (556 questions through the real
+agent) and a run in Chromium.
+
+| Found by | Problem | Fix |
+|---|---|---|
+| calibration | embedding similarity between paraphrases (0.52–0.73) overlaps with unrelated questions (up to 0.73) | grouping against topic centres at 0.75 plus shared content words; 0 mixed topics on the labelled set |
+| simulation | one topic split in two depending on which wording arrived first ("per diem" / "daily meal allowance") | a second pass merges topics whose centres are close |
+| simulation | "covered" was claimed when a loosely related handbook passage matched, though the copilot still couldn't answer | "answered now" means the copilot, asked as one of the askers, answers from documents |
+| simulation | permission-denied questions looked like missing documents | each topic is checked against what the askers can read: "askers lack access" |
+| simulation | "hello there" and "thank you, that helps" were answered "not found" and showed up as gaps | the small-talk rule accepts a short polite tail (golden questions unaffected) |
+| design review | the gap report would be a search over every department | only the topic's own question is searched, only for `manage_all_departments`, audited |
+| live check | date labels collided at the last day; long attack names were clipped | labels counted back from the last day; label column sized to the longest name |
+
 ## Open items (not yet addressed)
 
 - Multi-hop, aggregation and world-knowledge questions ("biggest deal", "wine from a customer") need an LLM. The

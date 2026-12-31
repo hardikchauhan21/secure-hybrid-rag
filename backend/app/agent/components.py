@@ -30,7 +30,11 @@ NOT_FOUND_ANSWER = (
 # --------------------------------------------------------------------------- routing
 _DIRECT_RE = re.compile(
     r"^\s*(hi|hello|hey|good (morning|afternoon|evening)|thanks|thank you|thx|ok(ay)?|cool|great|bye|goodbye|"
-    r"who are you|what are you|what can you do|help|how do you work)\b[\s!.?]*$",
+    r"who are you|what are you|what can you do|help|how do you work)\b"
+    # a short polite tail: "hello there", "thanks a lot!", "thank you, that helps"
+    r"([\s,!.]+(there|all|everyone|again|so much|a lot|very much|copilot|helix|"
+    r"(that|this|it) (helps|helped|is helpful|was helpful|is great|was great)|that's (great|helpful|perfect)))?"
+    r"[\s!.?]*$",
     re.IGNORECASE,
 )
 _WEB_TERMS = {

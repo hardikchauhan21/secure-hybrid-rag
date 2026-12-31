@@ -258,6 +258,71 @@ export interface DocumentVersion {
   can_restore: boolean;
 }
 
+export type Outcome = "answered" | "not_found" | "blocked" | "web" | "other";
+
+export interface AnalyticsTotals {
+  questions: number;
+  people: number;
+  answered: number;
+  web: number;
+  not_found: number;
+  blocked: number;
+  other: number;
+  not_found_rate: number | null;
+  blocked_rate: number | null;
+  p50_ms: number | null;
+  p95_ms: number | null;
+  feedback_up: number;
+  feedback_down: number;
+  satisfaction: number | null;
+}
+
+export type AnalyticsDay = Record<Outcome, number> & {
+  date: string;
+  up: number;
+  down: number;
+  p50_ms: number | null;
+  p95_ms: number | null;
+};
+
+export interface Analytics {
+  window: { since: number; until: number; days: number };
+  totals: AnalyticsTotals;
+  previous: AnalyticsTotals;
+  daily: AnalyticsDay[];
+  departments: (Record<Outcome, number> & { department: string; questions: number })[];
+  attacks: { event: string; kind: string | null; count: number }[];
+  latency_by_route: Record<string, { n: number; p50_ms: number | null; p95_ms: number | null }>;
+}
+
+export interface GapMatch {
+  doc_id: string;
+  title: string;
+  department?: string | null;
+  classification?: string | null;
+  askers_who_can_read?: number;
+}
+
+export interface GapTopic {
+  id: string;
+  label: string;
+  question: string;
+  examples: string[];
+  wordings: number;
+  asked: number;
+  people: number;
+  departments: Record<string, number>;
+  first_asked: number;
+  last_asked: number;
+  coverage?: { verdict: "missing" | "access" | "covered"; matches: GapMatch[]; answer?: string };
+}
+
+export interface GapReport {
+  unanswered: number;
+  days: number;
+  topics: GapTopic[];
+}
+
 export interface AuditEntry {
   id: number;
   ts: number;
@@ -393,6 +458,10 @@ export const api = {
     request<void>("/api/feedback", { method: "POST", body: JSON.stringify({ message_id, rating, ...extra }) }),
   feedbackQueue: (status: ReviewStatus | "all", rating: "down" | "up" | "all") =>
     request<FeedbackQueue>(`/api/admin/feedback?${new URLSearchParams({ status, rating, limit: "100" })}`),
+  analytics: (days: number) =>
+    request<Analytics>(`/api/admin/analytics?days=${days}&tz_offset=${-new Date().getTimezoneOffset()}`),
+  knowledgeGaps: (days: number, minPeople: number) =>
+    request<GapReport>(`/api/admin/analytics/gaps?days=${days}&min_people=${minPeople}`),
   feedbackSummary: () => request<FeedbackSummary>("/api/admin/feedback/summary"),
   reviewFeedback: (id: string, body: ReviewUpdate) =>
     request<FeedbackItem>(`/api/admin/feedback/${id}`, { method: "PATCH", body: JSON.stringify(body) }),

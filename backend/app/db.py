@@ -751,9 +751,10 @@ class Database:
         doc_ids: list[str] | None = None,
         latency_ms: float | None = None,
         details: dict | None = None,
+        ts: float | None = None,  # only for loading demo history into an empty log (scripts/simulate_usage.py)
     ) -> None:
         values = (
-            time.time(), request_id, user_id, user_email, event_type, severity,
+            ts or time.time(), request_id, user_id, user_email, event_type, severity,
             query[:2000] if query else None, route, int(blocked), json.dumps(reasons or []),
             json.dumps(doc_ids or []), latency_ms, json.dumps(details or {}, default=str),
         )
@@ -835,6 +836,35 @@ class Database:
             "events": {r["event_type"]: r["n"] for r in events},
             "feedback": {"up": fb["up"], "down": fb["down"]},
         }
+
+    # ---------------------------------------------------------- analytics
+    def chat_audit_rows(self, since: float, *, outcome: str | None = None, limit: int | None = None) -> list[dict]:
+        sql = ("SELECT ts,user_id,route,blocked,doc_ids,latency_ms,details,query FROM audit_log"
+               " WHERE event_type='chat' AND ts>=?")
+        args: list = [since]
+        if outcome:
+            sql += " AND json_extract(details,'$.outcome')=?"
+            args.append(outcome)
+        sql += " ORDER BY ts DESC"
+        if limit:
+            sql += " LIMIT ?"
+            args.append(limit)
+        with self.connect() as c:
+            return [dict(r) for r in c.execute(sql, args).fetchall()]
+
+    def security_audit_rows(self, since: float) -> list[dict]:
+        with self.connect() as c:
+            return [dict(r) for r in c.execute(
+                "SELECT ts,event_type,details FROM audit_log WHERE event_type LIKE 'security.%' AND ts>=?", (since,)
+            ).fetchall()]
+
+    def feedback_ratings(self, since: float) -> list[dict]:
+        with self.connect() as c:
+            return [dict(r) for r in c.execute(
+                "SELECT rating,created_at FROM feedback WHERE created_at>=?", (since,)).fetchall()]
+
+    def user_departments(self) -> dict[str, list[str]]:
+        return {u["id"]: u["departments"] for u in self.list_users()}
 
     # ---------------------------------------------------------- restricted terms
     def add_restricted_term(self, term: str, department: str, classification: str) -> None:

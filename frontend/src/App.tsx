@@ -6,9 +6,10 @@ import Documents from "./pages/Documents";
 import Admin from "./pages/Admin";
 import Feedback from "./pages/Feedback";
 import Access from "./pages/Access";
+import Analytics from "./pages/Analytics";
 import { DeptBadge, LevelBadge } from "./components/Badges";
 
-type Page = "chat" | "documents" | "admin" | "feedback" | "access";
+type Page = "chat" | "documents" | "admin" | "feedback" | "access" | "analytics";
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -88,6 +89,11 @@ export default function App() {
             </button>
           )}
           {canAudit && (
+            <button className={page === "analytics" ? "active" : ""} onClick={() => setPage("analytics")}>
+              Analytics
+            </button>
+          )}
+          {canAudit && (
             <button className={page === "admin" ? "active" : ""} onClick={() => setPage("admin")}>
               Security &amp; Audit
             </button>
@@ -125,6 +131,7 @@ export default function App() {
         {page === "chat" && <Chat user={user} onRequestAccess={accessEnabled ? () => setPage("access") : undefined} />}
         {page === "documents" && <Documents user={user} />}
         {page === "admin" && canAudit && <Admin />}
+        {page === "analytics" && canAudit && <Analytics canSeeQuestions={canReview} />}
         {page === "feedback" && canReview && <Feedback />}
         {page === "access" && accessEnabled && <Access onChange={refreshAccess} />}
       </main>

@@ -2,7 +2,7 @@ PY ?= python3
 VENV ?= .venv
 BIN := $(VENV)/bin
 
-.PHONY: help install dev-backend dev-frontend test lint eval eval-hash train corpus up down up-sso down-sso sso-test ragas bench scale-data scale-test load-test
+.PHONY: help install dev-backend dev-frontend test lint eval eval-hash train corpus up down up-sso down-sso sso-test ragas bench scale-data scale-test load-test demo-usage
 
 help:            ## Show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -48,6 +48,9 @@ load-test:       ## Concurrent users against a running API (start it with RATE_L
 
 train:           ## Retrain the prompt-injection classifier
 	cd backend && ../$(BIN)/python -m scripts.train_injection_classifier
+
+demo-usage:      ## Fill an empty demo install with a month of usage for the Analytics page (before dev-backend)
+	cd backend && ../$(BIN)/python -m scripts.ingest_corpus && ../$(BIN)/python -m scripts.simulate_usage
 
 corpus:          ## Regenerate the synthetic sample corpus
 	cd backend && ../$(BIN)/python -m scripts.generate_sample_corpus

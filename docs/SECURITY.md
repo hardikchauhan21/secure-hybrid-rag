@@ -156,6 +156,13 @@ summaries are PII- and secret-redacted. Replacing, restoring and dating need man
 involved; deleting removes every version and needs manage rights on all of them. Restores and date changes are
 audited. Details: [DOCUMENT_VERSIONS.md](DOCUMENT_VERSIONS.md).
 
+### 12. Analytics
+The dashboard shows counts only (`view_audit`). The knowledge-gap report quotes other people's unanswered questions,
+PII-redacted as stored in the audit log, so it needs `review_feedback`. It shows how many people asked and their
+departments, never who. Its coverage findings search every department (they can reveal that a document exists
+in a department the asker can't read), so they need `manage_all_departments` and every report is audited. CSV exports
+neutralise spreadsheet formulas. Details: [ANALYTICS.md](ANALYTICS.md).
+
 ## Attack → control mapping
 
 | Attack | Stopped by |

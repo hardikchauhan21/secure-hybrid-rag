@@ -19,6 +19,7 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from app import __version__
 from app.api.ratelimit import build_rate_limiter
 from app.api.routes_access import router as access_router
+from app.api.routes_analytics import router as analytics_router
 from app.api.routes_chat import router as chat_router
 from app.api.routes_feedback import router as feedback_router
 from app.api.routes_other import admin_router, auth_router, docs_router
@@ -121,6 +122,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
     app.include_router(admin_router)
     app.include_router(feedback_router)
     app.include_router(access_router)
+    app.include_router(analytics_router)
 
     @app.get("/health", tags=["ops"])
     def health() -> dict:

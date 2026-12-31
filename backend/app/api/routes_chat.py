@@ -12,6 +12,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 
 from app import freshness
+from app.agent.components import NOT_FOUND_ANSWER
+from app.analytics import chat_outcome
 from app.api.deps import get_services, require
 from app.api.ratelimit import RateLimiter
 from app.api.schemas import ChatRequest, ChatResponse, FeedbackRequest
@@ -116,6 +118,32 @@ def _add_freshness(services: Services, state: dict) -> None:
     state["events"] = events
 
 
+SECURITY_EVENTS = frozenset({"input_blocked", "output_blocked", "rbac_violation_prevented", "context_quarantined",
+                             "web_egress_blocked"})
+
+
+def record_chat(services: Services, principal: Principal, state: dict, latency_ms: float, *,
+                request_id: str | None = None, via_grant: list[str] | None = None, ts: float | None = None) -> None:
+    """The audit trail of one chat turn: a ``chat`` row (which the analytics read) and one per security event."""
+    blocked = bool(state.get("blocked"))
+    services.db.audit(
+        "chat", severity="warning" if blocked else "info", request_id=request_id, user_id=principal.user_id,
+        user_email=principal.email, query=pii.redact(state.get("question", ""))[0],
+        route=state.get("route") or ("blocked" if blocked else None),
+        blocked=blocked, reasons=[e["type"] for e in state.get("events", [])],
+        doc_ids=sorted({c["doc_id"] for c in state.get("citations", []) if c.get("doc_id")}),
+        latency_ms=latency_ms, ts=ts,
+        details={"input": state.get("input_verdict"), "output": state.get("output_verdict") or {},
+                 "mode": state.get("generation_mode"), "outcome": chat_outcome(state, NOT_FOUND_ANSWER),
+                 "departments": sorted(principal.departments), **({"via_grant": via_grant} if via_grant else {})},
+    )
+    for event in state.get("events", []):
+        if event["type"] in SECURITY_EVENTS:
+            services.db.audit(f"security.{event['type']}", severity="warning", request_id=request_id,
+                              user_id=principal.user_id, user_email=principal.email, blocked=True, details=event,
+                              ts=ts)
+
+
 def _finalize(services: Services, request: Request, principal: Principal, conv_id: str, state: dict,
               started: float) -> ChatResponse:
     latency_ms = round((time.perf_counter() - started) * 1000, 1)
@@ -131,22 +159,8 @@ def _finalize(services: Services, request: Request, principal: Principal, conv_i
     stored_question = state.get("question", "")
     services.db.add_message(conv_id, "user", stored_question, {"blocked": blocked})
     message_id = services.db.add_message(conv_id, "assistant", state.get("answer", ""), meta)
-    request_id = getattr(request.state, "request_id", None)
-    services.db.audit(
-        "chat", severity="warning" if blocked else "info", request_id=request_id, user_id=principal.user_id,
-        user_email=principal.email, query=pii.redact(stored_question)[0],
-        route=state.get("route") or ("blocked" if blocked else None),
-        blocked=blocked, reasons=[e["type"] for e in state.get("events", [])],
-        doc_ids=sorted({c["doc_id"] for c in state.get("citations", []) if c.get("doc_id")}),
-        latency_ms=latency_ms,
-        details={"input": state.get("input_verdict"), "output": verdict, "mode": state.get("generation_mode"),
-                 **({"via_grant": via_grant} if via_grant else {})},
-    )
-    for event in state.get("events", []):
-        if event["type"] in {"input_blocked", "output_blocked", "rbac_violation_prevented", "context_quarantined",
-                             "web_egress_blocked"}:
-            services.db.audit(f"security.{event['type']}", severity="warning", request_id=request_id,
-                              user_id=principal.user_id, user_email=principal.email, blocked=True, details=event)
+    record_chat(services, principal, state, latency_ms, request_id=getattr(request.state, "request_id", None),
+                via_grant=via_grant)
     observe_agent_run(state, latency_ms / 1000)
     return ChatResponse(
         conversation_id=conv_id, message_id=message_id, answer=state.get("answer", ""),
