@@ -163,6 +163,16 @@ departments, never who. Its coverage findings search every department (they can 
 in a department the asker can't read), so they need `manage_all_departments` and every report is audited. CSV exports
 neutralise spreadsheet formulas. Details: [ANALYTICS.md](ANALYTICS.md).
 
+### 13. Document sync
+
+A sync source decides the department and classification of every file it brings in, so sources need
+`manage_all_departments`. Permissions come only from the admin's path rules; a file no rule matches is skipped, never
+given a default. Folder sources must resolve inside `SYNC_ROOTS` (symlinks can't escape); Git is https-only with the
+URL after `--`, validated branch names and `GIT_ALLOW_PROTOCOL`; S3 and Git credentials stay with the server and
+never reach the database. Synced files pass the same injection scan, size limit and duplicate check as uploads.
+A run that would delete most of a source holds the deletions until an admin forces them, so an unmounted share
+can't empty the index. Synced documents can't be changed by hand. Every run is audited. Details: [SYNC.md](SYNC.md).
+
 ## Attack → control mapping
 
 | Attack | Stopped by |

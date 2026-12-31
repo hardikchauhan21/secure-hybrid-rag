@@ -165,6 +165,14 @@ class Settings(BaseSettings):
     access_requests: bool = True
     access_grant_default_days: int = Field(7, ge=1, le=365)
     access_grant_max_days: int = Field(30, ge=1, le=365)
+    # --- document sync (folders, Git repositories, S3 buckets) ------------------------------------
+    sync_scheduler: bool = True  # run sources with an interval in the background
+    # folder sources must be inside one of these (default: <DATA_DIR>/sync); JSON list in the environment
+    sync_roots: list[Path] = Field(default_factory=list)
+    sync_git_allow_file_urls: bool = False  # file:// repositories (tests, local demos); https otherwise
+    sync_max_files: int = Field(5000, ge=1, le=200_000)
+    # a run that would delete more than this share of a source's documents waits for "force"
+    sync_max_delete_fraction: float = Field(0.5, ge=0.0, le=1.0)
     # --- analytics: two unanswered questions are on the same topic at this embedding similarity -------
     knowledge_gap_similarity: float = Field(0.75, ge=0.3, le=1.0)
 

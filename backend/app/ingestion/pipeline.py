@@ -244,6 +244,15 @@ class IngestionService:
         }
         self.store.upsert_chunks(meta, chunks)
 
+    def reclassify(self, doc_id: str, classification: str) -> None:
+        """Change the classification of the current version in place: the index payload and the row."""
+        row = self.db.get_document(doc_id)
+        if row is None or row["status"] != "current":
+            raise VersionConflict("Only the current version can be reclassified")
+        level = Classification.parse(classification)
+        self.store.set_document_payload(doc_id, {"classification": level.label, "classification_level": int(level)})
+        self.db.set_document_classification(doc_id, level.label)
+
     def delete(self, doc_id: str) -> None:
         """Delete the document with every version: index, rows, tables and stored files."""
         versions = self.db.document_versions(doc_id) or [{"id": doc_id}]

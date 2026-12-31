@@ -5,11 +5,12 @@ import Chat from "./pages/Chat";
 import Documents from "./pages/Documents";
 import Admin from "./pages/Admin";
 import Feedback from "./pages/Feedback";
+import Sync from "./pages/Sync";
 import Access from "./pages/Access";
 import Analytics from "./pages/Analytics";
 import { DeptBadge, LevelBadge } from "./components/Badges";
 
-type Page = "chat" | "documents" | "admin" | "feedback" | "access" | "analytics";
+type Page = "chat" | "documents" | "admin" | "feedback" | "access" | "analytics" | "sync";
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -55,6 +56,7 @@ export default function App() {
   };
 
   const canReview = user.permissions.includes("review_feedback");
+  const canSync = user.permissions.includes("manage_all_departments");
   const logout = async () => {
     let idpLogout: string | null = null;
     try {
@@ -92,6 +94,9 @@ export default function App() {
             <button className={page === "analytics" ? "active" : ""} onClick={() => setPage("analytics")}>
               Analytics
             </button>
+          )}
+          {canSync && (
+            <button className={page === "sync" ? "active" : ""} onClick={() => setPage("sync")}>Sync</button>
           )}
           {canAudit && (
             <button className={page === "admin" ? "active" : ""} onClick={() => setPage("admin")}>
@@ -133,6 +138,7 @@ export default function App() {
         {page === "admin" && canAudit && <Admin />}
         {page === "analytics" && canAudit && <Analytics canSeeQuestions={canReview} />}
         {page === "feedback" && canReview && <Feedback />}
+        {page === "sync" && canSync && <Sync />}
         {page === "access" && accessEnabled && <Access onChange={refreshAccess} />}
       </main>
     </div>

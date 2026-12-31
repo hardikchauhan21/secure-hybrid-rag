@@ -1,6 +1,7 @@
 -r requirements.txt
 pytest>=9.2.0
 fakeredis>=2.20     # Redis rate-limiter tests without a server
+moto>=5.2                   # S3 sync tests without AWS
 ruff>=0.17.8
 fpdf2>=2.7          # sample corpus PDF generation
 scikit-learn>=1.4   # classifier training only (inference needs no sklearn)

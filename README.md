@@ -52,6 +52,11 @@ live web search.
   **knowledge-gap report** groups unanswered questions by topic with embeddings and ranks them by how many people
   asked ("per diem: 18 people, 5 wordings"). It then checks each topic: no document exists, the askers lack
   access to one that does, or it is answered now. [docs/ANALYTICS.md](docs/ANALYTICS.md)
+- **Automatic document sync.** Keep the index in step with shared folders, Git repositories and S3 buckets. Path
+  **rules** decide each file's department and classification (a file no rule matches is skipped, never guessed);
+  edited files become new versions, renames keep their document, deleted files leave the index, and a source that
+  suddenly looks empty **holds its deletions** until an admin checks it. Preview runs, a schedule with a lease so
+  replicas don't collide, credentials never stored. [docs/SYNC.md](docs/SYNC.md)
 - **Document versions and freshness.** Uploading a new version takes the old one out of the index, keeps it
   restorable and records **what changed** ("20 days" → "25 days"), shown only to people who can read both versions.
   Every source in an answer shows its version and date. A source past its review date or over a year old is flagged
@@ -217,7 +222,7 @@ refused. Setup for your own identity provider: [docs/SSO.md](docs/SSO.md).
 make install        # venv + backend deps + frontend deps
 make dev-backend    # API on :8000 with the sample corpus (embedded Qdrant)
 make dev-frontend   # UI on :5173
-make test           # 348 tests, no network needed
+make test           # 362 tests, no network needed
 make eval           # evaluation report -> backend/eval/results/
 make bench          # prompt-injection detector on 4 public benchmarks
 ```

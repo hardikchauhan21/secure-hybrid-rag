@@ -83,6 +83,15 @@ function DocumentPanel({ doc, levels, onChange }: {
     <div className="doc-panel">
       {doc.can_manage && (
         <div className="doc-forms">
+          {doc.synced_from ? (
+            <div className="card">
+              <strong>Synced document</strong>
+              <span className="muted small">
+                Its content comes from <b>{doc.synced_from.source}</b> ({doc.synced_from.path}). Edit, replace or
+                delete the file there: the next sync makes it a new version here, or removes it.
+              </span>
+            </div>
+          ) : (
           <form className="card" onSubmit={uploadVersion}>
             <strong>Upload a new version</strong>
             <input type="file" accept=".pdf,.docx,.xlsx,.csv,.md,.markdown,.txt" aria-label="New version file"
@@ -107,6 +116,7 @@ function DocumentPanel({ doc, levels, onChange }: {
             <button className="primary" disabled={busy || !file}>{busy ? "Indexing…" : "Replace current version"}</button>
             <span className="muted small">The current version leaves the index; it stays in the history and can be restored.</span>
           </form>
+          )}
           <div className="card">
             <strong>Dates of the current version</strong>
             <label>Date on the document
@@ -136,7 +146,7 @@ function DocumentPanel({ doc, levels, onChange }: {
               <span className="muted small grow">
                 {v.uploaded_by} · {day(v.created_at)}{v.change_note ? ` · “${v.change_note}”` : ""}
               </span>
-              {v.can_restore && (
+              {v.can_restore && !doc.synced_from && (
                 <button className="link" disabled={busy}
                   onClick={() => act(async () => (await api.restoreVersion(v.id)).id,
                     `Restored version ${v.version} of "${doc.title}".`)}>
@@ -261,6 +271,11 @@ export default function Documents({ user }: { user: User }) {
                 <td>
                   <strong>{d.title}</strong>
                   <div className="muted small">{d.filename} · {d.parser} · {(d.size_bytes / 1024).toFixed(1)} KB</div>
+                  {d.synced_from && (
+                    <span className="badge synced" title={`${d.synced_from.source}: ${d.synced_from.path}`}>
+                      synced · {d.synced_from.source}
+                    </span>
+                  )}
                 </td>
                 <td><DeptBadge dept={d.department} /></td>
                 <td><LevelBadge level={d.classification} /></td>
@@ -275,7 +290,7 @@ export default function Documents({ user }: { user: User }) {
                   <button className="link" onClick={() => setOpen(open === d.id ? null : d.id)} aria-expanded={open === d.id}>
                     {open === d.id ? "Close" : d.can_manage ? "Versions & dates" : "History"}
                   </button>
-                  {d.can_delete && <button className="ghost danger" onClick={() => remove(d)}>Delete</button>}
+                  {d.can_delete && !d.synced_from && <button className="ghost danger" onClick={() => remove(d)}>Delete</button>}
                 </td>
               </tr>
               {open === d.id && (

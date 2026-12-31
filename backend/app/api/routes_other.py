@@ -204,6 +204,15 @@ def _doc_out(principal: Principal, services: Services, d: dict) -> DocumentOut:
                        stale=freshness.staleness(d, services.settings.document_stale_days))
 
 
+def _not_synced(services: Services, doc_id: str) -> None:
+    """A synced document's content comes from its source; changing it here would drift from the source."""
+    current = services.db.current_version(doc_id)
+    origin = services.db.sync_source_of([current["id"]]).get(current["id"]) if current else None
+    if origin:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            f"This document is synced from '{origin['source']}' ({origin['path']}): change it there")
+
+
 def _readable_doc(principal: Principal, services: Services, doc_id: str) -> dict:
     doc = services.db.get_document(doc_id)
     # Unreadable documents are reported as missing so the endpoint is not an existence oracle.
@@ -222,8 +231,9 @@ def _date(value: str | None, field: str) -> float | None:
 @docs_router.get("", response_model=list[DocumentOut])
 def list_documents(principal: Principal = Depends(get_principal),
                    services: Services = Depends(get_services)) -> list[DocumentOut]:
-    return [_doc_out(principal, services, d) for d in services.db.list_documents()
-            if can_read(principal, d["department"], d["classification"])]
+    docs = [d for d in services.db.list_documents() if can_read(principal, d["department"], d["classification"])]
+    synced = services.db.sync_source_of([d["id"] for d in docs])
+    return [_doc_out(principal, services, d).model_copy(update={"synced_from": synced.get(d["id"])}) for d in docs]
 
 
 @docs_router.post("", response_model=IngestResponse, status_code=201)
@@ -256,6 +266,7 @@ def upload_document(
         previous = _readable_doc(principal, services, replaces)
         if not can_manage(principal, previous["department"], previous["classification"]):
             raise HTTPException(status.HTTP_403_FORBIDDEN, "You cannot replace documents at that level")
+        _not_synced(services, replaces)
     effective_at, review_at = _date(effective_date, "effective_date"), _date(review_by, "review_by")
     max_bytes = services.settings.max_upload_mb * 1024 * 1024
     data = file.file.read(max_bytes + 1)  # bounded read: never buffer more than the limit
@@ -313,6 +324,7 @@ def restore_version(doc_id: str, request: Request, principal: Principal = Depend
     if not can_manage(principal, row["department"], row["classification"]) or (
             current and not can_manage(principal, current["department"], current["classification"])):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "You cannot manage this document")
+    _not_synced(services, doc_id)
     try:
         restored = services.ingestion.restore(doc_id)
     except VersionConflict as exc:
@@ -354,6 +366,7 @@ def delete_document(doc_id: str, principal: Principal = Depends(require(Permissi
     # deleting removes every version, so the caller must be allowed to manage each of them
     if not all(can_manage(principal, v["department"], v["classification"]) for v in versions or [doc]):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "You cannot delete documents in this department")
+    _not_synced(services, doc_id)
     services.ingestion.delete(doc_id)
     services.db.audit("document_delete", user_id=principal.user_id, user_email=principal.email,
                       doc_ids=[v["id"] for v in versions] or [doc_id],

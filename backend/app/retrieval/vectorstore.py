@@ -192,6 +192,16 @@ class QdrantStore:
             wait=True,
         )
 
+    def set_document_payload(self, doc_id: str, payload: dict) -> None:
+        """Change payload fields (e.g. classification) on every chunk of a document."""
+        self.client.set_payload(
+            self.collection, payload=payload,
+            points=qm.FilterSelector(
+                filter=qm.Filter(must=[qm.FieldCondition(key="doc_id", match=qm.MatchValue(value=doc_id))])
+            ),
+            wait=True,
+        )
+
     def count(self) -> int:
         return self.client.count(self.collection, exact=True).count
 

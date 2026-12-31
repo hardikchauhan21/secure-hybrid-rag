@@ -233,6 +233,8 @@ export interface DocumentInfo {
   effective_date: string | null;
   review_by: string | null;
   stale: string | null;
+  /** its content comes from a sync source: change it there */
+  synced_from?: { source_id: string; source: string; path: string } | null;
 }
 
 export interface VersionChanges {
@@ -361,6 +363,68 @@ export interface AuthConfig {
   sso: { provider: string; login_url: string } | null;
 }
 
+export type SyncKind = "folder" | "git" | "s3";
+export interface SyncRule {
+  match: string;
+  department: string;
+  classification: string;
+}
+export type SyncAction =
+  | "added" | "updated" | "restored" | "renamed" | "reclassified" | "moved" | "deleted" | "kept"
+  | "skipped" | "duplicate" | "failed" | "unchanged";
+export interface SyncItem {
+  action: SyncAction;
+  path: string;
+  doc_id?: string;
+  department?: string;
+  classification?: string;
+  message?: string;
+}
+export interface SyncRun {
+  id: string;
+  started_at: number;
+  finished_at: number | null;
+  dry_run: boolean;
+  triggered_by: string;
+  status: "running" | "ok" | "partial" | "failed" | "held";
+  message: string | null;
+  counts: Partial<Record<SyncAction, number>>;
+  items: SyncItem[];
+}
+export interface SyncResult extends Omit<SyncRun, "id" | "started_at" | "finished_at" | "triggered_by"> {
+  run_id: string;
+}
+export interface SyncSource {
+  id: string;
+  name: string;
+  kind: SyncKind;
+  location: string;
+  options: { branch?: string; prefix?: string; endpoint_url?: string; region?: string };
+  rules: SyncRule[];
+  interval_minutes: number;
+  enabled: boolean;
+  delete_missing: boolean;
+  created_by: string;
+  created_at: number;
+  last_run_at: number | null;
+  last_status: string | null;
+  documents: number;
+  running: boolean;
+  last_run: SyncRun | null;
+}
+export interface SyncSourceInput {
+  name: string;
+  kind: SyncKind;
+  location: string;
+  branch?: string;
+  prefix?: string;
+  endpoint_url?: string;
+  rules: SyncRule[];
+  interval_minutes: number;
+  enabled: boolean;
+  delete_missing: boolean;
+}
+
 export interface PublicConfig {
   llm: string;
   embedder: string;
@@ -462,6 +526,16 @@ export const api = {
     request<Analytics>(`/api/admin/analytics?days=${days}&tz_offset=${-new Date().getTimezoneOffset()}`),
   knowledgeGaps: (days: number, minPeople: number) =>
     request<GapReport>(`/api/admin/analytics/gaps?days=${days}&min_people=${minPeople}`),
+  syncSources: () => request<SyncSource[]>("/api/admin/sync/sources"),
+  createSyncSource: (body: SyncSourceInput) =>
+    request<SyncSource>("/api/admin/sync/sources", { method: "POST", body: JSON.stringify(body) }),
+  updateSyncSource: (id: string, body: Partial<SyncSourceInput>) =>
+    request<SyncSource>(`/api/admin/sync/sources/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  deleteSyncSource: (id: string, removeDocuments: boolean) =>
+    request<void>(`/api/admin/sync/sources/${id}?remove_documents=${removeDocuments}`, { method: "DELETE" }),
+  runSync: (id: string, body: { dry_run?: boolean; force?: boolean }) =>
+    request<SyncResult>(`/api/admin/sync/sources/${id}/run`, { method: "POST", body: JSON.stringify(body) }),
+  syncRuns: (id: string) => request<SyncRun[]>(`/api/admin/sync/sources/${id}/runs`),
   feedbackSummary: () => request<FeedbackSummary>("/api/admin/feedback/summary"),
   reviewFeedback: (id: string, body: ReviewUpdate) =>
     request<FeedbackItem>(`/api/admin/feedback/${id}`, { method: "PATCH", body: JSON.stringify(body) }),

@@ -140,6 +140,50 @@ CREATE INDEX IF NOT EXISTS idx_access_status ON access_requests(status, created_
 -- one open request per person and department
 CREATE UNIQUE INDEX IF NOT EXISTS idx_access_pending ON access_requests(user_id, department)
     WHERE status = 'pending';
+-- Document sync: where documents come from (a folder, a Git repository, an S3 bucket), the rules that give them
+-- a department and classification, and which file became which document. Credentials are never stored here.
+CREATE TABLE IF NOT EXISTS sync_sources (
+    id TEXT PRIMARY KEY,
+    name TEXT UNIQUE NOT NULL,
+    kind TEXT NOT NULL,                 -- folder, git, s3
+    location TEXT NOT NULL,             -- folder path, repository URL or bucket
+    options TEXT NOT NULL DEFAULT '{}', -- branch, prefix, endpoint_url, region
+    rules TEXT NOT NULL DEFAULT '[]',   -- [{"match", "department", "classification"}], first match wins
+    interval_minutes INTEGER NOT NULL DEFAULT 0,  -- 0: only when run by hand
+    enabled INTEGER NOT NULL DEFAULT 1,
+    delete_missing INTEGER NOT NULL DEFAULT 1,
+    created_by TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    last_run_at REAL,
+    last_status TEXT,
+    lease_until REAL                    -- one replica syncs a source at a time
+);
+CREATE TABLE IF NOT EXISTS sync_files (
+    source_id TEXT NOT NULL REFERENCES sync_sources(id) ON DELETE CASCADE,
+    path TEXT NOT NULL,
+    tag TEXT,                           -- size+mtime, Git blob id or S3 ETag: unchanged files aren't downloaded
+    sha256 TEXT,
+    doc_id TEXT,
+    department TEXT,
+    classification TEXT,
+    status TEXT NOT NULL,               -- synced, skipped, failed, duplicate
+    message TEXT,
+    synced_at REAL NOT NULL,
+    PRIMARY KEY (source_id, path)
+);
+CREATE TABLE IF NOT EXISTS sync_runs (
+    id TEXT PRIMARY KEY,
+    source_id TEXT NOT NULL REFERENCES sync_sources(id) ON DELETE CASCADE,
+    started_at REAL NOT NULL,
+    finished_at REAL,
+    dry_run INTEGER NOT NULL DEFAULT 0,
+    triggered_by TEXT NOT NULL,         -- a user's email, or "schedule"
+    status TEXT NOT NULL,               -- running, ok, partial, failed, held
+    message TEXT,
+    counts TEXT NOT NULL DEFAULT '{}',
+    items TEXT NOT NULL DEFAULT '[]'
+);
+CREATE INDEX IF NOT EXISTS idx_sync_runs_source ON sync_runs(source_id, started_at);
 CREATE TABLE IF NOT EXISTS restricted_terms (
     term TEXT NOT NULL,
     department TEXT NOT NULL,
@@ -444,6 +488,128 @@ class Database:
                           (doc_id, now, previous_id))
             c.execute("UPDATE documents SET status='current', superseded_by=NULL, superseded_at=NULL WHERE id=?",
                       (doc_id,))
+
+    def set_document_classification(self, doc_id: str, classification: str) -> None:
+        with self.connect() as c:
+            c.execute("UPDATE documents SET classification=? WHERE id=?", (classification, doc_id))
+
+    def current_version(self, doc_id: str) -> dict | None:
+        """The current version of the document's series (``doc_id`` may be any version)."""
+        return next((v for v in self.document_versions(doc_id) if v["status"] == "current"), None)
+
+    # ---------------------------------------------------------- document sync
+    def create_sync_source(self, **fields) -> str:
+        sid = _new_id()
+        with self.connect() as c:
+            c.execute(
+                "INSERT INTO sync_sources(id,name,kind,location,options,rules,interval_minutes,enabled,delete_missing,"
+                "created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                (sid, fields["name"], fields["kind"], fields["location"], json.dumps(fields.get("options") or {}),
+                 json.dumps(fields.get("rules") or []), fields.get("interval_minutes", 0),
+                 int(fields.get("enabled", True)), int(fields.get("delete_missing", True)), fields["created_by"],
+                 time.time()),
+            )
+        return sid
+
+    @staticmethod
+    def _sync_source(row) -> dict | None:
+        if row is None:
+            return None
+        d = dict(row)
+        d["options"], d["rules"] = json.loads(d["options"]), json.loads(d["rules"])
+        d["enabled"], d["delete_missing"] = bool(d["enabled"]), bool(d["delete_missing"])
+        return d
+
+    def get_sync_source(self, source_id: str) -> dict | None:
+        with self.connect() as c:
+            return self._sync_source(c.execute("SELECT * FROM sync_sources WHERE id=?", (source_id,)).fetchone())
+
+    def list_sync_sources(self) -> list[dict]:
+        with self.connect() as c:
+            rows = c.execute("SELECT * FROM sync_sources ORDER BY name").fetchall()
+            counts = {r[0]: r[1] for r in c.execute(
+                "SELECT source_id, COUNT(*) FROM sync_files WHERE status='synced' GROUP BY source_id")}
+        return [self._sync_source(r) | {"documents": counts.get(r["id"], 0)} for r in rows]
+
+    def update_sync_source(self, source_id: str, **fields) -> None:
+        allowed = {"name", "location", "options", "rules", "interval_minutes", "enabled", "delete_missing",
+                   "last_run_at", "last_status"}
+        values = {k: (json.dumps(v) if k in ("options", "rules") else int(v) if isinstance(v, bool) else v)
+                  for k, v in fields.items() if k in allowed}
+        if not values:
+            return
+        with self.connect() as c:
+            c.execute(f"UPDATE sync_sources SET {', '.join(f'{k}=?' for k in values)} WHERE id=?",
+                      (*values.values(), source_id))
+
+    def delete_sync_source(self, source_id: str) -> None:
+        with self.connect() as c:
+            c.execute("DELETE FROM sync_files WHERE source_id=?", (source_id,))
+            c.execute("DELETE FROM sync_runs WHERE source_id=?", (source_id,))
+            c.execute("DELETE FROM sync_sources WHERE id=?", (source_id,))
+
+    def lease_sync_source(self, source_id: str, seconds: float) -> bool:
+        """Take the source for one sync; False when another run (on any replica) holds it."""
+        now = time.time()
+        with self.connect() as c:
+            cur = c.execute("UPDATE sync_sources SET lease_until=? WHERE id=?"
+                            " AND (lease_until IS NULL OR lease_until<?)", (now + seconds, source_id, now))
+            return cur.rowcount == 1
+
+    def release_sync_source(self, source_id: str) -> None:
+        with self.connect() as c:
+            c.execute("UPDATE sync_sources SET lease_until=NULL WHERE id=?", (source_id,))
+
+    def sync_files(self, source_id: str) -> dict[str, dict]:
+        with self.connect() as c:
+            return {r["path"]: dict(r) for r in c.execute("SELECT * FROM sync_files WHERE source_id=?", (source_id,))}
+
+    def put_sync_file(self, source_id: str, path: str, **fields) -> None:
+        with self.connect() as c:
+            c.execute(
+                "INSERT INTO sync_files(source_id,path,tag,sha256,doc_id,department,classification,status,message,"
+                "synced_at) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(source_id,path) DO UPDATE SET tag=excluded.tag,"
+                " sha256=excluded.sha256, doc_id=excluded.doc_id, department=excluded.department,"
+                " classification=excluded.classification, status=excluded.status, message=excluded.message,"
+                " synced_at=excluded.synced_at",
+                (source_id, path, fields.get("tag"), fields.get("sha256"), fields.get("doc_id"),
+                 fields.get("department"), fields.get("classification"), fields["status"], fields.get("message"),
+                 time.time()),
+            )
+
+    def drop_sync_file(self, source_id: str, path: str) -> None:
+        with self.connect() as c:
+            c.execute("DELETE FROM sync_files WHERE source_id=? AND path=?", (source_id, path))
+
+    def sync_source_of(self, doc_ids: list[str]) -> dict[str, dict]:
+        """For each synced document (any version id), the source and path it comes from."""
+        if not doc_ids:
+            return {}
+        with self.connect() as c:
+            marks = ",".join("?" * len(doc_ids))
+            rows = c.execute(
+                f"SELECT f.doc_id, f.path, s.id AS source_id, s.name FROM sync_files f JOIN sync_sources s"
+                f" ON s.id=f.source_id WHERE f.doc_id IN ({marks}) AND f.status='synced'", doc_ids).fetchall()
+        return {r["doc_id"]: {"source_id": r["source_id"], "source": r["name"], "path": r["path"]} for r in rows}
+
+    def start_sync_run(self, source_id: str, *, dry_run: bool, triggered_by: str) -> str:
+        rid = _new_id()
+        with self.connect() as c:
+            c.execute("INSERT INTO sync_runs(id,source_id,started_at,dry_run,triggered_by,status) VALUES (?,?,?,?,?,?)",
+                      (rid, source_id, time.time(), int(dry_run), triggered_by, "running"))
+        return rid
+
+    def finish_sync_run(self, run_id: str, *, status: str, message: str | None, counts: dict, items: list) -> None:
+        with self.connect() as c:
+            c.execute("UPDATE sync_runs SET finished_at=?, status=?, message=?, counts=?, items=? WHERE id=?",
+                      (time.time(), status, message, json.dumps(counts), json.dumps(items[:500]), run_id))
+
+    def list_sync_runs(self, source_id: str, limit: int = 20) -> list[dict]:
+        with self.connect() as c:
+            rows = c.execute("SELECT * FROM sync_runs WHERE source_id=? ORDER BY started_at DESC LIMIT ?",
+                             (source_id, limit)).fetchall()
+        return [dict(r) | {"counts": json.loads(r["counts"]), "items": json.loads(r["items"]),
+                           "dry_run": bool(r["dry_run"])} for r in rows]
 
     def update_document_dates(self, doc_id: str, **fields: float | None) -> None:
         allowed = {k: v for k, v in fields.items() if k in ("effective_at", "review_by")}

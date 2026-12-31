@@ -5,6 +5,7 @@ Run locally:  uvicorn app.main:app --reload
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import time
@@ -23,12 +24,27 @@ from app.api.routes_analytics import router as analytics_router
 from app.api.routes_chat import router as chat_router
 from app.api.routes_feedback import router as feedback_router
 from app.api.routes_other import admin_router, auth_router, docs_router
+from app.api.routes_sync import router as sync_router
 from app.config import Settings, get_settings
 from app.observability.logging import configure_logging, request_id_var
 from app.observability.metrics import HTTP_LATENCY, HTTP_REQUESTS, INDEXED_CHUNKS, REGISTRY
 from app.services import Services, build_services
 
 logger = logging.getLogger(__name__)
+SYNC_CHECK_SECONDS = 30
+
+
+async def _sync_scheduler(services: Services) -> None:
+    """Run document-sync sources whose interval has passed. Runs in a worker thread: ingestion blocks."""
+    from app.sync import run_due
+
+    while True:
+        await asyncio.sleep(SYNC_CHECK_SECONDS)
+        try:
+            for result in await asyncio.to_thread(run_due, services):
+                logger.info("synced %s: %s %s", result["source"], result["status"], result["counts"])
+        except Exception:  # keep the loop alive; each run records its own failure
+            logger.exception("document sync scheduler failed")
 
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
@@ -59,7 +75,10 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
                 generate(DEFAULT_OUT)
             logger.info("seeded sample corpus: %s", ingest_manifest(svc, DEFAULT_OUT))
         INDEXED_CHUNKS.set(svc.store.count())
+        scheduler = asyncio.create_task(_sync_scheduler(svc)) if settings.sync_scheduler else None
         yield
+        if scheduler:
+            scheduler.cancel()
 
     app = FastAPI(
         title=settings.app_name,
@@ -123,6 +142,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
     app.include_router(feedback_router)
     app.include_router(access_router)
     app.include_router(analytics_router)
+    app.include_router(sync_router)
 
     @app.get("/health", tags=["ops"])
     def health() -> dict:

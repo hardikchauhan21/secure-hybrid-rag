@@ -217,6 +217,24 @@ agent) and a run in Chromium.
 | design review | the gap report would be a search over every department | only the topic's own question is searched, only for `manage_all_departments`, audited |
 | live check | date labels collided at the last day; long attack names were clipped | labels counted back from the last day; label column sized to the longest name |
 
+## Iteration 18: automatic document sync
+
+Folders, Git repositories and S3 buckets kept in step with the index, with path rules for permissions
+([SYNC.md](SYNC.md)). Checked by 14 tests, a live GitHub clone, S3 through boto3 against an S3-compatible server,
+and a run in Chromium.
+
+| Found by | Problem | Fix |
+|---|---|---|
+| design review | an unmounted share looks like "every file was deleted" and would empty the index | deletions are held when the source is empty, every file is gone or over half are; `force` applies them |
+| design review | a rule change from confidential to internal would re-ingest an unchanged file as a duplicate | reclassified in place: the vector payload and the row change together |
+| design review | a file reverted to old content would be refused as a duplicate of its own earlier version | that version is restored |
+| design review | a file no rule matches could fall into a default department | skipped and reported; a document whose file stops matching leaves the index |
+| design review | a manual new version of a synced document would be overwritten by the next sync | refused with 409 naming the source; dates can still be set |
+| test | a held run wasn't triggered when every synced file vanished but unrelated files remained | "every synced file gone" holds too |
+| security review | Git option injection (`--upload-pack`), `ext::` transports, symlinks out of a folder source | URL after `--`, branch validation, `GIT_ALLOW_PROTOCOL`, resolved roots, symlinks skipped |
+| live check | held and removed rows didn't show which department they belonged to | shown from the last sync |
+| live check | the documents table's action cell lost its row background and wrapped Delete under the link | a normal table cell |
+
 ## Open items (not yet addressed)
 
 - Multi-hop, aggregation and world-knowledge questions ("biggest deal", "wine from a customer") need an LLM. The
@@ -232,5 +250,7 @@ agent) and a run in Chromium.
   live tests with Okta and Entra ID; SAML.
 - Disagreements without figures ("managers approve" vs "directors approve") need an LLM judge; versions are only
   compared within a series, so a new memo doesn't supersede the old policy automatically.
+- Document sync: SharePoint, Google Drive and Confluence connectors (OAuth per tenant), and inheriting each file's own
+  sharing permissions instead of path rules.
 - Postgres as an option alongside SQLite for multi-node deployments, and anchoring the audit chain in an external
   write-once store.

@@ -197,6 +197,7 @@ Setup, mapping rules, a sequence diagram and provider notes: [SSO.md](SSO.md).
 | GET/PATCH/POST | `/api/admin/feedback`, `/summary`, `/export`, `/{id}`, `/{id}/diagnose` | review queue (`review_feedback`); diagnose also needs `manage_all_departments` and is audited. [FEEDBACK.md](FEEDBACK.md) |
 | GET/POST/DELETE | `/api/documents` | listing filtered by `can_read`, current versions only; upload/delete need `can_manage`; upload with `replaces` makes a new version |
 | GET/POST/PATCH | `/api/documents/{id}/versions`, `/{id}/restore`, `/{id}` | version history (readable versions only), restore, effective and review dates. [DOCUMENT_VERSIONS.md](DOCUMENT_VERSIONS.md) |
+| GET, POST, PATCH, DELETE | `/api/admin/sync/sources[/{id}[/run, /runs, /files]]` | document-sync sources: folders, Git, S3 (`manage_all_departments`). [SYNC.md](SYNC.md) |
 | GET | `/api/admin/analytics`, `/gaps`, `/gaps.csv` | usage dashboard (`view_audit`); knowledge-gap report needs `review_feedback`, its coverage findings `manage_all_departments`. [ANALYTICS.md](ANALYTICS.md) |
 | GET/POST | `/api/admin/audit`, `/audit/verify`, `/stats`, `/users`, `/restricted-terms` | admin only; `/audit/verify` checks the hash chain |
 | GET | `/health`, `/ready`, `/metrics`, `/api/config` | readiness reports the indexed chunk count |

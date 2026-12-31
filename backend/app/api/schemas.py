@@ -140,6 +140,7 @@ class DocumentOut(BaseModel):
     effective_date: str | None = None
     review_by: str | None = None
     stale: str | None = None  # why it may be out of date
+    synced_from: dict | None = None  # {"source", "source_id", "path"}: its content comes from a sync source
 
 
 class IngestResponse(BaseModel):

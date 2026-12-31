@@ -18,3 +18,4 @@ cryptography>=51.0.1     # verifies the RS256 / ES256 / EdDSA signatures on sing
 python-multipart>=0.0.9
 prometheus-client>=0.20
 redis>=8.2.1             # shared rate limits across replicas (optional at runtime)
+boto3>=1.45                 # S3 (and S3-compatible) document-sync sources
