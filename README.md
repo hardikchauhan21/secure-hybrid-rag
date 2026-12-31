@@ -1,7 +1,7 @@
 # Enterprise Agentic RAG Copilot — RBAC + Guardrails
 
 [![CI](https://img.shields.io/badge/CI-GitHub%20Actions-blue)](.github/workflows/ci.yml)
-![Python](https://img.shields.io/badge/python-3.12-blue) ![React](https://img.shields.io/badge/react-19-61dafb)
+![Python](https://img.shields.io/badge/python-3.12%20%7C%203.14-blue) ![React](https://img.shields.io/badge/react-19-61dafb)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 A secure internal knowledge assistant. It answers employee questions from **PDFs, spreadsheets, Word documents and

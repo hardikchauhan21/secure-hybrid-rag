@@ -1,7 +1,7 @@
 -r requirements.txt
-pytest>=8.0
+pytest>=9.2.0
 fakeredis>=2.20     # Redis rate-limiter tests without a server
-ruff>=0.6
+ruff>=0.17.8
 fpdf2>=2.7          # sample corpus PDF generation
 scikit-learn>=1.4   # classifier training only (inference needs no sklearn)
 scipy>=1.11

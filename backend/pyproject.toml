@@ -2,14 +2,14 @@
 name = "enterprise-rag-copilot"
 version = "1.0.0"
 description = "Enterprise Agentic RAG Copilot with RBAC and guardrails"
-requires-python = ">=3.11"
+requires-python = ">=3.12"  # tested in CI on 3.12 and 3.14
 
 [project.optional-dependencies]
 docling = ["docling>=2.0"]
 
 [tool.ruff]
 line-length = 120
-target-version = "py311"
+target-version = "py312"
 extend-exclude = ["data"]
 
 [tool.ruff.lint]
