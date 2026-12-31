@@ -101,9 +101,13 @@ def main() -> None:
             for case in cases:
                 state = services.agent.invoke(principals[case["user"]], case["question"])
                 retrieve = next((s for s in state.get("trace", []) if s["node"] == "retrieve"), {})
+                generate = next((s for s in state.get("trace", []) if s["node"] == "generate"), {})
+                replaced = sum(e["type"] == "llm_answer_replaced" for e in state.get("events", []))
                 rows.append({"id": case["id"], "split": split, "mode": mode, "user": case["user"],
                              "question": case["question"], "answer": state.get("answer", ""),
-                             "was_split": "parts" in retrieve, **score(state, case)})
+                             "was_split": "parts" in retrieve,
+                             "part_modes": [p["mode"] for p in generate.get("parts", [])],
+                             "llm_answers_replaced": replaced, **score(state, case)})
         graph.split_question = split_question
         for mode in args.modes:
             mine = [r for r in rows if r["split"] == split and r["mode"] == mode]
