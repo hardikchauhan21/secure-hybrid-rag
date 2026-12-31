@@ -312,9 +312,10 @@ def test_retrieve_reranks_the_whole_candidate_pool(services, principals):
         def __init__(self, inner):
             self.inner, self.limits = inner, []
 
-        def hybrid_search(self, query, departments, max_level, *, limit=6, candidates=24):
+        def hybrid_search(self, query, departments, max_level, *, limit=6, candidates=24, grants=()):
             self.limits.append(limit)
-            return self.inner.hybrid_search(query, departments, max_level, limit=limit, candidates=candidates)
+            return self.inner.hybrid_search(query, departments, max_level, limit=limit, candidates=candidates,
+                                            grants=grants)
 
         def __getattr__(self, name):
             return getattr(self.inner, name)

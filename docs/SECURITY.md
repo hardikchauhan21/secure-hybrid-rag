@@ -133,7 +133,15 @@ from the server secret and never stored in the database. `GET /api/admin/audit/v
 reports the first row that was edited, deleted or reordered. Prometheus counters track blocks, quarantines, redactions and routes. JSON logs carry request IDs.
 Security headers are set on the API, and nginx enforces a strict CSP.
 
-### 9. Feedback review
+### 9. Temporary access grants
+An approved access request adds one department up to one level until it expires. Grants are read with the user on
+every request and enforced in both places: an OR clause in the vector-store filter and `can_read` on every chunk.
+Nobody can grant more than they hold (managers: own departments, up to their clearance), restricted data is never
+grantable, nobody approves their own request, and every step is audited. The "request access" link is shown under
+every "not found" answer, so it reveals nothing. When access shrinks, answers whose sources the user can no longer
+read are dropped from the model's conversation history. Details: [ACCESS_REQUESTS.md](ACCESS_REQUESTS.md).
+
+### 10. Feedback review
 Rated answers show other people's questions to reviewers, so the queue needs `review_feedback` (admins only;
 managers get 403), and questions and comments are shown with PII and secrets redacted. **Diagnose** searches all
 departments to tell "not allowed to read it" from "search missed it", which makes it an oracle for data the asker
@@ -159,6 +167,8 @@ show a snippet. Feedback is deleted with its conversation. Details: [FEEDBACK.md
 | IdP mix-up: a response from another issuer | RFC 9207 `iss` parameter; exact issuer in discovery and tokens |
 | Account takeover by getting a victim's email address at the IdP ("nOAuth") | accounts bound to `(issuer, sub)`; email linking is opt-in and needs a verified email |
 | A contractor with an IdP account but no copilot group | group mapping fails closed: no account |
+| Granting yourself access, or more than you hold | no self-approval; managers grant only their own departments up to their own clearance; never `restricted` |
+| Keeping access after a grant ends by asking follow-ups in the same chat | answers whose sources are no longer readable are left out of the model's history |
 
 ## Known limitations
 

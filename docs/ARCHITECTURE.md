@@ -193,6 +193,7 @@ Setup, mapping rules, a sequence diagram and provider notes: [SSO.md](SSO.md).
 | POST | `/api/chat` · `/api/chat/stream` (SSE) | `start` / `step` / `token` / `final` / `error` events |
 | GET/DELETE | `/api/conversations[/{id}]` | owner-scoped |
 | POST | `/api/feedback` | 👍/👎 per message with an optional reason and comment, owner-checked |
+| GET/POST | `/api/access`, `/access/requests[/{id}/cancel\|approve\|deny\|revoke]`, `/access/review` | temporary access requests; deciding needs `approve_access` and the right department and level. [ACCESS_REQUESTS.md](ACCESS_REQUESTS.md) |
 | GET/PATCH/POST | `/api/admin/feedback`, `/summary`, `/export`, `/{id}`, `/{id}/diagnose` | review queue (`review_feedback`); diagnose also needs `manage_all_departments` and is audited. [FEEDBACK.md](FEEDBACK.md) |
 | GET/POST/DELETE | `/api/documents` | listing filtered by `can_read`; upload/delete need `can_manage` |
 | GET/POST | `/api/admin/audit`, `/audit/verify`, `/stats`, `/users`, `/restricted-terms` | admin only; `/audit/verify` checks the hash chain |

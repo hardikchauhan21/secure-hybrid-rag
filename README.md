@@ -42,6 +42,11 @@ live web search.
   never to an email address, so a reused address can't take over an account. Tested live against **Keycloak** in
   the Docker stack on every CI run (33 checks: sign-in, what each user can read, sign-out at both ends, audit) and by
   56 tests against a fake IdP that forges tokens, replays callbacks and mixes up issuers. [docs/SSO.md](docs/SSO.md)
+- **Temporary access requests.** Someone who gets "not found" can ask for one department, up to one classification,
+  for a few days; a manager of that department (only up to their own clearance) or an admin approves. The grant is
+  added to the **vector-store filter itself** as an OR clause, applies to the next question without signing in again,
+  marks the sources it opened, and ends on its own. Restricted data can never be requested, and earlier answers
+  stop being model context once access ends. [docs/ACCESS_REQUESTS.md](docs/ACCESS_REQUESTS.md)
 - **Feedback review that closes the loop.** After 👎 the user says what went wrong. Admins get a review queue with
   the question, what the agent actually searched for, the answer, its sources and route, and a **Diagnose** button that
   searches again with the user's access and with full access, to tell a search miss from a wrong answer, a document
@@ -201,7 +206,7 @@ refused. Setup for your own identity provider: [docs/SSO.md](docs/SSO.md).
 make install        # venv + backend deps + frontend deps
 make dev-backend    # API on :8000 with the sample corpus (embedded Qdrant)
 make dev-frontend   # UI on :5173
-make test           # 320 tests, no network needed
+make test           # 331 tests, no network needed
 make eval           # evaluation report -> backend/eval/results/
 make bench          # prompt-injection detector on 4 public benchmarks
 ```

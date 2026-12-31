@@ -23,6 +23,7 @@ class UserOut(BaseModel):
     departments: list[str]
     clearance: str
     permissions: list[str]
+    grants: list[dict] = []  # active temporary grants: {department, classification}
 
 
 class LoginResponse(BaseModel):
@@ -73,6 +74,7 @@ class Citation(BaseModel):
     source_type: str
     snippet: str
     score: float
+    via_grant: bool | None = None  # readable only through a temporary access grant
 
 
 class ChatResponse(BaseModel):

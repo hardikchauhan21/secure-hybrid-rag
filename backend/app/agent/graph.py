@@ -223,7 +223,7 @@ class CopilotAgent:
         # corpus the right passage is often outside the fused top 6 (many forum posts about "401(k) match").
         pool = self.candidates if self.grader.reranker is not None else self.top_k
         hits = self.store.hybrid_search(query, scope["departments"], scope["max_level"],
-                                        limit=pool, candidates=self.candidates)
+                                        limit=pool, candidates=self.candidates, grants=scope["grants"])
         events: list[dict] = []
         allowed: list[RetrievedChunk] = []
         already = {(e.get("type"), e.get("doc_id"), e.get("chunk")) for e in state.get("events") or []}
@@ -296,7 +296,7 @@ class CopilotAgent:
         canary = f"CANARY-{secrets.token_hex(6)}"
         sp = template.format(
             canary=canary, user_name=principal.name, role=principal.role.value,
-            departments=", ".join(sorted(principal.readable_departments)),
+            departments=", ".join(sorted(principal.readable_departments | {d for d, _ in principal.grants})),
         ) + f"\nToday's date: {date.today().isoformat()}."
         return sp, canary
 

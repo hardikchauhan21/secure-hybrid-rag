@@ -157,6 +157,11 @@ class Settings(BaseSettings):
     # Answer "biggest / total / average / how many" questions about spreadsheets by calculating over every row
     # (app/agent/calc.py), instead of quoting a sentence or trusting an LLM's arithmetic.
     table_calculations: bool = True
+    # Temporary access: people ask for a department they can't read; a manager of it (or an admin) approves for
+    # a limited time. Restricted data is never opened this way.
+    access_requests: bool = True
+    access_grant_default_days: int = Field(7, ge=1, le=365)
+    access_grant_max_days: int = Field(30, ge=1, le=365)
 
     # --- rate limiting -----------------------------------------------------
     rate_limit_per_minute: int = 30

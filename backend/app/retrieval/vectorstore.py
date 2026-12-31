@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import uuid
 import warnings
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -72,13 +73,25 @@ class RetrievedChunk:
         }
 
 
-def scope_filter(departments: list[str], max_level: int) -> qm.Filter:
-    return qm.Filter(
+def scope_filter(departments: list[str], max_level: int,
+                 grants: Sequence[tuple[str, int]] = ()) -> qm.Filter:
+    """Own departments up to the clearance, OR each temporarily granted department up to its granted level."""
+    base = qm.Filter(
         must=[
             qm.FieldCondition(key="department", match=qm.MatchAny(any=list(departments))),
             qm.FieldCondition(key="classification_level", range=qm.Range(lte=max_level)),
         ]
     )
+    if not grants:
+        return base
+    clauses = [base] + [
+        qm.Filter(must=[
+            qm.FieldCondition(key="department", match=qm.MatchValue(value=dept)),
+            qm.FieldCondition(key="classification_level", range=qm.Range(lte=int(level))),
+        ])
+        for dept, level in grants
+    ]
+    return qm.Filter(should=clauses)
 
 
 class QdrantStore:
@@ -170,11 +183,12 @@ class QdrantStore:
 
     # ------------------------------------------------------------------- read
     def hybrid_search(
-        self, query: str, departments: list[str], max_level: int, *, limit: int = 6, candidates: int = 24
+        self, query: str, departments: list[str], max_level: int, *, limit: int = 6, candidates: int = 24,
+        grants: Sequence[tuple[str, int]] = (),
     ) -> list[RetrievedChunk]:
-        if not departments:
+        if not departments and not grants:
             return []
-        flt = scope_filter(departments, max_level)
+        flt = scope_filter(departments, max_level, grants)
         qvec = np.asarray(self.embedder.embed_query(query), dtype=np.float32)
         qn = float(np.linalg.norm(qvec)) or 1.0
 

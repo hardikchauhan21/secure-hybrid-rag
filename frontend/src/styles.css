@@ -202,3 +202,23 @@ a.button { display: inline-block; text-decoration: none; border: 1px solid var(-
 .table.compact th, .table.compact td { padding: 6px 8px; font-size: 12px; }
 .denied { color: var(--danger); font-weight: 600; }
 @media (max-width: 760px) { .review-grid { grid-template-columns: 1fr; } }
+
+/* access requests */
+.badge.temp { background: #fef3c7; color: #92400e; }
+.tabs .count { display: inline-block; min-width: 18px; margin-left: 6px; padding: 0 5px; border-radius: 999px; background: var(--danger); color: #fff; font-size: 11px; line-height: 18px; }
+.request-access { display: inline-block; margin-top: 6px; }
+.access-page h3 { margin: 22px 0 8px; }
+.access-mine { display: grid; gap: 8px; }
+.access-mine .grant { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.access-form { display: grid; gap: 10px; }
+.access-form label, .access-review label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+.access-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.access-grid .days { display: flex; align-items: center; gap: 6px; color: var(--ink); }
+.access-grid .days input { width: 80px; }
+.access-review { display: grid; gap: 8px; }
+.access-review blockquote { margin: 0; padding: 6px 10px; border-left: 3px solid var(--brand); background: #f8fafc; font-style: italic; }
+.pill.access-pending { background: #fef3c7; color: #92400e; }
+.pill.access-approved { background: #dcfce7; color: #166534; }
+.pill.access-denied, .pill.access-revoked { background: #fee2e2; color: #991b1b; }
+.pill.access-cancelled, .pill.access-expired { background: #f3f4f6; color: #4b5563; }
+@media (max-width: 760px) { .access-grid { grid-template-columns: 1fr; } }

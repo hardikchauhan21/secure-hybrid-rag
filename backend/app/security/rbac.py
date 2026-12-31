@@ -15,6 +15,12 @@ The same policy is enforced in two places (defense in depth):
    unauthorised chunks are never even scored, and
 2. as a **post-retrieval check** (``can_read``) on every chunk before it reaches
    the LLM. A mismatch is logged as a security event.
+
+**Temporary grants** (approved access requests) add one department up to one level
+for a limited time, e.g. ``finance`` up to ``confidential`` for 7 days. They are
+loaded with the user on every request, so an approval, revocation or expiry takes
+effect at once, and they reach both enforcement points: the vector-store filter
+becomes "own departments up to own clearance OR finance up to confidential".
 """
 
 from __future__ import annotations
@@ -46,6 +52,7 @@ class Classification(IntEnum):
 
 
 COMPANY_WIDE = "company"
+MAX_GRANT_LEVEL = 2  # Classification.CONFIDENTIAL: restricted data is never opened by an access request
 DEPARTMENTS: tuple[str, ...] = (COMPANY_WIDE, "finance", "hr", "engineering", "sales", "legal")
 
 
@@ -62,12 +69,14 @@ class Permission(StrEnum):
     DELETE = "delete"
     VIEW_AUDIT = "view_audit"
     REVIEW_FEEDBACK = "review_feedback"  # sees other users' questions and answers: admins only
+    APPROVE_ACCESS = "approve_access"  # decide access requests: managers for their departments, admins for all
     MANAGE_ALL_DEPARTMENTS = "manage_all_departments"
 
 
 ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
     Role.EMPLOYEE: frozenset({Permission.CHAT, Permission.WEB_SEARCH}),
-    Role.MANAGER: frozenset({Permission.CHAT, Permission.WEB_SEARCH, Permission.UPLOAD, Permission.DELETE}),
+    Role.MANAGER: frozenset({Permission.CHAT, Permission.WEB_SEARCH, Permission.UPLOAD, Permission.DELETE,
+                             Permission.APPROVE_ACCESS}),
     Role.ADMIN: frozenset(Permission),
 }
 
@@ -83,6 +92,8 @@ class Principal:
     departments: frozenset[str]
     clearance: Classification
     extra_permissions: frozenset[Permission] = field(default_factory=frozenset)
+    # active temporary grants: (department, highest classification) pairs, already filtered by expiry
+    grants: frozenset[tuple[str, Classification]] = field(default_factory=frozenset)
 
     @property
     def permissions(self) -> frozenset[Permission]:
@@ -97,6 +108,11 @@ class Principal:
             return frozenset(DEPARTMENTS)
         return self.departments | {COMPANY_WIDE}
 
+    def granted_level(self, department: str) -> Classification | None:
+        """The highest level a temporary grant opens in ``department`` (None without a grant)."""
+        levels = [level for dept, level in self.grants if dept == department]
+        return max(levels) if levels else None
+
     def to_dict(self) -> dict:
         return {
             "user_id": self.user_id,
@@ -106,6 +122,7 @@ class Principal:
             "departments": sorted(self.departments),
             "clearance": self.clearance.label,
             "permissions": sorted(p.value for p in self.permissions),
+            "grants": [{"department": d, "classification": lvl.label} for d, lvl in sorted(self.grants)],
         }
 
     @classmethod
@@ -117,13 +134,18 @@ class Principal:
             role=Role(data["role"]),
             departments=frozenset(data["departments"]),
             clearance=Classification.parse(data["clearance"]),
+            grants=frozenset((g["department"], Classification.parse(g["classification"]))
+                             for g in data.get("grants", [])),
         )
 
 
 def can_read(principal: Principal, department: str, classification: int | str | Classification) -> bool:
     """Return True if ``principal`` may read a document with the given attributes."""
     level = Classification.parse(classification)
-    return department in principal.readable_departments and level <= principal.clearance
+    if department in principal.readable_departments and level <= principal.clearance:
+        return True
+    granted = principal.granted_level(department)
+    return granted is not None and level <= granted
 
 
 def can_manage(principal: Principal, department: str, classification: int | str | Classification) -> bool:
@@ -138,9 +160,35 @@ def can_manage(principal: Principal, department: str, classification: int | str 
     return department in principal.departments
 
 
+def can_approve(principal: Principal, department: str, classification: int | str | Classification) -> bool:
+    """May the principal grant temporary access to ``department`` up to ``classification``?
+
+    Admins: any department. Managers: their own departments (not ones they only hold a grant for), and only up
+    to their own clearance, so nobody hands out more than they hold. Never above ``MAX_GRANT_LEVEL``.
+    """
+    level = Classification.parse(classification)
+    if level > MAX_GRANT_LEVEL or department == COMPANY_WIDE or department not in DEPARTMENTS:
+        return False
+    if not principal.has(Permission.APPROVE_ACCESS) or level > principal.clearance:
+        return False
+    return principal.has(Permission.MANAGE_ALL_DEPARTMENTS) or department in principal.departments
+
+
 def retrieval_scope(principal: Principal) -> dict:
-    """The attribute scope used to build the vector-store pre-filter."""
+    """The attribute scope used to build the vector-store pre-filter.
+
+    ``grants`` lists only grants that open something the base scope doesn't (a grant at or below what the
+    user can already read adds nothing to the filter).
+    """
+    base = principal.readable_departments
+    grants = []
+    for dept in sorted({d for d, _ in principal.grants}):
+        level = principal.granted_level(dept)
+        if dept in base and level <= principal.clearance:
+            continue
+        grants.append((dept, int(level)))
     return {
-        "departments": sorted(principal.readable_departments),
+        "departments": sorted(base),
         "max_level": int(principal.clearance),
+        "grants": grants,
     }

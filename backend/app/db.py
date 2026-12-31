@@ -15,7 +15,7 @@ import sqlite3
 import threading
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -118,6 +118,28 @@ CREATE TABLE IF NOT EXISTS doc_tables (
     rows TEXT NOT NULL,
     PRIMARY KEY(doc_id, sheet)
 );
+CREATE TABLE IF NOT EXISTS access_requests (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    department TEXT NOT NULL,
+    level INTEGER NOT NULL,             -- requested classification
+    reason TEXT NOT NULL,
+    days INTEGER NOT NULL,              -- requested duration
+    status TEXT NOT NULL DEFAULT 'pending',  -- pending, approved, denied, cancelled, revoked, expired
+    created_at REAL NOT NULL,
+    decided_by TEXT,
+    decided_at REAL,
+    decision_note TEXT,
+    granted_level INTEGER,
+    expires_at REAL,
+    ended_by TEXT,
+    ended_at REAL
+);
+CREATE INDEX IF NOT EXISTS idx_access_user ON access_requests(user_id, status);
+CREATE INDEX IF NOT EXISTS idx_access_status ON access_requests(status, created_at);
+-- one open request per person and department
+CREATE UNIQUE INDEX IF NOT EXISTS idx_access_pending ON access_requests(user_id, department)
+    WHERE status = 'pending';
 CREATE TABLE IF NOT EXISTS restricted_terms (
     term TEXT NOT NULL,
     department TEXT NOT NULL,
@@ -469,6 +491,114 @@ class Database:
         return row["user_id"] if row else None
 
     # ---------------------------------------------------------------- feedback
+    # ------------------------------------------------------------ access requests
+    _ACCESS_SELECT = (
+        "SELECT a.*, u.email AS user_email, u.name AS user_name, d.email AS decided_by_email,"
+        " e.email AS ended_by_email FROM access_requests a"
+        " LEFT JOIN users u ON u.id = a.user_id LEFT JOIN users d ON d.id = a.decided_by"
+        " LEFT JOIN users e ON e.id = a.ended_by"
+    )
+
+    def create_access_request(self, user_id: str, department: str, level: int, reason: str, days: int) -> dict:
+        """Raises sqlite3.IntegrityError if the user already has an open request for the department."""
+        rid = _new_id()
+        with self.connect() as c:
+            c.execute(
+                "INSERT INTO access_requests(id,user_id,department,level,reason,days,created_at)"
+                " VALUES (?,?,?,?,?,?,?)", (rid, user_id, department, int(level), reason, int(days), time.time()),
+            )
+        return self.get_access_request(rid)
+
+    def get_access_request(self, request_id: str) -> dict | None:
+        with self.connect() as c:
+            row = c.execute(self._ACCESS_SELECT + " WHERE a.id = ?", (request_id,)).fetchone()
+        return dict(row) if row else None
+
+    def list_access_requests(self, *, user_id: str | None = None, statuses: Sequence[str] | None = None,
+                             departments: Sequence[str] | None = None, limit: int = 100) -> list[dict]:
+        where, args = [], []
+        if user_id:
+            where.append("a.user_id = ?")
+            args.append(user_id)
+        if statuses:
+            where.append(f"a.status IN ({','.join('?' * len(statuses))})")
+            args.extend(statuses)
+        if departments is not None:
+            if not departments:
+                return []
+            where.append(f"a.department IN ({','.join('?' * len(departments))})")
+            args.extend(departments)
+        sql = self._ACCESS_SELECT + (" WHERE " + " AND ".join(where) if where else "")
+        sql += " ORDER BY CASE a.status WHEN 'pending' THEN 0 ELSE 1 END, a.created_at DESC LIMIT ?"
+        with self.connect() as c:
+            return [dict(r) for r in c.execute(sql, (*args, limit)).fetchall()]
+
+    def count_pending_access_requests(self, user_id: str) -> int:
+        with self.connect() as c:
+            return c.execute("SELECT COUNT(*) FROM access_requests WHERE user_id=? AND status='pending'",
+                             (user_id,)).fetchone()[0]
+
+    def decide_access_request(self, request_id: str, decider_id: str, *, approve: bool, note: str | None,
+                              level: int | None = None, days: int | None = None) -> bool:
+        """Approve or deny a pending request. False if it is no longer pending (decided, cancelled)."""
+        now = time.time()
+        with self.connect() as c:
+            if approve:
+                cur = c.execute(
+                    "UPDATE access_requests SET status='approved', decided_by=?, decided_at=?, decision_note=?,"
+                    " granted_level=?, expires_at=? WHERE id=? AND status='pending'",
+                    (decider_id, now, note, int(level), now + int(days) * 86400, request_id),
+                )
+            else:
+                cur = c.execute(
+                    "UPDATE access_requests SET status='denied', decided_by=?, decided_at=?, decision_note=?"
+                    " WHERE id=? AND status='pending'", (decider_id, now, note, request_id),
+                )
+            return cur.rowcount == 1
+
+    def cancel_access_request(self, request_id: str, user_id: str) -> bool:
+        with self.connect() as c:
+            cur = c.execute(
+                "UPDATE access_requests SET status='cancelled', ended_by=?, ended_at=?"
+                " WHERE id=? AND user_id=? AND status='pending'", (user_id, time.time(), request_id, user_id),
+            )
+            return cur.rowcount == 1
+
+    def revoke_access_grant(self, request_id: str, by_user_id: str, note: str | None = None) -> bool:
+        """End an active grant early. False if it isn't active."""
+        now = time.time()
+        with self.connect() as c:
+            cur = c.execute(
+                "UPDATE access_requests SET status='revoked', ended_by=?, ended_at=?,"
+                " decision_note=COALESCE(?, decision_note)"
+                " WHERE id=? AND status='approved' AND expires_at > ?", (by_user_id, now, note, request_id, now),
+            )
+            return cur.rowcount == 1
+
+    def active_grants(self, user_id: str) -> list[tuple[str, int]]:
+        """(department, granted level) of the user's grants that haven't expired, been revoked or ended."""
+        with self.connect() as c:
+            rows = c.execute(
+                "SELECT department, granted_level FROM access_requests"
+                " WHERE user_id=? AND status='approved' AND expires_at > ?", (user_id, time.time()),
+            ).fetchall()
+        return [(r["department"], int(r["granted_level"])) for r in rows]
+
+    def expire_access_grants(self) -> list[dict]:
+        """Mark approved grants past their expiry as expired; returns them (for the audit log).
+
+        Expired grants already stop working at ``expires_at`` (``active_grants`` checks the time), so this
+        only keeps the status column honest.
+        """
+        now = time.time()
+        with self.connect() as c:
+            rows = c.execute(self._ACCESS_SELECT + " WHERE a.status='approved' AND a.expires_at <= ?",
+                             (now,)).fetchall()
+            if rows:
+                c.execute("UPDATE access_requests SET status='expired', ended_at=expires_at"
+                          " WHERE status='approved' AND expires_at <= ?", (now,))
+        return [dict(r) for r in rows]
+
     def upsert_feedback(self, message_id: str, user_id: str, rating: int, comment: str | None,
                         reason: str | None = None) -> None:
         """Record or change a rating. A changed rating, reason or comment puts it back in the review queue."""

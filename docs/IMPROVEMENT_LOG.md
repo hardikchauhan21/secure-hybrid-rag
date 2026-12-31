@@ -171,6 +171,20 @@ item can be exported as a regression case for `scripts/evaluate.py --cases` ([FE
 | test | a test expected no hidden matches for an employee's PTO question, but the HR benefits guide (which she can't read) also matches it | correct behaviour: the test now checks hidden matches are counted and never listed as hers |
 | browser check | an item could be marked for the regression set without saying what is correct, and the export would skip it silently | 422 with "first say what a correct answer contains", shown in the review form |
 
+## Iteration 15: temporary access requests
+
+People who get "not found" can ask for a department for a few days; a manager of it or an admin approves
+([ACCESS_REQUESTS.md](ACCESS_REQUESTS.md)). Checked by 11 tests and a run in Chromium (Carol requests, Alice
+approves, Carol gets the Q3 figure with "temporary access" sources, Alice revokes, Carol is back to "not found").
+
+| Found by | Problem | Fix |
+|---|---|---|
+| design review | one clearance for all of a user's departments can't express "finance up to confidential" for an engineer with internal clearance | grants carry their own level; the store filter becomes an OR of per-department clauses |
+| design review | a "request access" button shown only when hidden documents match would reveal that they exist | the link is under every "not found" answer |
+| design review | a manager with a grant for another department could have approved others into it | approvers need the department in their own (IdP or admin-set) departments, and grant at most their own clearance |
+| test | the "temporary access" flag was computed but not in answers: the response model dropped the unknown field | added to the citation schema; stored with the conversation |
+| design review | after a grant ended, a follow-up in the same chat would send the earlier finance answer back to the model as history | answers whose sources the user can no longer read are left out of the history (also covers access removed at the IdP); a test fails without it |
+
 ## Open items (not yet addressed)
 
 - Multi-hop, aggregation and world-knowledge questions ("biggest deal", "wine from a customer") need an LLM. The

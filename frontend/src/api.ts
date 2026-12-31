@@ -8,6 +8,7 @@ export interface User {
   departments: string[];
   clearance: "public" | "internal" | "confidential" | "restricted";
   permissions: string[];
+  grants?: { department: string; classification: string }[];
 }
 
 export interface Citation {
@@ -24,6 +25,7 @@ export interface Citation {
   source_type: "internal" | "web";
   snippet: string;
   score: number;
+  via_grant?: boolean | null;
 }
 
 export interface TraceStep {
@@ -81,6 +83,48 @@ export interface StoredMessage {
   content: string;
   metadata: Partial<ChatResponse> & { citations?: Citation[] };
   feedback?: MyFeedback;
+}
+
+export type GrantLevel = "public" | "internal" | "confidential";
+export type AccessStatus = "pending" | "approved" | "denied" | "cancelled" | "revoked" | "expired";
+
+export interface AccessRequest {
+  id: string;
+  user: { email: string | null; name: string | null };
+  department: string;
+  classification: GrantLevel;
+  reason: string;
+  days: number;
+  status: AccessStatus;
+  created_at: number;
+  decided_by: string | null;
+  decided_at: number | null;
+  decision_note: string | null;
+  granted_classification: GrantLevel | null;
+  expires_at: number | null;
+  ended_by: string | null;
+  ended_at: number | null;
+  can_decide?: boolean;
+  can_revoke?: boolean;
+}
+
+export interface AccessOverview {
+  role: string;
+  departments: string[];
+  clearance: string;
+  grants: AccessRequest[];
+  requests: AccessRequest[];
+  requestable: { department: string; classifications: GrantLevel[] }[];
+  default_days: number;
+  max_days: number;
+  can_review: boolean;
+  pending_reviews: number;
+}
+
+export interface AccessDecision {
+  note?: string;
+  classification?: GrantLevel;
+  days?: number;
 }
 
 export type ReviewStatus = "open" | "resolved" | "dismissed";
@@ -224,6 +268,7 @@ export interface PublicConfig {
   web_search: string;
   vector_store: string;
   version: string;
+  access_requests?: boolean;
   auth?: AuthConfig;
 }
 
@@ -317,6 +362,13 @@ export const api = {
   feedbackSummary: () => request<FeedbackSummary>("/api/admin/feedback/summary"),
   reviewFeedback: (id: string, body: ReviewUpdate) =>
     request<FeedbackItem>(`/api/admin/feedback/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  accessOverview: () => request<AccessOverview>("/api/access"),
+  requestAccess: (body: { department: string; classification: GrantLevel; reason: string; days: number }) =>
+    request<AccessRequest>("/api/access/requests", { method: "POST", body: JSON.stringify(body) }),
+  accessReview: (status: "pending" | "decided") =>
+    request<{ items: AccessRequest[]; max_days: number }>(`/api/access/review?status=${status}`),
+  accessAction: (id: string, action: "approve" | "deny" | "revoke" | "cancel", body: AccessDecision = {}) =>
+    request<AccessRequest>(`/api/access/requests/${id}/${action}`, { method: "POST", body: JSON.stringify(body) }),
   diagnoseFeedback: (id: string) => request<Diagnosis>(`/api/admin/feedback/${id}/diagnose`, { method: "POST" }),
   documents: () => request<DocumentInfo[]>("/api/documents"),
   upload: (form: FormData) => request<Record<string, unknown>>("/api/documents", { method: "POST", body: form }),

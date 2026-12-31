@@ -93,7 +93,11 @@ function toMsg(r: ChatResponse): Msg {
   };
 }
 
-function AssistantMessage({ m, onRate }: { m: Msg; onRate: RateFn }) {
+// The answer when nothing readable matched. Shown the same whether or not hidden documents exist (no oracle),
+// so the link to request access is offered on every such answer.
+const NOT_FOUND_PREFIX = "I couldn't find information about that in the documents you have access to";
+
+function AssistantMessage({ m, onRate, onRequestAccess }: { m: Msg; onRate: RateFn; onRequestAccess?: () => void }) {
   const [highlight, setHighlight] = useState<number | null>(null);
   const [showTrace, setShowTrace] = useState(false);
   const [askWhy, setAskWhy] = useState(false);
@@ -109,6 +113,11 @@ function AssistantMessage({ m, onRate }: { m: Msg; onRate: RateFn }) {
       {!m.pending && !m.error && (
         <>
           <AnswerText text={m.content} onCite={setHighlight} />
+          {onRequestAccess && !m.blocked && m.content.startsWith(NOT_FOUND_PREFIX) && (
+            <button type="button" className="link request-access" onClick={onRequestAccess}>
+              Need another department's documents? Request access
+            </button>
+          )}
           {events.length > 0 && (
             <div className="events">
               {[...new Set(events.map((e) => e.type))].map((t) => <EventBadge key={t} type={t} />)}
@@ -152,7 +161,7 @@ function AssistantMessage({ m, onRate }: { m: Msg; onRate: RateFn }) {
   );
 }
 
-export default function Chat({ user }: { user: User }) {
+export default function Chat({ user, onRequestAccess }: { user: User; onRequestAccess?: () => void }) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Msg[]>([]);
@@ -285,7 +294,7 @@ export default function Chat({ user }: { user: User }) {
             m.role === "user" ? (
               <div key={i} className="msg user">{m.content}</div>
             ) : (
-              <AssistantMessage key={i} m={m} onRate={(r, extra) => rate(i, r, extra)} />
+              <AssistantMessage key={i} m={m} onRate={(r, extra) => rate(i, r, extra)} onRequestAccess={onRequestAccess} />
             ),
           )}
           <div ref={bottom} />

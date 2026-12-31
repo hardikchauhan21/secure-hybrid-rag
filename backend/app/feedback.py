@@ -157,12 +157,12 @@ def diagnose(services: Services, row: dict, k: int = 6) -> dict:
     if not question:
         return {"verdict": "unavailable", "explanation": "The question is no longer stored."}
     user = services.db.get_user(row["user_id"])
-    asker = principal_from_user(user) if user else None
+    asker = principal_from_user(user, services.db.active_grants(user["id"])) if user else None
     agent, store = services.agent, services.store
     candidates = services.settings.retrieval_candidates
 
-    def relevant(departments: list[str], max_level: int) -> list:
-        hits = store.hybrid_search(question, departments, max_level, limit=k, candidates=candidates)
+    def relevant(departments: list[str], max_level: int, grants=()) -> list:
+        hits = store.hybrid_search(question, departments, max_level, limit=k, candidates=candidates, grants=grants)
         kept, _ = agent.grader.grade(question, hits, keep=k)
         return kept
 
@@ -170,7 +170,7 @@ def diagnose(services: Services, row: dict, k: int = 6) -> dict:
     mine = []
     if asker is not None:
         scope = retrieval_scope(asker)
-        mine = relevant(scope["departments"], scope["max_level"])
+        mine = relevant(scope["departments"], scope["max_level"], scope["grants"])
     hidden = [c for c in everything if asker is not None and not can_read(asker, c.department,
                                                                            c.classification_level)]
     usable = [c for c in mine if not c.payload.get("injection_flag")]

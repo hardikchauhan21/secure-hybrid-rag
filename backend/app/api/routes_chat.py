@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import logging
 import time
@@ -15,7 +16,7 @@ from app.api.ratelimit import RateLimiter
 from app.api.schemas import ChatRequest, ChatResponse, FeedbackRequest
 from app.guardrails import pii
 from app.observability.metrics import observe_agent_run
-from app.security.rbac import Permission, Principal
+from app.security.rbac import Permission, Principal, can_read
 from app.services import Services
 
 logger = logging.getLogger(__name__)
@@ -47,13 +48,42 @@ def _prepare(services: Services, principal: Principal, body: ChatRequest) -> tup
         {"role": m["role"], "content": m["content"]}
         for m in services.db.get_messages(conv_id, limit=n)
         if not m["metadata"].get("blocked")  # never feed refused turns back into the model
+        and _still_readable(principal, m["metadata"])
     ]
     return conv_id, history
+
+
+def _still_readable(principal: Principal, metadata: dict) -> bool:
+    """An earlier answer goes back to the model only if the user can still read all its sources.
+
+    Access shrinks: a temporary grant ends, or the IdP moves someone out of a group. The answer stays in their
+    conversation (they saw it), but it must not let the model keep answering from data they've lost.
+    """
+    return all(
+        can_read(principal, c["department"], c.get("classification") or "restricted")
+        for c in metadata.get("citations") or []
+        if c.get("source_type", "internal") == "internal" and c.get("department")
+    )
+
+
+def _mark_granted(principal: Principal, citations: list[dict]) -> list[str]:
+    """Flag sources the user could read only through a temporary grant; returns their doc IDs (for the audit)."""
+    if not principal.grants:
+        return []
+    base = dataclasses.replace(principal, grants=frozenset())
+    used = []
+    for c in citations:
+        if c.get("source_type") == "internal" and c.get("department") and not can_read(
+                base, c["department"], c.get("classification") or "restricted"):
+            c["via_grant"] = True
+            used.append(c.get("doc_id"))
+    return sorted({d for d in used if d})
 
 
 def _finalize(services: Services, request: Request, principal: Principal, conv_id: str, state: dict,
               started: float) -> ChatResponse:
     latency_ms = round((time.perf_counter() - started) * 1000, 1)
+    via_grant = _mark_granted(principal, state.get("citations", []))
     verdict = state.get("output_verdict") or {}
     blocked = bool(state.get("blocked"))
     meta = {
@@ -72,7 +102,8 @@ def _finalize(services: Services, request: Request, principal: Principal, conv_i
         blocked=blocked, reasons=[e["type"] for e in state.get("events", [])],
         doc_ids=sorted({c["doc_id"] for c in state.get("citations", []) if c.get("doc_id")}),
         latency_ms=latency_ms,
-        details={"input": state.get("input_verdict"), "output": verdict, "mode": state.get("generation_mode")},
+        details={"input": state.get("input_verdict"), "output": verdict, "mode": state.get("generation_mode"),
+                 **({"via_grant": via_grant} if via_grant else {})},
     )
     for event in state.get("events", []):
         if event["type"] in {"input_blocked", "output_blocked", "rbac_violation_prevented", "context_quarantined",

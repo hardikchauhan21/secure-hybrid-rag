@@ -13,6 +13,7 @@ export default function Sources({ citations, highlight }: { citations: Citation[
             <span className="title">{c.title ?? "Untitled"}</span>
             {c.source_type === "web" ? <span className="badge web">web</span> : <DeptBadge dept={c.department} />}
             <LevelBadge level={c.source_type === "web" ? null : c.classification} />
+            {c.via_grant && <span className="badge temp" title="You can read this through temporary access">temporary access</span>}
             <span className="muted small">
               {c.page ? `p.${c.page}` : ""}
               {c.sheet ? `sheet ${c.sheet}` : ""}

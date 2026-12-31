@@ -5,15 +5,24 @@ import Chat from "./pages/Chat";
 import Documents from "./pages/Documents";
 import Admin from "./pages/Admin";
 import Feedback from "./pages/Feedback";
+import Access from "./pages/Access";
 import { DeptBadge, LevelBadge } from "./components/Badges";
 
-type Page = "chat" | "documents" | "admin" | "feedback";
+type Page = "chat" | "documents" | "admin" | "feedback" | "access";
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [config, setConfig] = useState<PublicConfig | null>(null);
   const [page, setPage] = useState<Page>("chat");
   const [booting, setBooting] = useState(true);
+  const [pendingReviews, setPendingReviews] = useState(0);
+  const accessEnabled = config?.access_requests ?? false;
+  const canApprove = Boolean(user?.permissions.includes("approve_access"));
+
+  useEffect(() => {
+    if (!user || !accessEnabled || !canApprove) return setPendingReviews(0);
+    api.accessOverview().then((o) => setPendingReviews(o.pending_reviews)).catch(() => {});
+  }, [user?.user_id, accessEnabled, canApprove]);
 
   const signOut = useCallback(() => {
     session.clear();
@@ -38,6 +47,11 @@ export default function App() {
   if (!user) return <Login config={config} onLogin={setUser} />;
 
   const canAudit = user.permissions.includes("view_audit");
+  // grants change while signed in (approved, revoked, expired): re-read the user and the approver's queue size
+  const refreshAccess = () => {
+    api.me().then(setUser).catch(() => {});
+    if (canApprove) api.accessOverview().then((o) => setPendingReviews(o.pending_reviews)).catch(() => {});
+  };
 
   const canReview = user.permissions.includes("review_feedback");
   const logout = async () => {
@@ -68,6 +82,11 @@ export default function App() {
           <button className={page === "documents" ? "active" : ""} onClick={() => setPage("documents")}>
             Documents
           </button>
+          {accessEnabled && (
+            <button className={page === "access" ? "active" : ""} onClick={() => setPage("access")}>
+              Access{pendingReviews > 0 && <span className="count" title="requests waiting for you">{pendingReviews}</span>}
+            </button>
+          )}
           {canAudit && (
             <button className={page === "admin" ? "active" : ""} onClick={() => setPage("admin")}>
               Security &amp; Audit
@@ -92,16 +111,22 @@ export default function App() {
               {user.departments.map((d) => (
                 <DeptBadge key={d} dept={d} />
               ))}
+              {(user.grants ?? []).map((g) => (
+                <span key={g.department} className="badge temp" title={`temporary access up to ${g.classification}`}>
+                  {g.department} ⏱
+                </span>
+              ))}
             </div>
           </div>
           <button className="ghost" onClick={logout}>Sign out</button>
         </div>
       </header>
       <main className="content">
-        {page === "chat" && <Chat user={user} />}
+        {page === "chat" && <Chat user={user} onRequestAccess={accessEnabled ? () => setPage("access") : undefined} />}
         {page === "documents" && <Documents user={user} />}
         {page === "admin" && canAudit && <Admin />}
         {page === "feedback" && canReview && <Feedback />}
+        {page === "access" && accessEnabled && <Access onChange={refreshAccess} />}
       </main>
     </div>
   );

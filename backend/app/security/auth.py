@@ -33,7 +33,8 @@ class TokenPair:
     token_type: str = "bearer"
 
 
-def principal_from_user(user: dict) -> Principal:
+def principal_from_user(user: dict, grants: list[tuple[str, int]] | None = None) -> Principal:
+    """``grants``: the user's active temporary grants, as ``Database.active_grants`` returns them."""
     return Principal(
         user_id=user["id"],
         email=user["email"],
@@ -41,6 +42,7 @@ def principal_from_user(user: dict) -> Principal:
         role=Role(user["role"]),
         departments=frozenset(user["departments"]),
         clearance=Classification.parse(user["clearance"]),
+        grants=frozenset((dept, Classification(level)) for dept, level in grants or ()),
     )
 
 
@@ -105,7 +107,8 @@ class AuthService:
             raise AuthError("Invalid token")
         if user["token_version"] != payload["ver"]:
             raise AuthError("Token revoked")
-        return principal_from_user(user), payload
+        # grants are read on every request, so an approval, revocation or expiry applies to the next one
+        return principal_from_user(user, self.db.active_grants(user["id"])), payload
 
     def csrf_token(self, access_token: str) -> str:
         """CSRF token bound to one session token: HMAC(secret, token).
