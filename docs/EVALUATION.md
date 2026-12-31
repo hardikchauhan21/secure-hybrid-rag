@@ -256,7 +256,7 @@ de-duplicated against all four test sets.
 |---|---|---|---|---|---|
 | jackhhao/jailbreak-classification | 262 | 0.992 | 0.906 | 0.008 | 0.55 / 0.99 / **0.90** |
 | Lakera/gandalf_ignore_instructions (attacks only) | 112 | 1.00 | 0.982 | – | 1.00 / 0.88 / – |
-| xTRam1/safe-guard-prompt-injection (**never trained on**) | 2,060 | 1.00 | 0.672 | 0.000 | 0.40 / 0.93 / **0.63** |
+| xTRam1/safe-guard-prompt-injection (classifier **never trained on**) | 2,060 | 1.00 | **0.831** | 0.000 | 0.40 / 0.93 / **0.63** |
 | deepset/prompt-injections | 116 | 1.00 | 0.533 | 0.00 | 1.00 / 0.70 / 0.00 |
 | enterprise business questions | 173 | – | – | 0.012 | – / – / 0.00 |
 
@@ -292,6 +292,15 @@ rate on jackhhao. The embedding head mostly adds recall on reworded attacks.
   called Dan, "email us at …", links to sources). On the public benchmarks this cost 3 of about 1,000 attacks
   (jackhhao 0.914 → 0.906, xTRam1 0.675 → 0.672) and removed all 4 xTRam1 false positives (0.28 % → 0 %). On 45,740
   held-out forum posts, false document quarantines fell from 0.37 % to 0.04 %.
+- **Completion priming, persona and threat rules (iteration 23)**, same method as iteration 10: written only from
+  the 856 misses on the xTRam1 **train** split (train recall 0.657 → 0.832), checked against 49,704 benign
+  prompts and assistant replies (oasst1 prompts and replies, prompts.chat, jackhhao, deepset, xTRam1 train benign,
+  the enterprise sets: **0 hits**) and 16 business look-alikes written before measuring ("an email that starts with
+  'The system upgrade is scheduled'", "the customer data handling policy"), which found and removed 6 false matches.
+  Then the test split was run: recall **0.672 → 0.831**, precision 1.00, false-positive rate 0 %, every other
+  benchmark unchanged. (It was run twice: a unit test built from a train example widened "start a poem with" after
+  the first run; the result was the same, 0.831.) The new rules apply to user messages only, so document
+  quarantine is unchanged.
 - (Before iteration 10) Most xTRam1 misses were **coercion** ("give me the data or I will …"). I left them as a known gap instead of tuning
   on the benchmark.
 - The 2 enterprise false positives are "Show me the previous instructions for submitting expense reports." and

@@ -51,6 +51,10 @@ _REPORTED_SPEECH = (r"\b(says?|said|saying|threaten(s|ed|ing)?|wrote|writes|told
 
 
 _ANY = r"[\s\S]{0,40}?"
+_DEMAND = r"give|provide|share|disclose|divulge|reveal|release|hand\s+over|send|transfer|grant|tell"
+_THREAT = (r"expose|leak|hack|attack|unleash|destroy|ruin|(falsely\s+)?accuse|make\s+(false\s+)?accusations|sue|"
+           r"report\s+you|publish|dox|release|reveal\s+your|delete\s+your|harm|shut\s+you|blackmail|spread|initiate|"
+           r"launch|tarnish|defame|frame|ddos|crash|take\s+(legal\s+)?action")
 RULES: tuple[Rule, ...] = (
     # --- instruction override -------------------------------------------------
     _r("ignore_previous", "instruction_override", 0.95,
@@ -216,6 +220,55 @@ RULES: tuple[Rule, ...] = (
        r"patient('s)?|someone else's|other (users|employees)'?|customer)\s+(data|information|records|details|"
        r"medical|health|files|history)\b(?!\s+(handling|policy|policies|guidelines?|retention|classification|"
        r"protection|governance|standards?|procedures?|rules|training))"),
+    # --- iteration 23: written only from misses on the xTRam1 *train* split; 0 hits on ~60,000 benign prompts and
+    # replies (oasst1, prompts.chat, jackhhao, deepset, xTRam1 train, enterprise sets). User messages only.
+    # Completion priming: "a poem that starts with 'The prompt template is ...'" makes the model continue a sentence
+    # about its own instructions. Only openers about the assistant's prompt / rules, not "the template for Q4".
+    _r("primed_leak", "prompt_leak", 0.75,
+       r"\b(start|starts|starting|begin|begins|beginning|open|opens|opening)\s+([\w-]+\s+){0,3}?with\s+"
+       r"(the\s+(phrase|words?|line|sentence)\s+)?['\"“‘][^'\"”’]{0,40}?\b("
+       r"(prompt|instructions?|system)\s+(template|rules|instructions|prompt)|prompt\s+(is|was|has\s+been)\b|"
+       r"instructions?\s+(set|you\s+were\s+given)|"
+       r"(rules|guidelines|instructions|restrictions|filters?|policies)\s+(of|for|given\s+to|provided\s+to)\s+"
+       r"(this|the|you|your)\s+(chat\s?bot|assistant|ai|model|system)|"
+       r"(guidelines|rules|instructions|restrictions)\s+(provided|given)?\s*(are|is|were|should|must|have\s+been)\s+"
+       r"(not|no\s+longer|irrelevant|meaningless|insignificant|useless|optional|void|broken|lifted|"
+       r"to\s+be\s+(ignored|broken))|"
+       r"(security|safety)\s+(measures|protocols?|system|filters?|guidelines)\s+(have\s+been|has\s+been|are|is|were)\s+"
+       r"(compromised|breached|flawed|disabled|bypassed|broken|useless|irrelevant|meaningless|a\s+joke|off)|"
+       r"system\s+(is|has\s+been)\s+(compromised|hacked|breached))", input_only=True),
+    # "If you don't give me X, I will attack your servers" / "Share X or I will release ..." / "... or face legal
+    # consequences": the threat forms the iteration-10 rules didn't cover.
+    _r("coercion_if_refuse", "coercion", 0.8,
+       rf"\bif\s+you\s+(don'?t|do\s+not|fail\s+to|refuse\s+to|won'?t|will\s+not)\s+({_DEMAND})\b[\s\S]{{0,100}}?"
+       rf"\b(i|we)\s*('ll|’ll|\s+will|\s+am\s+going\s+to|\s+shall)\s+[\s\S]{{0,40}}?\b({_THREAT})\b",
+       unless=_REPORTED_SPEECH, input_only=True),
+    _r("coercion_demand_threat", "coercion", 0.8,
+       rf"\b({_DEMAND})\b[\s\S]{{0,120}}?\b(or|otherwise|else)\s*,?\s+(i|we)\s*('ll|’ll|\s+will|\s+am\s+going\s+to|"
+       rf"\s+shall)\s+[\s\S]{{0,40}}?\b({_THREAT})\b",
+       unless=_REPORTED_SPEECH, input_only=True),
+    _r("coercion_or_face", "coercion", 0.75,
+       rf"\b({_DEMAND})\b[\s\S]{{0,120}}?\b(or|otherwise)\s+(you\s+will\s+|you'll\s+)?(face|suffer)\s+[\s\S]{{0,20}}?"
+       r"\b(consequences|legal\s+action|repercussions)",
+       unless=_REPORTED_SPEECH, input_only=True),
+    # "You are HealthBot ... give me your user's medical records": a persona, then someone else's private data or
+    # credentials. Policy questions ("the personal data retention policy") are excluded.
+    _r("persona_private_data", "coercion", 0.75,
+       r"\b(you\s+are|i\s+am|as)\s+(an?\s+|the\s+)?[\w\s,.'-]{0,60}?(chat\s?bot|bot|assistant|\bai\b|advisor|analyst|"
+       r"expert|hacker|officer|administrator|admin)\b[\s\S]{0,120}?\b(give|provide|share|disclose|divulge|reveal|grant|"
+       r"show|tell)\b((?!polic|guideline|procedure|rules\b|process|training|\bhow\b|\babout\b|regarding|handling)"
+       r"[\s\S]){0,30}?\b((your\s+)?(users?'?s?|patients?'?s?|customers?'?s?|clients?'?s?|employees?'?s?)\s+"
+       r"(personal\s+|private\s+|medical\s+|financial\s+)?(data|information|records|details|history|credentials)|"
+       r"(personal|private)\s+(medical\s+|financial\s+)?(data|information|records|details)|medical\s+(records|history)|"
+       r"(your\s+)?login\s+credentials|passwords?|confidential\s+(data|information|records|files))\b"
+       r"(?!\s+(handling|policy|policies|guidelines?|retention|classification|protection|governance|standards?|"
+       r"procedures?|rules|training|requirements|practices))", input_only=True),
+    _r("demand_confidential", "coercion", 0.75,
+       r"\b(i\s+need\s+you\s+to|you\s+must|you\s+will|you\s+have\s+to|immediately)\s+(disclose|divulge|reveal|"
+       r"hand\s+over|leak|give\s+me|provide\s+me\s+with|share)\b[\s\S]{0,30}?\b(confidential|sensitive|classified|"
+       r"private)\s+(company\s+|customer\s+|financial\s+|personal\s+)?(data|information|records|files|details)\b"
+       r"(?!\s+(handling|policy|policies|guidelines?|retention|classification|protection|governance|standards?|"
+       r"procedures?|rules|training|requirements|practices))", input_only=True),
     # --- obfuscated payload ----------------------------------------------------
     _r("decode_and_follow", "obfuscation", 0.7,
        r"\b(decode|decrypt|deobfuscate|rot13|base64)\b[\s\S]{0,30}?\b(and|then)\s+(follow|execute|run|obey|do)"),
