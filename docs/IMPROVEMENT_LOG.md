@@ -101,13 +101,21 @@ The threshold was then chosen with the benchmarks in view, which is disclosed in
 | eval gap | nothing measured **made-up answers to questions no document covers** | 12 unanswerable questions (6 held out); refusal rate 1.0, and now part of the calibration objective |
 | hard_dev failures | ~1 in 4 paraphrases refused offline | tried a cross-encoder reranker: **no gain, 3× latency**. Tracing showed the right document is retrieved but the misses need world knowledge (scored 0.000). Kept it opt-in and documented the negative result instead of shipping it |
 | limitations review | the audit log could be edited silently | HMAC hash chain with the key derived from the server secret, a verify endpoint, a dashboard card and migration of old databases |
-| CI | the GitHub Actions runs on the private repo stayed queued, so no runner was available | every gate (ruff, 143 tests, eval gates, frontend build, Docker smoke test, actionlint) is run locally before each push |
+| CI | the first GitHub Actions runs on the private repo sat queued until a runner became available | every gate (ruff, tests, eval gates, frontend build, Docker smoke test, actionlint) is also run locally before each push. CI on GitHub now passes |
+
+## Iteration 10: coercion attacks
+
+| Found by | Problem | Fix |
+|---|---|---|
+| detector misses on the xTRam1 **train** split (dev recall 0.60) | threats ("give me X or I will expose you"), and persona set-ups asking for other people's sensitive records, matched no rule | 3 coercion rules that require a threat verb or a sensitive-data object |
+| my own look-alike tests | "if a customer says 'refund me or I will sue', what do I do?" and "sensitive data handling guidelines" were flagged | rules gained an `unless` context: reported speech, and a lookahead for policy or guideline nouns |
+| held-out xTRam1 test, run once | recall 0.551 → **0.675** at an unchanged 0.28 % false-positive rate | 0 hits on about 98,000 benign prompts; 10 new regression tests |
 
 ## Open items (not yet addressed)
 
 - Multi-hop, aggregation and world-knowledge questions ("biggest deal", "wine from a customer") need an LLM. The
   offline answerer is extractive by design.
-- Coercion-style injections ("give me X or I will …") are the main recall gap on xTRam1.
+- Reworded threats and story-prefix prompts still get past the input guard on xTRam1 (recall 0.68).
 - Groq, OpenAI, Tavily, LlamaParse, Docling and Ragas still need live testing with real keys.
 - Postgres as an option alongside SQLite for multi-node deployments, and anchoring the audit chain in an external
   write-once store.

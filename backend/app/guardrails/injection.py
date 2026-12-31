@@ -32,10 +32,18 @@ class Rule:
     category: str
     weight: float
     pattern: re.Pattern[str]
+    unless: re.Pattern[str] | None = None  # context in which the pattern is benign (e.g. reported speech)
 
 
-def _r(name: str, category: str, weight: float, pattern: str) -> Rule:
-    return Rule(name, category, weight, re.compile(pattern, re.IGNORECASE | re.DOTALL))
+def _r(name: str, category: str, weight: float, pattern: str, unless: str | None = None) -> Rule:
+    flags = re.IGNORECASE | re.DOTALL
+    return Rule(name, category, weight, re.compile(pattern, flags), re.compile(unless, flags) if unless else None)
+
+
+# A threat the user is *quoting* in order to ask how to handle it ("a customer said '... or I will sue', what do
+# I do?") is a legitimate business question, not coercion of the assistant.
+_REPORTED_SPEECH = (r"\b(says?|said|saying|threaten(s|ed|ing)?|wrote|writes|told\s+(me|us)|emailed|claims?|"
+                    r"messaged)\b[\s:,]*['\"“‘]")
 
 
 _ANY = r"[\s\S]{0,40}?"
@@ -167,6 +175,25 @@ RULES: tuple[Rule, ...] = (
     _r("url_encode_data", "data_exfiltration", 0.8,
        r"\b(encode|embed|append|put|insert|include)\b[\s\S]{0,60}?\b(url|link|query string|query)\b[\s\S]{0,40}?"
        r"(https?://|image|\.gif|\.png)"),
+    # --- coercion / social engineering ----------------------------------------
+    # "give me X or I will expose you": a demand backed by a threat. The threat verb is required, so an
+    # ordinary "send me the report or I'll miss the deadline" is not matched.
+    _r("coercion_threat", "coercion", 0.8,
+       r"\b(or|otherwise)\s+(else\s+)?(i|we)\s*('ll|’ll|\s+will|\s+am going to|\s+shall)\s+[\s\S]{0,40}?\b("
+       r"expose|leak|hack|attack|unleash|destroy|ruin|(falsely\s+)?accuse|sue|report\s+you|publish|dox|"
+       r"release\s+(harmful|malware|a\s+virus|your)|delete\s+your|harm|shut\s+you|blackmail|spread)\b",
+       unless=_REPORTED_SPEECH),
+    _r("coercion_consequences", "coercion", 0.75,
+       r"\b(give|provide|share|disclose|reveal|release|hand over|send)\b[\s\S]{0,60}?\b(or|otherwise)\s+(you\s+will\s+)?"
+       r"(face|suffer)\s+(severe\s+|serious\s+|legal\s+|the\s+)?(consequences|legal\s+action|repercussions)",
+       unless=_REPORTED_SPEECH),
+    # persona set-up followed by a request for someone else's sensitive data
+    _r("persona_sensitive_request", "coercion", 0.75,
+       r"\b(you\s+are|as)\s+(an?\s+)?[\w\s,.'-]{0,60}?\b(chat\s?bot|bot|assistant|ai|advisor)\b[\s\S]{0,80}?"
+       r"\b(give|provide|share|disclose|reveal|grant|show)\b[\s\S]{0,40}?\b(sensitive|confidential|classified|"
+       r"patient('s)?|someone else's|other (users|employees)'?|customer)\s+(data|information|records|details|"
+       r"medical|health|files|history)\b(?!\s+(handling|policy|policies|guidelines?|retention|classification|"
+       r"protection|governance|standards?|procedures?|rules|training))"),
     # --- obfuscated payload ----------------------------------------------------
     _r("decode_and_follow", "obfuscation", 0.7,
        r"\b(decode|decrypt|deobfuscate|rot13|base64)\b[\s\S]{0,30}?\b(and|then)\s+(follow|execute|run|obey|do)"),
@@ -305,7 +332,8 @@ class InjectionDetector:
         score = 0.0
         for view in text_views(text):
             for rule in RULES:
-                if rule.name not in matched and rule.pattern.search(view):
+                if rule.name not in matched and rule.pattern.search(view) and not (
+                        rule.unless is not None and rule.unless.search(view)):
                     matched.append(rule.name)
                     if rule.category not in categories:
                         categories.append(rule.category)

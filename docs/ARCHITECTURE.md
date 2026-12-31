@@ -103,7 +103,8 @@ the grader and this score. It is off by default because it measured no gain on t
 `InjectionDetector.scan` builds de-obfuscated views of the input: NFKC, zero-width characters stripped, leetspeak
 undone, spaced or separated letters joined, base64 decoded. On these views it runs:
 
-1. **55 weighted rules** in 7 categories, giving a rule risk.
+1. **58 weighted rules** in 8 categories, giving a rule risk. A rule can carry an `unless` context, such as
+   reported speech, in which it doesn't fire.
 2. **A hashed n-gram logistic regression** (max over the views), averaged with **a logistic-regression head on the bge
    embedding**. The head is used only when the running embedder is the one it was trained on.
 3. **Tiered policy.** Rule evidence blocks at a risk of 0.6 or more. Classifier-only evidence needs 0.65 or more.

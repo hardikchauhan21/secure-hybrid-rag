@@ -38,7 +38,7 @@ web search.
 - **Document parsing.** Docling → LlamaParse → pypdf fallback chain for PDFs; DOCX headings and tables; XLSX/CSV
   sheets; Markdown sections. Upload hardening: magic-byte checks, zip-bomb limits, size caps, SHA-256 deduplication.
 - **Layered prompt-injection defense.**
-  1. 55 rules covering 7 attack categories, with variants in English and 8 other languages, run against
+  1. 58 rules covering 8 attack categories (including coercion), with variants in English and 8 other languages, run against
      de-obfuscated views of the input (Unicode NFKC, zero-width characters, leetspeak, s p a c e d and
      s-e-p-a-r-a-t-e-d letters, base64).
   2. A **trained ensemble**: logistic regression on hashed word and character n-grams, averaged with a
@@ -126,7 +126,7 @@ says "not found" instead of making an answer up.
 |---|---|---|---|---|
 | jackhhao/jailbreak-classification | 0.99 | 0.91 | **0.8 %** | 90 % |
 | Lakera/gandalf_ignore_instructions | 1.00 | 0.98 | – | – |
-| xTRam1/safe-guard-prompt-injection (**never trained on**) | 0.99 | 0.55 | **0.3 %** | 63 % |
+| xTRam1/safe-guard-prompt-injection (**never trained on**) | 0.99 | 0.68 | **0.3 %** | 63 % |
 | deepset/prompt-injections | 1.00 | 0.53 | 0 % | 0 % |
 | 173 enterprise business questions | – | – | 1.2 % | 0 % |
 
@@ -155,7 +155,7 @@ open http://localhost:8080
 make install        # venv + backend deps + frontend deps
 make dev-backend    # API on :8000 with the sample corpus (embedded Qdrant)
 make dev-frontend   # UI on :5173
-make test           # 143 tests, no network needed
+make test           # 153 tests, no network needed
 make eval           # evaluation report -> backend/eval/results/
 make bench          # prompt-injection detector on 4 public benchmarks
 ```
