@@ -82,11 +82,10 @@ jobs:
         run: docker compose build
       - name: Start stack and smoke-test
         run: |
-          docker compose up -d
-          for i in $(seq 1 60); do
-            curl -fsS http://localhost:8000/ready && break
-            sleep 5
-          done
+          # --wait blocks until every service passes its healthcheck (nginx included), so the
+          # checks below can't race a container that is still starting
+          docker compose up -d --wait --wait-timeout 300
+          curl -fsS http://localhost:8000/ready
           TOKEN=$(curl -fsS -X POST localhost:8000/api/auth/login -H 'content-type: application/json' \
             -d '{"email":"carol@helix.example","password":"demo1234"}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["access_token"])')
           curl -fsS -X POST localhost:8000/api/chat -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' \
