@@ -331,6 +331,15 @@ def generate(out: Path) -> list[dict]:
             ["Finance", 2700000, 15, 38000],
             ["Legal", 1900000, 9, 30000],
         ],
+        "H1 Actuals": [
+            ["Department", "Spent H1"],
+            ["Engineering", 8900000],
+            ["Sales", 6300000],
+            ["Marketing", 2900000],
+            ["HR", 1400000],
+            ["Finance", 1250000],
+            ["Legal", 1050000],
+        ],
         "Assumptions": [
             ["Assumption", "Value"],
             ["Revenue growth FY2027", "21%"],

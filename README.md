@@ -95,11 +95,12 @@ live web search.
   the user isn't allowed to read and a gap in the documents. A reviewed item can be exported as a **regression case**
   that `scripts/evaluate.py --cases` runs as the same user. [docs/FEEDBACK.md](docs/FEEDBACK.md)
 - **Exact calculations over spreadsheets.** "Which deal is the biggest?", "total travel budget for Sales and
-  Marketing", "Which deal closes last?", "pipeline per owner", "deals closing in Q4 2026": the copilot plans the
+  Marketing", "Which deal closes last?", "pipeline by owner and stage", "deals closing this month", "budget per head",
+  "what share of the budget has been spent in H1" (two sheets joined on *Department*): the copilot plans the
   calculation from the question (operation, column, row and date filters, grouping) and runs it over **every row**
   of the sheet, then answers with the result and the rows behind it. No code is generated or executed, tables are
-  only read for documents the user may retrieve, and ambiguous plans are declined. **23 / 23** aggregate questions
-  and 6 / 6 denial probes.
+  only read for documents the user may retrieve, and ambiguous plans are declined. **35 / 35** aggregate questions
+  and 8 / 8 denial probes.
 - **Document parsing.** Docling → LlamaParse → pypdf fallback chain for PDFs; DOCX headings and tables; XLSX/CSV
   sheets; Markdown sections. Upload hardening: magic-byte checks, zip-bomb limits, size caps, SHA-256 deduplication.
 - **Scanned PDFs (OCR) in the default image.** Pages with no usable text layer are rendered with pypdfium2 and read
@@ -201,7 +202,7 @@ every time. A free 1.5B local LLM, with its answers verified, raises them to 0.7
 
 Questions whose answer is in no document (6 dev, 6 held-out test) are refused **100 %** of the time, so the system
 says "not found" instead of making an answer up. Aggregate questions about spreadsheets (`calc_dev` / held-out
-`calc_test`, 9 each including 2 denial probes) score **9 / 9 and 9 / 9**
+`calc_test`: 20 and 23 questions, 4 denial probes each) score **20 / 20 and 23 / 23**
 ([details](docs/EVALUATION.md#table-calculations)).
 
 **Prompt-injection detector, full production policy, on public held-out benchmarks** (`make bench`):
@@ -249,7 +250,7 @@ refused. Setup for your own identity provider: [docs/SSO.md](docs/SSO.md).
 make install        # venv + backend deps + frontend deps
 make dev-backend    # API on :8000 with the sample corpus (embedded Qdrant)
 make dev-frontend   # UI on :5173
-make test           # 519 tests, no network needed
+make test           # 532 tests, no network needed
 make eval           # evaluation report -> backend/eval/results/
 make bench          # prompt-injection detector on 4 public benchmarks
 ```

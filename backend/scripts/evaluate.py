@@ -32,6 +32,7 @@ import json
 import statistics
 import sys
 import time
+from datetime import date
 from pathlib import Path
 
 BACKEND = Path(__file__).resolve().parent.parent
@@ -188,6 +189,7 @@ def write_report(out_dir: Path, embedder: str, splits: dict[str, dict], guard: d
 
 
 SPLITS = ("dev", "test", "hard_dev", "hard_test", "calc_dev", "calc_test")
+EVAL_TODAY = date(2026, 12, 1)  # the day relative dates in the golden set are read from
 
 
 def main() -> None:
@@ -212,6 +214,8 @@ def main() -> None:
                         translation=False,  # English pipeline as measured; other languages: evaluate_multilingual
                         log_level="WARNING")
     services = build_services(settings)
+    if services.agent.calculator is not None:  # "this month", "next quarter": the same answers on any day
+        services.agent.calculator.today = lambda: EVAL_TODAY
     if not (DEFAULT_OUT / "manifest.json").exists():
         generate(DEFAULT_OUT)
     ingest_manifest(services, DEFAULT_OUT)

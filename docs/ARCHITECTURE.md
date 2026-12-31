@@ -142,8 +142,11 @@ extraction can't do it, and in the live test a 1.5B LLM named the wrong deal. So
    The adjective decides over the nouns "maximum" / "minimum", which are often part of a column name: "highest
    band minimum" is the max of *Band Minimum*. "at least" and "what does X mean" don't count. **Dates:** "last",
    "latest", "most recent", "first", "earliest", "soonest", "next" order rows by a date column the question names
-   ("closes" → *Expected Close*); "last quarter" and "first name" don't count. **Groups:** "per owner", "by
-   stage", "for each department" group by a text column; "owned by Sam Ortiz" is a filter, not a grouping.
+   ("closes" → *Expected Close*); "last quarter", "next 30 days" and "first name" don't count. **Groups:** "per
+   owner", "by stage", "for each department" group by a text column, and "by owner and stage" or "each owner …
+   per stage" by two; "owned by Sam Ortiz" is a filter, not a grouping. **Ratios:** "budget per head", "travel
+   budget per employee" (when the word after "per" names a number column, not a text one), "what share of the
+   total budget is travel", "H1 spend as a share of the total budget".
 2. **Is it about a table?** The most relevant graded chunk must come from a sheet. Otherwise "What is the maximum
    discount?" would compute the biggest deal in a sheet that happened to be retrieved. A sheet within 0.05 of a
    prose passage still answers, but only when the question names its columns (a grouping or a date).
@@ -154,13 +157,24 @@ extraction can't do it, and in the live test a 1.5B LLM named the wrong deal. So
    pairs it with its column ("the Pipeline stage"). "How many people" adds up a count-like column (*Headcount*);
    "how many deals" counts rows. **Date filters** ("closing in December", "close before 2027", "due in Q1 2027",
    "by December 2026") apply to the date column named just before them; "the Q4 2026 pipeline" names the table
-   and filters nothing. Dates are read as ISO, Excel date-times, "11/20/2026" and "20 Nov 2026". A tie between
+   and filters nothing. **Relative dates** ("this month", "next quarter", "last year", "this week", "in the next
+   30 days", "in the last 90 days") are read from today's date, and the answer says which range that was ("this
+   month (December 2026)"). Dates are read as ISO, Excel date-times, "11/20/2026" and "20 Nov 2026". A tie between
    columns or tables is declined, and so is a table the question doesn't point at (no column, value or table
-   word in common), a sum of percentages, or "how much … staff" (an amount, never a head count). The normal path
-   answers instead.
+   word in common), a sum of percentages, or "how much … staff" (an amount, never a head count). A row name alone
+   never picks a column the question doesn't name: "how much are we planning to spend on engineering" doesn't sum
+   *Spent H1* just because a row says Engineering. The normal path answers instead.
 5. **Groups:** one line per group, largest first, with an overall total ("Sam Ortiz: $2,180,000 (2 rows); Dave
    Sales: $2,050,000 (2 rows). Overall: $4,230,000"). When every group is a single row and the question asked for
    an aggregate ("average headcount per department"), the plain aggregate is returned; without one, a listing.
+   Two grouping columns give one line per pair ("Dave Sales, Commit: $2,050,000 (2 rows)").
+6. **Ratios:** the numerator and denominator are the number columns the two phrases name best, across every
+   readable sheet; a tie, a percentage column or the same column twice is declined. In one sheet the rows pair up
+   directly; across two sheets they are **joined on a text column whose values both share** (*Department* in
+   *Department Budgets* and *H1 Actuals*: at least two values, and half of the smaller sheet), and a pair of sheets
+   that doesn't join is declined. The answer lists each key's ratio and an overall figure that divides the totals
+   (not an average of ratios), with both totals shown: "Overall: 48.9% (21,800,000 / 44,600,000)". A share that
+   can't be computed is declined; it is never answered with a plain total instead.
 4. **Run** over every stored row, then answer with the result, the rows behind it and a citation of the sheet.
 
 Ingestion stores each table's cells in SQLite (`doc_tables`) next to the indexed text. A table is read only for a

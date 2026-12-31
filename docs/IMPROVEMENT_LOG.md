@@ -354,6 +354,17 @@ Docker stack.
 | false-alarm scan | a warning on a correct answer erodes trust | 0 rule notices over all 120 document pairs of the demo corpus; table descriptions and short fragments never reach the judge (13 candidates → 4); the 7B judge flags none |
 | held-out test (36 pairs, run once) | – | rules 13 / 18 caught, rules + 7B judge 17 / 18, 0 false alarms either way (figures only: 1 / 18) |
 
+## Iteration 27: relative dates, two groups, ratios across sheets
+
+| Found by | Problem | Fix |
+|---|---|---|
+| open item | "deals closing this month", "next quarter", "in the next 30 days" weren't calculated | relative ranges read from today's date and shown in the answer ("this month (December 2026)"); "next/last" before a period no longer orders by date |
+| open item | "by owner and stage" grouped by owner only | up to two grouping columns, one line per pair |
+| open item | "budget per head", "what share of the budget is travel" fell through to a sentence | one number column over another, in one sheet or two sheets joined on a shared text column; overall figure divides the totals |
+| eval (hard_test t05) | the new *H1 Actuals* sheet made "planning to spend on engineering" sum *Spent H1* | a row name alone never picks an unnamed column |
+| unit test | an uncomputable share fell back to a plain total | a share is computed or declined |
+| held-out test (7 new, run once) | – | 6 / 6 answered and the denial refused, with both embedders; other splits unchanged |
+
 ## Open items (not yet addressed)
 
 
@@ -364,7 +375,8 @@ Docker stack.
   enterprise standard), and personas or threats worded in ways the rules don't cover; deepset recall is 0.53.
 - Groq, OpenAI, Tavily and LlamaParse still need live testing with real API keys (the free local LLM, Docling, OCR and
   Ragas have been run live).
-- Table calculations: cross-sheet formulas ("budget per head"), relative dates ("this month") and multi-level grouping.
+- Table calculations: formulas beyond one column over another, "overdue" against today, three or more grouping
+  columns.
 - Offline refusals at scale: without the cross-encoder judge (a 1.5B LLM doesn't help), large on-topic corpora
   produce loosely related answers. Generic questions ("What is the 401(k) match?") can lose the company's passage among hundreds of similar
   public ones.

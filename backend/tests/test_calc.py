@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.agent.calc import TableCalculator, detect_operation, format_number, parse_number
+from app.agent.calc import TableCalculator, detect_operation, detect_ratio, format_number, parse_number
 from app.agent.components import NOT_FOUND_ANSWER
 from app.retrieval.vectorstore import RetrievedChunk
 from app.security.rbac import Classification, Principal, Role
@@ -291,3 +291,102 @@ def test_a_sheet_just_behind_prose_answers_only_when_its_columns_are_named():
     assert calc.answer("How many deals are there?", [prose, sheet], SALES_USER) is None
     far = _chunk(PIPELINE, relevance=0.3)
     assert calc.answer("How many deals does each owner have?", [prose, far], SALES_USER) is None
+
+
+# ----------------------------------------------------------------------------- relative dates, two groups, ratios
+H1 = {
+    "doc_id": "d-budget", "sheet": "H1 Actuals", "title": "FY2027 Budget", "filename": "fy2027_budget.xlsx",
+    "department": "finance", "classification": "confidential",
+    "header": ["Department", "Spent H1"],
+    "rows": [["Engineering", "8,900,000"], ["Sales", "6,300,000"], ["Marketing", "2,900,000"], ["HR", "1,400,000"]],
+}
+
+
+def _all(today=date(2026, 12, 1)) -> TableCalculator:
+    tables = (PIPELINE, BUDGET, H1)
+    return TableCalculator(lambda ids: [t for t in tables if t["doc_id"] in ids], today=lambda: today)
+
+
+@pytest.mark.parametrize(("question", "today", "expected", "absent"), [
+    ("How many deals close this month?", date(2026, 12, 1), ["2 deals", "Globex Health", "Initech", "December 2026"],
+     ["Acme"]),
+    ("How many deals close this month?", date(2026, 11, 5), ["1 deal", "Acme Retail"], ["Globex"]),
+    ("What is the total value of deals closing next quarter?", date(2026, 12, 1), ["$1,750,000", "Q1 2027"], []),
+    ("What is the total value of deals closing this quarter?", date(2026, 12, 1), ["$2,480,000", "Q4 2026"], []),
+    ("How many deals close in the next 30 days?", date(2026, 12, 1), ["2 deals", "2026-12-01 to 2026-12-31"],
+     ["Acme"]),
+    ("How many deals closed in the last 30 days?", date(2026, 12, 1), ["1 deal", "Acme Retail"], ["Initech"]),
+    ("What is the total value of deals closing next year?", date(2026, 12, 1), ["$1,750,000", "(2027)"], []),
+])
+def test_relative_dates_are_read_from_today(question, today, expected, absent):
+    result = _all(today).answer(question, [_chunk(PIPELINE)], SALES_USER)
+    assert result is not None, question
+    for text in expected:
+        assert text in result.answer, (text, result.answer)
+    for text in absent:
+        assert text not in result.answer
+
+
+def test_next_and_last_periods_are_not_date_orderings():
+    assert detect_date_operation("Which deal closes next?") == "next"
+    assert detect_date_operation("deals closing next quarter") is None
+    assert detect_date_operation("deals closed in the last 30 days") is None
+    assert detect_date_operation("Which deal closed last?") == "latest"
+
+
+def test_group_by_two_columns():
+    assert group_phrases("deal value by owner and stage") == ["owner", "stage"]
+    owner, stage = group_phrases("How many deals does each owner have per stage?")
+    assert owner.startswith("owner") and stage == "stage"
+    result = _all().answer("What is the deal value by owner and stage?", [_chunk(PIPELINE)], SALES_USER)
+    assert result.group_by == "Owner and Stage"
+    assert "Dave Sales, Commit: $2,050,000 (2 rows)" in result.answer
+    assert "Sam Ortiz, Best Case: $430,000" in result.answer and "Overall: $4,230,000" in result.answer
+    counted = _all().answer("How many deals does each owner have per stage?", [_chunk(PIPELINE)], SALES_USER)
+    assert "Dave Sales, Commit: 2 (Acme Retail, Globex Health)" in counted.answer
+
+
+def test_ratio_in_one_sheet():
+    assert detect_ratio("What is the budget per head?").kind == "per"
+    result = _all().answer("What is the budget per head for each department?", [_chunk(BUDGET)], FINANCE_USER)
+    assert result.op == "ratio" and result.column == "Total Budget / Headcount"
+    # 18.5M / 142, and the overall figure is the totals divided, not an average of the ratios
+    assert "Engineering 130,281.69" in result.answer and "Overall: 143,369.18 (40,000,000 / 279)" in result.answer
+    one = _all().answer("What is the travel budget per employee in Sales?", [_chunk(BUDGET)], FINANCE_USER)
+    assert "Travel Budget per Headcount where Department is Sales: 10,909.09 (960,000 / 88)" in one.answer
+    share = _all().answer("What share of the total budget is travel?", [_chunk(BUDGET)], FINANCE_USER)
+    assert share.op == "share" and "Sales 8.0%" in share.answer and "Overall: 4.1% (1,635,000 / 40,000,000)" in share.answer
+
+
+def test_ratio_across_sheets_joins_on_the_shared_column():
+    result = _all().answer("What share of the total budget has been spent in H1?", [_chunk(BUDGET)], FINANCE_USER)
+    assert result is not None and "'H1 Actuals' and 'Department Budgets'" in result.answer
+    assert "Engineering 48.1%" in result.answer and "Overall: 48.8% (19,500,000 / 40,000,000)" in result.answer
+    one = _all().answer("What is the H1 spend as a share of the total budget for HR?", [_chunk(BUDGET)],
+                        FINANCE_USER)
+    assert "where Department is HR: 45.2% (1,400,000 / 3,100,000)" in one.answer
+
+
+def test_ratio_is_declined_when_unclear_or_unreadable():
+    calc = _all()
+    # "per owner" is a grouping, not a division: the owner column holds names
+    grouped = calc.answer("What is the total pipeline per owner?", [_chunk(PIPELINE)], SALES_USER)
+    assert grouped.op == "sum" and grouped.group_by == "Owner"
+    # "budget" alone matches two number columns equally well in no sheet: nothing to divide by
+    assert detect_ratio("What share of the cost is overhead?") is not None
+    assert calc.answer("What share of the cost is overhead?", [_chunk(BUDGET)], FINANCE_USER) is None
+    # the sales user can't read the budget workbook: no ratio, no figures
+    assert calc.answer("What is the budget per head?", [_chunk(BUDGET)], SALES_USER) is None
+    # sheets that share no key values don't join
+    other = dict(H1, doc_id="d-other", sheet="Regions", header=["Region", "Spent H1"],
+                 rows=[["North", "1"], ["South", "2"]])
+    lonely = TableCalculator(lambda ids: [t for t in (BUDGET, other) if t["doc_id"] in ids])
+    assert lonely.answer("What share of the total budget has been spent in H1?",
+                         [_chunk(BUDGET), _chunk(other)], FINANCE_USER) is None
+
+
+def test_a_row_name_alone_does_not_pick_an_unnamed_column():
+    # "spend on engineering" names a row of 'H1 Actuals', not its only number column: left to the text answer
+    calc = TableCalculator(lambda ids: [H1])
+    assert calc.answer("How much are we planning to spend on engineering staff next year?", [_chunk(H1)],
+                       FINANCE_USER) is None

@@ -161,8 +161,26 @@ author after the dev questions and the first version of the code, not before it;
 first run ("each owner" lost to a prose passage by 0.01; "how much" was too broad), fixed without changing the
 questions. The 117 earlier questions give exactly the same per-question results as before.
 
-Not supported yet: formulas across sheets ("budget per head": Total Budget ÷ Headcount), relative dates ("deals
-closing this month") and multi-level grouping. These questions fall through to the normal answer path.
+**Relative dates, two groups and ratios** (iteration 27): 7 dev and 7 held-out questions, both sets written before
+the code, the held-out ones run once. The demo budget workbook gained an *H1 Actuals* sheet for questions across
+sheets. The golden set's "today" is fixed at 2026-12-01 (`EVAL_TODAY` in `scripts/evaluate.py`), so "this month"
+gives the same answer on any day.
+
+| | calc_dev (7 new) | **calc_test** (7 new, held out) |
+|---|---|---|
+| before | 1 / 6 answered (+1 denial) | 0 / 6 answered (+1 denial) |
+| after (bge and hash embedders) | 6 / 6, denial refused | **6 / 6**, denial refused |
+
+The held-out questions: "How many deals close in the next 30 days?", "total value of deals closing this quarter",
+"How many deals does each owner have per stage?", "travel budget per employee", "What percentage of the budget goes
+to travel?", "H1 spend as a share of the total budget for Engineering" (joins two sheets), and "budget per head"
+asked by an engineer (refused). The new sheet first broke the held-out `hard_test` question t05 ("How much are we
+planning to spend on engineering staff next year?"): the calculator summed *Spent H1* for Engineering because
+"engineering" names a row, though the question names no column. Fixed by requiring a named column or table, not a
+row alone; t05 is answered from the budget again, and every other split gives exactly the same per-question results.
+
+Not supported yet: formulas the question doesn't spell out as one column over another ("cost per hire" when no
+*Hires* column exists), "overdue" against today, and three or more grouping columns.
 
 ## Live test with a free local LLM
 
