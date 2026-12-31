@@ -400,6 +400,17 @@ on either, jackhhao / Lakera unchanged, and the same 2 enterprise false positive
 | assistant replies (24,083) | 5 replies that explain forgeries or ransomware matched | the new rules apply to user messages only, so document quarantine is unchanged |
 | test split, run once | xTRam1 recall 0.831 → **0.866**, deepset 0.533 → **0.600**, precision 1.00 on both | – |
 
+## Iteration 32: several API servers on one PostgreSQL database
+
+| Found by | Problem | Fix |
+|---|---|---|
+| open item | SQLite allows one server; replicas could share Qdrant and Redis but not users, chats or the audit log | `DATABASE_URL=postgresql://…`: a connection adapter accepts the existing SQLite-dialect SQL and translates it, so there is one set of queries |
+| design review | two servers appending to the hash-chained audit log at once would fork the chain | `BEGIN IMMEDIATE` becomes a transaction advisory lock; a test with 2 servers and 6 threads keeps one chain, and forks at row 2 without the lock |
+| full suite on PostgreSQL | 78 of 594 tests failed: an unqualified column in an upsert, SQLite's `IS NOT` (null-safe), `SUM(rating > 0)` over booleans | upsert column qualified, `IS DISTINCT FROM` in the adapter, `SUM(CASE …)`; 605 / 605 pass, and CI runs the suite on both databases |
+| design review | replicas starting together would each seed the demo users and the sample corpus | startup work under a lock; three servers started at once seed once |
+| live check, two servers | both created the Qdrant collection at once and the second crashed | an "already exists" collection is checked and used |
+| live check | token from A on B, conversation from B on A, upload on A answered on B, version on B, restore on A from the shared file, sign-out on A revokes on B, 60 concurrent chats: audit verifies on both | – |
+
 ## Open items (not yet addressed)
 
 
@@ -429,5 +440,4 @@ on either, jackhhao / Lakera unchanged, and the same 2 enterprise false positive
   replaced by redacted text.
 - Document sync: SharePoint, Google Drive and Confluence connectors (OAuth per tenant), and inheriting each file's own
   sharing permissions instead of path rules.
-- Postgres as an option alongside SQLite for multi-node deployments, and anchoring the audit chain in an external
-  write-once store.
+- Anchoring the audit chain in an external write-once store; a SQLite → PostgreSQL migration script.

@@ -139,6 +139,9 @@ live web search.
   - **Login protection:** scrypt password hashes and account lockout.
   - **Rate limits shared across replicas in Redis**, per user, per IP and per account. If Redis is unreachable they
     fall back to per-process limits instead of switching off.
+  - **Several API servers on one PostgreSQL** (`DATABASE_URL`): the whole test suite runs on both databases in CI,
+    the audit chain stays single-writer across servers, and two live servers were checked against each other
+    (sessions, uploads, versions, sign-out, concurrent load). [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)
   - **SSE streaming:** text is released only after the output guard passes.
   - **Tamper-evident audit log:** each row is HMAC-chained to the previous one, and a verify endpoint plus a dashboard
     card show whether any row was changed.
@@ -176,7 +179,7 @@ flowchart LR
         IG -- blocked --> RF[refuse]
     end
     RT <--> Q[(Qdrant\ndense + BM25)]
-    API --> DB[(SQLite\nusers · audit · chats)]
+    API --> DB[(SQLite or PostgreSQL\nusers · audit · chats)]
     ING[Ingestion\nDocling/LlamaParse/pypdf\nDOCX · XLSX · CSV · MD] --> Q
     GEN -. local / Groq / OpenAI / offline .-> LLM((LLM))
 ```

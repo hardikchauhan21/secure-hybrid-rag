@@ -57,6 +57,10 @@ class Settings(BaseSettings):
     # --- storage -----------------------------------------------------------
     data_dir: Path = BACKEND_DIR / "data" / "runtime"
     sqlite_path: Path | None = None  # defaults to data_dir / "copilot.db"
+    # postgresql://user:password@host:5432/db : several API servers share one database (docs/DEPLOYMENT.md);
+    # takes the place of sqlite_path. Needs `pip install "psycopg[binary]"`.
+    database_url: str | None = None
+    database_pool_size: int = Field(10, ge=1, le=200)  # connections per API process
     upload_dir: Path | None = None  # defaults to data_dir / "uploads"
 
     # --- auth --------------------------------------------------------------

@@ -276,7 +276,9 @@ I'm stating these plainly so that no figure here is read as stronger than it is.
 - **Single sign-on changes apply at the next sign-in.** There is no back-channel logout and no SCIM provisioning. A
   session that is already open keeps its access until it expires (`ACCESS_TOKEN_MINUTES`, 60 by default) or the user
   signs out. Only Keycloak has been tested live; the Okta, Entra ID and Google notes in [SSO.md](SSO.md) are not.
-- **SQLite** holds users, chats and audit. That is fine for a single node; use Postgres for a multi-node deployment.
+- **SQLite** holds users, chats and audit by default, which suits a single server. With several servers, set
+  `DATABASE_URL` to PostgreSQL ([DEPLOYMENT.md](DEPLOYMENT.md)): the audit chain stays single-writer through an
+  advisory lock, tested with two servers writing at once.
 - **The audit chain is tamper-evident, not tamper-proof.** Someone who has the database *and* the server secret
   could rewrite the chain. For stronger guarantees, ship the latest `row_hash` to an external write-once store, such
   as a SIEM or object lock.

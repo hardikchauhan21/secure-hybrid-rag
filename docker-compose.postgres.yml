@@ -1,0 +1,33 @@
+# Several API servers on one PostgreSQL database (docs/DEPLOYMENT.md).
+#
+#   POSTGRES_PASSWORD=… JWT_SECRET=… docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d
+#
+# What the replicas share: PostgreSQL (users, conversations, the audit chain, job leases), Qdrant (the index),
+# Redis (rate limits) and the uploads volume (stored originals). nginx in the frontend container spreads requests
+# over every backend replica. Every replica must have the same JWT_SECRET.
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: copilot
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}"
+      POSTGRES_DB: copilot
+    volumes: [postgres_data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U copilot -d copilot"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  backend:
+    environment:
+      DATABASE_URL: "postgresql://copilot:${POSTGRES_PASSWORD}@postgres:5432/copilot"
+    deploy:
+      replicas: "${BACKEND_REPLICAS:-2}"
+    # one host port can't go to several replicas: reach the API through the frontend (nginx) on :8080
+    ports: !reset []
+    depends_on:
+      postgres: {condition: service_healthy}
+
+volumes:
+  postgres_data:

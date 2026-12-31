@@ -117,6 +117,16 @@ class QdrantStore:
 
     # ----------------------------------------------------------------- schema
     def _ensure_collection(self) -> None:
+        try:
+            self._create_collection()
+        except Exception:
+            # several API servers starting together: another one created it between our check and create
+            if not self.client.collection_exists(self.collection):
+                raise
+            logger.info("collection %s was created by another server", self.collection)
+            self._create_collection()
+
+    def _create_collection(self) -> None:
         if self.client.collection_exists(self.collection):
             info = self.client.get_collection(self.collection)
             vectors = info.config.params.vectors

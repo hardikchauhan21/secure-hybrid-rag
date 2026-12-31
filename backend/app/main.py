@@ -102,9 +102,11 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
             from scripts.generate_sample_corpus import DEFAULT_OUT, generate
             from scripts.ingest_corpus import ingest_manifest
 
-            if not (DEFAULT_OUT / "manifest.json").exists():
-                generate(DEFAULT_OUT)
-            logger.info("seeded sample corpus: %s", ingest_manifest(svc, DEFAULT_OUT))
+            with svc.db.exclusive("sample-corpus"):  # one replica ingests; the others then find it indexed
+                if svc.store.count() == 0:
+                    if not (DEFAULT_OUT / "manifest.json").exists():
+                        generate(DEFAULT_OUT)
+                    logger.info("seeded sample corpus: %s", ingest_manifest(svc, DEFAULT_OUT))
         INDEXED_CHUNKS.set(svc.store.count())
         scheduler = (asyncio.create_task(_maintenance(svc))
                      if settings.sync_scheduler or settings.retention_scheduler or svc.cache else None)

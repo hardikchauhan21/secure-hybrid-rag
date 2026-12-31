@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -20,11 +21,37 @@ from scripts.ingest_corpus import ingest_manifest  # noqa: E402
 PASSWORD = "demo1234"
 
 
+# TEST_DATABASE_URL=postgresql://… runs every test against PostgreSQL: each test database is a fresh schema
+# (the same file path maps to the same schema, so "restart the server" tests still find their data).
+_PG_SCHEMAS: dict[str, str] = {}
+
+
+def _pg_url(sqlite_path) -> str:
+    import uuid
+
+    import psycopg
+
+    url = os.environ["TEST_DATABASE_URL"]
+    key = str(sqlite_path)
+    if key == ":memory:" or key not in _PG_SCHEMAS:
+        schema = f"t_{uuid.uuid4().hex[:16]}"
+        with psycopg.connect(url, autocommit=True) as conn:
+            conn.execute(f"CREATE SCHEMA {schema}")
+        if key != ":memory:":
+            _PG_SCHEMAS[key] = schema
+    else:
+        schema = _PG_SCHEMAS[key]
+    sep = "&" if "?" in url else "?"
+    return f"{url}{sep}options=-csearch_path%3D{schema}"
+
+
 def make_settings(tmp: Path, **overrides) -> Settings:
     base = dict(app_env="test", data_dir=tmp, sqlite_path=":memory:", embedding_provider="hash",
                 rate_limit_per_minute=1000, log_level="WARNING", sync_scheduler=False, retention_scheduler=False,
                 answer_cache=False, translation=False)
     base.update(overrides)
+    if os.environ.get("TEST_DATABASE_URL") and "database_url" not in overrides:
+        base["database_url"] = _pg_url(base["sqlite_path"])
     return Settings(**base)
 
 

@@ -348,13 +348,18 @@ _AUDIT_FIELDS = ("ts", "request_id", "user_id", "user_email", "event_type", "sev
 
 
 class Database:
-    def __init__(self, path: Path | str, audit_key: bytes | None = None):
+    def __init__(self, path: Path | str, audit_key: bytes | None = None, *, pool_size: int = 10):
         # Audit rows form a hash chain: row_hash = HMAC(key, prev_hash ‖ row). Editing, deleting or
         # reordering any row breaks every later link (see verify_audit_chain). With a key held
         # outside the database, someone with write access to the DB alone cannot re-forge the chain.
         self.audit_key = audit_key or b"audit-chain"
         self.path = str(path)
-        if self.path != ":memory:":
+        # postgresql://… : several API servers share one database (app/db_pg.py); anything else is a SQLite file
+        self._pg = None
+        if self.path.startswith(("postgresql://", "postgres://")):
+            from app.db_pg import PgPool
+            self._pg = PgPool(self.path, size=pool_size)
+        elif self.path != ":memory:":
             Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         # A shared connection is required for in-memory databases (each new
         # connection would otherwise get its own empty DB).
@@ -364,26 +369,77 @@ class Database:
             self._shared = sqlite3.connect(":memory:", check_same_thread=False)
             self._shared.row_factory = sqlite3.Row
         with self.connect() as conn:
-            if self.path != ":memory:":
+            if self._pg is not None:
+                # one server creates or migrates the schema at a time
+                conn.execute("SELECT pg_advisory_xact_lock(727171)")
+            elif self.path != ":memory:":
                 conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(SCHEMA)
-            cols = {r[1] for r in conn.execute("PRAGMA table_info(audit_log)").fetchall()}
+            cols = self._columns(conn, "audit_log")
             for col in ("prev_hash", "row_hash"):  # migrate databases created before the hash chain
                 if col not in cols:
                     conn.execute(f"ALTER TABLE audit_log ADD COLUMN {col} TEXT")
-            cols = {r[1] for r in conn.execute("PRAGMA table_info(feedback)").fetchall()}
+            cols = self._columns(conn, "feedback")
             for col, decl in _FEEDBACK_REVIEW_COLUMNS:  # migrate databases created before feedback review
                 if col not in cols:
-                    conn.execute(f"ALTER TABLE feedback ADD COLUMN {col} {decl}")
+                    conn.execute(f"ALTER TABLE feedback ADD COLUMN {col} {self._decl(decl)}")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_feedback_status ON feedback(status, rating)")
-            cols = {r[1] for r in conn.execute("PRAGMA table_info(documents)").fetchall()}
+            cols = self._columns(conn, "documents")
             for col, decl in _DOCUMENT_VERSION_COLUMNS:  # migrate databases created before document versions
                 if col not in cols:
-                    conn.execute(f"ALTER TABLE documents ADD COLUMN {col} {decl}")
+                    conn.execute(f"ALTER TABLE documents ADD COLUMN {col} {self._decl(decl)}")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_documents_series ON documents(series_id, version)")
+            if self._pg is not None:
+                self._pg.load_primary_keys(conn)
+
+    @contextmanager
+    def exclusive(self, name: str) -> Iterator[None]:
+        """Run a block on one server at a time (first-start seeding). PostgreSQL: a session advisory lock held
+        on its own connection; SQLite: a single process, nothing to do."""
+        if self._pg is None:
+            yield
+            return
+        key = int.from_bytes(hashlib.sha256(name.encode()).digest()[:7], "big")
+        conn = self._pg.acquire()
+        try:
+            conn.raw.execute("SELECT pg_advisory_lock(%s)", (key,))
+            conn.commit()
+            try:
+                yield
+            finally:
+                conn.raw.execute("SELECT pg_advisory_unlock(%s)", (key,))
+                conn.commit()
+        finally:
+            self._pg.release(conn)
+
+    @property
+    def backend(self) -> str:
+        return "postgresql" if self._pg is not None else "sqlite"
+
+    def _columns(self, conn, table: str) -> set[str]:
+        if self._pg is not None:
+            return self._pg.columns(conn, table)
+        return {r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+
+    def _decl(self, decl: str) -> str:
+        if self._pg is None:
+            return decl
+        from app.db_pg import translate_schema
+        return translate_schema(f"x {decl}")[0][2:]
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
+        if self._pg is not None:
+            conn = self._pg.acquire()
+            try:
+                yield conn
+                conn.commit()
+            except BaseException:
+                conn.rollback()
+                raise
+            finally:
+                self._pg.release(conn)
+            return
         with self._lock:
             if self._shared is not None:
                 conn = self._shared
@@ -787,7 +843,8 @@ class Database:
         """Something in these departments changed: cached answers computed before are no longer served."""
         with self.connect() as c:
             c.executemany("INSERT INTO corpus_generations(department, generation) VALUES (?, 1) ON CONFLICT(department)"
-                          " DO UPDATE SET generation = generation + 1", [(d,) for d in dict.fromkeys(departments)])
+                          " DO UPDATE SET generation = corpus_generations.generation + 1",
+                          [(d,) for d in dict.fromkeys(departments)])
 
     def cache_put(self, **row) -> str:
         entry_id = _new_id()
@@ -1273,7 +1330,8 @@ class Database:
                 "SELECT event_type, COUNT(*) AS n FROM audit_log GROUP BY event_type"
             ).fetchall()
             fb = c.execute(
-                "SELECT COALESCE(SUM(rating > 0),0) AS up, COALESCE(SUM(rating < 0),0) AS down FROM feedback"
+                "SELECT COALESCE(SUM(CASE WHEN rating > 0 THEN 1 ELSE 0 END),0) AS up,"
+                " COALESCE(SUM(CASE WHEN rating < 0 THEN 1 ELSE 0 END),0) AS down FROM feedback"
             ).fetchone()
         return {
             "chat_requests": totals["n"],

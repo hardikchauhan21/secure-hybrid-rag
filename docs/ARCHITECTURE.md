@@ -7,7 +7,7 @@ React UI (Vite, TS) ──HTTPS/SSE──► nginx (CSP, SSE proxy) ──► Fa
    httpOnly session cookie + CSRF header                      │  └──► Identity provider (OpenID Connect single sign-on, optional)
          ┌────────────────────────────────────────────────────┤
          ▼                                                    ▼
-  LangGraph agent ◄── Services container ──► SQLite (users, chats, hash-chained audit, feedback, restricted terms)
+  LangGraph agent ◄── Services container ──► SQLite or PostgreSQL (users, chats, hash-chained audit, feedback, …)
    │    │    │
    │    │    └─► LLM client (Groq / OpenAI, OpenAI-compatible, retries + JSON mode) │ offline extractive
    │    └──────► Web search (Tavily │ offline snapshot) behind egress DLP
