@@ -245,7 +245,8 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
             "access_requests": settings.access_requests,
             "auth": {
                 "password_login": settings.password_login,
-                "sso": {"provider": settings.oidc_provider_name, "login_url": "/api/auth/oidc/login"}
+                "sso": {"provider": settings.oidc_provider_name,
+                        "login_url": f"/api/auth/{getattr(svc.sso, 'protocol', 'oidc')}/login"}
                 if svc.sso is not None else None,
             },
         }

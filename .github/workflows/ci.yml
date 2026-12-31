@@ -132,6 +132,12 @@ jobs:
         run: |
           pip install httpx
           python backend/scripts/sso_live_test.py --app http://localhost:8080
+      - name: Live SAML test (the same users over SAML 2.0, and attacks on a real signed response)
+        env:
+          COMPOSE_FILE: docker-compose.yml:docker-compose.sso.yml:docker-compose.saml.yml
+        run: |
+          docker compose up -d --wait --wait-timeout 300 backend
+          python backend/scripts/sso_live_test.py --protocol saml --app http://localhost:8080
       - name: Logs on failure
         if: failure()
         run: docker compose logs --tail=200

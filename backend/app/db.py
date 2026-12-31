@@ -222,6 +222,14 @@ CREATE TABLE IF NOT EXISTS scim_users (
     created_at REAL NOT NULL,
     updated_at REAL NOT NULL
 );
+-- Short-lived single-use SSO state shared by every server: SAML request ids and sign-in hand-offs.
+CREATE TABLE IF NOT EXISTS sso_pending (
+    kind TEXT NOT NULL,
+    key TEXT NOT NULL,
+    value TEXT NOT NULL,
+    expires_at REAL NOT NULL,
+    PRIMARY KEY (kind, key)
+);
 -- SCIM Groups pushed by the IdP; their names map to access through OIDC_GROUP_MAPPING (SCIM_GROUP_ACCESS).
 CREATE TABLE IF NOT EXISTS scim_groups (
     id TEXT PRIMARY KEY,
@@ -600,6 +608,24 @@ class Database:
             c.execute("INSERT INTO scim_users(user_id, external_id, created_at, updated_at) VALUES (?,?,?,?)"
                       " ON CONFLICT(user_id) DO UPDATE SET external_id=excluded.external_id,"
                       " updated_at=excluded.updated_at", (user_id, external_id, now, now))
+
+    # single-use SSO state
+    def put_pending(self, kind: str, key: str, value: dict, ttl: float) -> None:
+        now = time.time()
+        with self.connect() as c:
+            c.execute("DELETE FROM sso_pending WHERE expires_at < ?", (now,))
+            c.execute("INSERT INTO sso_pending(kind, key, value, expires_at) VALUES (?,?,?,?)",
+                      (kind, key, json.dumps(value), now + ttl))
+
+    def take_pending(self, kind: str, key: str) -> dict | None:
+        """Read and delete in one step: of two servers taking the same key, only one gets it."""
+        with self.connect() as c:
+            row = c.execute("SELECT value, expires_at FROM sso_pending WHERE kind=? AND key=?", (kind, key)).fetchone()
+            if row is None:
+                return None
+            if c.execute("DELETE FROM sso_pending WHERE kind=? AND key=?", (kind, key)).rowcount != 1:
+                return None
+        return json.loads(row["value"]) if row["expires_at"] >= time.time() else None
 
     # SCIM groups
     def scim_groups(self) -> list[dict]:

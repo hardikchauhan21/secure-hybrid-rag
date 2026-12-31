@@ -1,0 +1,14 @@
+# Single sign-on over SAML 2.0 instead of OpenID Connect: the same Keycloak realm and users, on top of the SSO demo.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.sso.yml -f docker-compose.saml.yml up -d --build
+#
+# Keycloak's SAML client is in deploy/keycloak/helix-realm.json (signed responses, groups as an attribute).
+# The backend reads Keycloak's SAML metadata (SSO URL, signing certificates). Development only: plain http.
+services:
+  backend:
+    environment:
+      OIDC_ISSUER: ""  # one IdP protocol at a time
+      SAML_IDP_ENTITY_ID: http://localhost:8180/realms/helix
+      SAML_IDP_METADATA_URL: http://keycloak:8080/realms/helix/protocol/saml/descriptor
+      SAML_SP_ENTITY_ID: http://localhost:8080/api/auth/saml/metadata
+      SAML_ACS_URL: http://localhost:8080/api/auth/saml/acs

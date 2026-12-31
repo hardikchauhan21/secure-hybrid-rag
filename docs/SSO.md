@@ -1,4 +1,4 @@
-# Single sign-on (OpenID Connect)
+# Single sign-on (OpenID Connect or SAML 2.0)
 
 Employees can sign in with the company's identity provider (IdP) instead of a copilot password. **Their groups at
 the IdP decide what they can read.** Each mapped group grants departments, a role or a clearance, and the grants are
@@ -6,7 +6,8 @@ applied again at every sign-in. Someone in no mapped group gets no account.
 
 **Tested live against Keycloak 26.4**, in the Docker stack (`make up-sso`, then `make sso-test`: 51 / 51 checks,
 including back-channel logout and SCIM deactivation) and in Chromium. CI repeats the Docker check on every push. The flow is standard OpenID Connect, so Okta, Microsoft Entra ID and other providers should work, but
-they have **not been tested**; see [other identity providers](#other-identity-providers).
+they have **not been tested**; see [other identity providers](#other-identity-providers). For identity providers
+where SAML is the norm, the same sign-in works over [SAML 2.0](#saml-20), also tested live against Keycloak.
 
 <img src="screenshots/sso_login.png" alt="Login page with a Sign in with Keycloak button" width="480">
 
@@ -211,6 +212,53 @@ instead of leaving them working until they expire.
   64 KB. A wrong token answers 401 and is audited (`scim_auth_failed`); every change is audited (`scim_user_*`).
 - nginx forwards `/scim/` to the backend, so the IdP uses the same public URL as the browser.
 
+## SAML 2.0
+
+With `SAML_IDP_ENTITY_ID` set instead of `OIDC_ISSUER`, people sign in over SAML 2.0 (ADFS, Shibboleth, Okta and
+Entra ID SAML apps, Keycloak). Everything after the sign-in is shared with OpenID Connect: groups map through
+`OIDC_GROUP_MAPPING`, no mapped group means no access, and email domains, linking by email, SCIM and the audit
+work the same. One IdP protocol at a time.
+
+```
+SAML_IDP_ENTITY_ID=https://idp.example.com/saml            # the IdP's entityID (the assertions' Issuer)
+SAML_IDP_METADATA_URL=https://idp.example.com/saml/metadata # SSO URL and signing certificates, re-read hourly
+SAML_SP_ENTITY_ID=https://copilot.example.com/api/auth/saml/metadata
+SAML_ACS_URL=https://copilot.example.com/api/auth/saml/acs
+SAML_GROUPS_ATTRIBUTE=groups                                # "/finance" and "cn=finance"-style paths: last part
+```
+
+Or pin the certificate instead of reading metadata: `SAML_IDP_SSO_URL` and `SAML_IDP_CERTIFICATE` (PEM, several
+while the IdP rotates its key). Give the IdP our metadata at `/api/auth/saml/metadata`. `make up-saml` runs the
+Keycloak demo over SAML, and `make saml-test` checks it.
+
+**How a SAML sign-in is checked:**
+
+- **Only signed XML is trusted.** The response or the assertion must carry a valid signature from the IdP's
+  certificate. That is the configured one, never one sent in the message. Everything is then read from the signed
+  element that the signature library returns, so an attacker can't keep a valid signature and slip in another
+  assertion (signature wrapping). The response must hold exactly one assertion. SHA-1 signatures are refused.
+- **It answers our request.** The assertion's `InResponseTo` must be a request this server sent in the last 10
+  minutes, which is single use and shared by every server. Unsolicited (IdP-initiated) responses are refused.
+  Issuer, audience, recipient (our ACS URL), validity window (60 s of clock skew) and assertion ID (no replays)
+  are checked too.
+- **The browser that started it finishes it.** The IdP posts the response from its own site, and browsers don't
+  send SameSite cookies on cross-site POSTs. So the checked result waits under a one-time code, and
+  `/api/auth/saml/finish` completes the sign-in only in the browser whose signed cookie names that request. That
+  stops a login-CSRF attacker from signing a victim into the attacker's account.
+- **Safe XML.** No DTDs, entities or network access while parsing; responses are limited to 256 KB.
+- **Separate identities.** A SAML account is keyed by `saml:<entityID>` and the NameID. Many IdPs use the same
+  string as their OIDC issuer with different subject IDs, and moving between the protocols links by email.
+
+**Tested** by 25 tests against a fake IdP that signs real responses: tampering, wrapping in three variants, wrong
+issuer, audience or recipient, expired or early assertions, unsigned responses or another key, replays, login CSRF,
+XXE and entity bombs, encrypted assertions, SHA-1 signatures, key rotation through metadata. Two mutations of the code (no signature
+check; reading the unsigned tree) each fail them. **Live against Keycloak 26.4** (`--protocol saml`, 33 / 33
+checks, also on every CI run): the five demo users get the same access as over OIDC, and a real signed response
+is refused when a group is added to it, finished in another browser, or posted twice. All three of Keycloak's
+signing modes (response, assertion, both) work, and an unsigned one is refused. In Chromium, with the copilot
+and the IdP on different sites (`127.0.0.1` and `localhost`), the cross-site POST and the hand-off complete the
+sign-in.
+
 ## What is checked
 
 - **The ID token's signature** against the IdP's published keys (JWKS), with an asymmetric algorithm (RS, PS, ES or
@@ -260,7 +308,9 @@ Not tested. These notes describe each provider's documented behaviour.
   (`ACCESS_TOKEN_MINUTES`, 60 by default).
 - **SCIM supports only the filters IdPs send before creating something** (`eq` on userName, displayName,
   externalId); no bulk operations or sorting.
-- **OpenID Connect only, one IdP at a time.** No SAML.
+- **One IdP at a time**, OpenID Connect or SAML. SAML has no single logout and no back-channel logout here:
+  signing out ends the copilot session, not the IdP's, and the next sign-in may not ask for a password. Encrypted
+  assertions and signed AuthnRequests aren't supported; SCIM still deactivates accounts at once.
 - **The IdP's sign-in page is outside the copilot's rate limits.** Brute-force protection there belongs to the IdP
   (it is on in the demo realm).
 - **Only Keycloak has been tested live.** Back-channel logout was tested live with Keycloak. Keycloak doesn't send

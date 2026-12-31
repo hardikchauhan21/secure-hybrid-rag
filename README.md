@@ -36,8 +36,8 @@ live web search.
 - **Hybrid retrieval.** Dense `BAAI/bge-small-en-v1.5` (fastembed, ONNX on CPU) plus **BM25 sparse vectors** (Qdrant
   IDF modifier), fused with Reciprocal Rank Fusion. Chunks carry a heading path (`Handbook › Benefits › Parental
   leave`), and table rows are rendered as `column: value` text, so spreadsheets can be retrieved row by row.
-- **Single sign-on with access from IdP groups.** OpenID Connect (authorization code + PKCE) with Keycloak, Okta,
-  Entra ID or any compliant identity provider. **IdP groups map to departments, role and clearance**, re-applied at
+- **Single sign-on with access from IdP groups.** OpenID Connect (authorization code + PKCE) or **SAML 2.0** with
+  Keycloak, Okta, Entra ID, ADFS or any compliant identity provider. **IdP groups map to departments, role and clearance**, re-applied at
   every sign-in; someone in no mapped group gets no account (fail closed). Accounts are bound to the IdP's subject,
   never to an email address, so a reused address can't take over an account. **Back-channel logout** ends a
   copilot session the moment its IdP session ends (only that device, or all of them), and **SCIM 2.0** lets the IdP
@@ -45,7 +45,8 @@ live web search.
   at the IdP changes what they can read on their next request. Tested live against **Keycloak** on every CI run
   (51 checks: sign-in, what each user can read, sign-out at both ends, IdP-ended sessions, SCIM deactivation,
   audit) and by 75 tests against a fake IdP that forges tokens, replays callbacks and logout tokens, and mixes up
-  issuers. [docs/SSO.md](docs/SSO.md)
+  issuers. SAML: only signed XML is read (no signature wrapping), tested live against Keycloak in CI (33 checks,
+  including attacks on a real signed response) and by 25 attack tests. [docs/SSO.md](docs/SSO.md)
 - **Temporary access requests.** Someone who gets "not found" can ask for one department, up to one classification,
   for a few days; a manager of that department (only up to their own clearance) or an admin approves. The grant is
   added to the **vector-store filter itself** as an OR clause, applies to the next question without signing in again,
@@ -164,7 +165,7 @@ live web search.
 ```mermaid
 flowchart LR
     U[React UI] -- JWT / SSE --> API[FastAPI]
-    API -. OpenID Connect .-> IDP((Identity\nprovider))
+    API -. OpenID Connect / SAML .-> IDP((Identity\nprovider))
     API --> G
     subgraph G[LangGraph agent]
         direction LR
@@ -319,7 +320,7 @@ with SSNs**, so both guardrails can be demonstrated.
 | Vector DB | **Qdrant**: dense + sparse (BM25) named vectors, payload-filtered, server or embedded |
 | Embeddings | fastembed `BAAI/bge-small-en-v1.5` (local ONNX) |
 | Web search | **Tavily** or a bundled offline snapshot |
-| API | **FastAPI**, SSE, PyJWT, scrypt, **OpenID Connect** single sign-on (PKCE), **Redis** (rate limits), Prometheus |
+| API | **FastAPI**, SSE, PyJWT, scrypt, **OpenID Connect** (PKCE) or **SAML 2.0** single sign-on, **Redis** (rate limits), Prometheus |
 | UI | **React 19** + Vite + TypeScript, served by nginx with a strict CSP |
 | Evaluation | custom harness + **Ragas**; **LangSmith** tracing |
 | Ops | **Docker** Compose (Qdrant, Redis, API, nginx; **Keycloak** for the SSO demo), GitHub Actions CI with evaluation gates, Dependabot, pre-commit |
@@ -332,7 +333,7 @@ backend/
   app/guardrails/   injection rules + classifier, PII/secret detection, output guard
   app/ingestion/    parsers (Docling/LlamaParse/pypdf/DOCX/XLSX/CSV/MD), chunker, pipeline
   app/retrieval/    embeddings, BM25 sparse encoder, Qdrant hybrid store
-  app/security/     RBAC/ABAC model, JWT auth, password hashing, OpenID Connect single sign-on
+  app/security/     RBAC/ABAC model, JWT auth, password hashing, OpenID Connect and SAML single sign-on
   app/api/          FastAPI routes (chat + SSE, documents, admin, auth)
   scripts/          corpus generator, classifier training, evaluation, Ragas
   eval/             golden QA, red-team & benign sets (tuned + blind), reports

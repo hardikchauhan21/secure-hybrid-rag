@@ -8,6 +8,10 @@ session and then all of them (back-channel logout), and SCIM deactivates and rea
     docker compose -f docker-compose.yml -f docker-compose.sso.yml up -d --build
     python scripts/sso_live_test.py --app http://localhost:8080          # or: make sso-test
 
+With ``--protocol saml`` (docker-compose.saml.yml) the same users sign in over SAML 2.0: the IdP's signed
+response is posted from its auto-submitting form, as a browser would. SAML has no back-channel logout and no
+single logout here, so the lifecycle checks are skipped and logout ends only the copilot session.
+
 Exit code 0 only if every check passes. Reports: --out (JSON and Markdown).
 """
 
@@ -62,8 +66,9 @@ def find_form(page: str, form_id: str | None = None) -> tuple[str, dict[str, str
 class Browser:
     """An HTTP client with a cookie jar that follows nothing by itself, so every hop can be checked."""
 
-    def __init__(self, app: str, timeout: float):
+    def __init__(self, app: str, timeout: float, protocol: str = "oidc"):
         self.app = app.rstrip("/")
+        self.protocol = protocol
         self.http = httpx.Client(timeout=timeout, follow_redirects=False)
         self.hops: list[str] = []
 
@@ -88,7 +93,7 @@ class Browser:
 
     def sign_in(self, username: str, password: str) -> dict:
         """Returns {"error": sso_error or None, "callback_params": [...], "idp_prompted": bool}."""
-        r = self.get(f"{self.app}/api/auth/oidc/login")
+        r = self.get(f"{self.app}/api/auth/{self.protocol}/login")
         if r.status_code != 302:
             return {"error": f"login start: HTTP {r.status_code}"}
         location = r.headers["location"]
@@ -99,14 +104,32 @@ class Browser:
         if prompted:  # the IdP's login page; without a page, the IdP session was still alive
             action, fields = find_form(r.text, "kc-form-login")
             r = self.post(urljoin(str(r.url), action), data=fields | {"username": username, "password": password})
-            if r.status_code != 302:
+            if r.status_code != 302 and not (self.protocol == "saml" and "SAMLResponse" in r.text):
                 return {"error": "idp_login_failed", "idp_prompted": True}
+        if self.protocol == "saml":
+            return self._saml_post(r, prompted)
         callback = r.headers["location"]
         r = self.get(callback)
         params = sorted(dict(parse_qsl(urlparse(callback).query)))
         if r.status_code != 303:
             return {"error": f"callback: HTTP {r.status_code}", "callback_params": params}
         error = dict(parse_qsl(urlparse(r.headers["location"]).query)).get("sso_error")
+        return {"error": error, "callback_params": params, "idp_prompted": prompted}
+
+    def _saml_post(self, r: httpx.Response, prompted: bool) -> dict:
+        """The IdP's page that auto-submits the signed response to the ACS; then /saml/finish."""
+        if "SAMLResponse" not in r.text:
+            return {"error": f"no SAML response form (HTTP {r.status_code})", "idp_prompted": prompted}
+        action, fields = find_form(r.text)
+        r = self.post(urljoin(str(r.url), action), data=fields)  # cross-site POST: no SameSite cookie needed
+        if r.status_code != 303:
+            return {"error": f"acs: HTTP {r.status_code}", "idp_prompted": prompted}
+        location = r.headers["location"]
+        params = sorted(fields)
+        if "sso_error=" not in location:
+            r = self.get(urljoin(self.app + "/", location))
+            location = r.headers.get("location", "")
+        error = dict(parse_qsl(urlparse(location).query)).get("sso_error")
         return {"error": error, "callback_params": params, "idp_prompted": prompted}
 
     def logout_everywhere(self) -> dict:
@@ -225,13 +248,46 @@ def lifecycle(args, results: list, report: dict) -> None:
           back.sign_in("frank", args.password).get("error") is None and signed_in(back))
 
 
+def saml_attacks(args, results: list) -> None:
+    """A real signed response from the IdP, then tampered with, replayed, or finished in another browser."""
+    print("\nSAML attacks on a real signed response:")
+    b = Browser(args.app, args.timeout, "saml")
+    r = b.get(f"{args.app}/api/auth/saml/login")
+    r = b.get(r.headers["location"])
+    action, fields = find_form(r.text, "kc-form-login")
+    r = b.post(urljoin(str(r.url), action), data=fields | {"username": "carol", "password": args.password})
+    acs, form = find_form(r.text)
+    acs = urljoin(str(r.url), acs)
+    xml = base64.b64decode(form["SAMLResponse"]).decode()
+
+    def outcome(response: httpx.Response, browser: Browser) -> str:
+        location = response.headers.get("location", "")
+        if response.status_code == 303 and "sso_error=" not in location:
+            location = browser.get(urljoin(args.app + "/", location)).headers.get("location", "")
+        return dict(parse_qsl(urlparse(location).query)).get("sso_error") or "signed in"
+
+    promoted = xml.replace("/engineering", "/copilot-admins")
+    r = b.post(acs, data={**form, "SAMLResponse": base64.b64encode(promoted.encode()).decode()})
+    check(results, "saml: a response edited to add a group is refused", outcome(r, b) == "failed",
+          "promoted /engineering to /copilot-admins")
+    # login CSRF: a browser that started its own sign-in is made to finish carol's
+    attacker = Browser(args.app, args.timeout, "saml")
+    attacker.get(f"{args.app}/api/auth/saml/login")
+    r = attacker.post(acs, data=form)
+    check(results, "saml: a response finished in another browser is refused", outcome(r, attacker) == "failed")
+    r = b.post(acs, data=form)
+    check(results, "saml: the same response again is refused (one use)", outcome(r, b) == "expired")
+    check(results, "saml: no session from any attempt", not b.http.get(f"{args.app}/api/auth/session").json()[
+        "authenticated"] and not attacker.http.get(f"{args.app}/api/auth/session").json()["authenticated"])
+
+
 def run(args) -> dict:
     results: list[dict] = []
     users: dict[str, dict] = {}
     for sc in SCENARIOS:
         user = sc["user"]
         print(f"\n{user}:")
-        b = Browser(args.app, args.timeout)
+        b = Browser(args.app, args.timeout, args.protocol)
         started = time.perf_counter()
         outcome = b.sign_in(user, args.password)
         ms = round((time.perf_counter() - started) * 1000)
@@ -246,8 +302,12 @@ def run(args) -> dict:
                      f"{outcome.get('error') or 'ok'}, {ms} ms"):
             continue
         params = outcome.get("callback_params", [])
-        check(results, f"{user}: callback carried code, state and iss",
-              {"code", "state", "iss"} <= set(params), ",".join(params))
+        if args.protocol == "saml":
+            check(results, f"{user}: the IdP posted a signed response with RelayState",
+                  {"SAMLResponse", "RelayState"} <= set(params), ",".join(params))
+        else:
+            check(results, f"{user}: callback carried code, state and iss",
+                  {"code", "state", "iss"} <= set(params), ",".join(params))
         me = b.http.get(f"{args.app}/api/auth/session").json()["user"] or {}
         users[user]["access"] = {k: me.get(k) for k in ("role", "departments", "clearance")}
         expected = {k: sc[k] for k in ("role", "departments", "clearance")}
@@ -261,10 +321,17 @@ def run(args) -> dict:
               sees == sc["sees_revenue"], answer[:90].replace("\n", " "))
         logout = b.logout_everywhere()
         users[user]["logout"] = logout
-        check(results, f"{user}: logout ends the IdP session too", logout.get("idp_logout_url") and
-              (logout.get("idp_redirect") or "").startswith(args.app.rstrip("/")), str(logout.get("idp_redirect")))
+        if args.protocol == "saml":  # no single logout: only the copilot session ends
+            check(results, f"{user}: logout ends the copilot session (no SAML single logout)",
+                  logout.get("status") == 200 and not logout.get("idp_logout_url"))
+        else:
+            check(results, f"{user}: logout ends the IdP session too", logout.get("idp_logout_url") and
+                  (logout.get("idp_redirect") or "").startswith(args.app.rstrip("/")),
+                  str(logout.get("idp_redirect")))
         check(results, f"{user}: copilot session gone", not b.http.get(f"{args.app}/api/auth/session").json()[
             "authenticated"])
+        if args.protocol == "saml":
+            continue
         again = Browser(args.app, args.timeout)
         again.http.cookies = b.http.cookies  # same browser
         r = again.get(f"{args.app}/api/auth/oidc/login")
@@ -274,7 +341,9 @@ def run(args) -> dict:
               "kc-form-login" in r.text, f"answered {r.status_code}")
 
     extra: dict = {}
-    if not args.skip_lifecycle:
+    if args.protocol == "saml":
+        saml_attacks(args, results)
+    elif not args.skip_lifecycle:
         lifecycle(args, results, extra)
 
     print("\naudit trail (as the admin, with a password):")
@@ -287,13 +356,14 @@ def run(args) -> dict:
                      "scim_user_deactivated"):
             events[kind] = admin.get(f"{args.app}/api/admin/audit", params={"event_type": kind, "limit": 500},
                                      headers=h).json()
-        logins = {e["user_email"] for e in events["sso_login"]}
+        logins = {e["user_email"] for e in events["sso_login"]
+                  if e["details"].get("protocol", "oidc") == args.protocol}
         check(results, "audit: every SSO sign-in recorded",
               {"alice@helix.example", "carol@helix.example", "frank@helix.example", "admin@helix.example"} <= logins)
         reasons = [e["details"].get("reason", "") for e in events["sso_login_failed"]]
         check(results, "audit: refusal recorded with its reason",
               any("contractors" in r for r in reasons), reasons[0][:90] if reasons else "none")
-        if not args.skip_lifecycle:
+        if not args.skip_lifecycle and args.protocol == "oidc":
             ended = [e for e in events["sso_backchannel_logout"] if e["user_email"] == "carol@helix.example"]
             check(results, "audit: back-channel logouts recorded", {e["details"].get("ended") for e in ended}
                   >= {"session"}, json.dumps([e["details"].get("ended") for e in ended][:4]))
@@ -348,6 +418,8 @@ def main() -> int:
     ap.add_argument("--scim-token", default="helix-demo-scim-token-0123456789abcdef",
                     help="SCIM_TOKEN of the stack (docker-compose.sso.yml's demo value)")
     ap.add_argument("--skip-lifecycle", action="store_true", help="skip back-channel logout and SCIM checks")
+    ap.add_argument("--protocol", choices=("oidc", "saml"), default="oidc",
+                    help="saml: the docker-compose.saml.yml stack")
     args = ap.parse_args()
     report = run(args)
     if args.out:

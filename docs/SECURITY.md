@@ -41,7 +41,7 @@ can't grant access to anything.
   and fixed: before the fix, every client shared the proxy's IP and therefore one rate-limit bucket.
 - In production the app refuses to start with the development JWT secret, a short secret, or demo users that still
   have the default password.
-- **Single sign-on (OpenID Connect, optional; [SSO.md](SSO.md)).**
+- **Single sign-on (OpenID Connect or SAML 2.0, optional; [SSO.md](SSO.md)).**
   - Authorization code flow with PKCE. `state`, `nonce` and the PKCE verifier live in a signed cookie that expires
     after 10 minutes and is deleted after use.
   - ID tokens are verified against the IdP's published keys with asymmetric algorithms only (`none` and HMAC are
@@ -58,7 +58,13 @@ can't grant access to anything.
     no `nonce` (an ID token can't be replayed as one), may be at most 10 minutes old, and each `jti` works once.
   - **SCIM** (`SCIM_TOKEN`, constant-time bearer check): deactivation disables the account and ends its sessions on
     the next request. The IdP sees and changes only accounts it provisioned or linked, can't take over an existing
-    admin (break-glass), and never hard-deletes.
+    admin (break-glass), and never hard-deletes. With `SCIM_GROUP_ACCESS`, group changes set access on the next
+    request.
+  - **SAML 2.0**: only the XML the signature covers is read (no signature wrapping), with the IdP's configured
+    certificate and no SHA-1. Each response must answer a request we sent in the last 10 minutes (single use, no
+    IdP-initiated sign-in), with issuer, audience, recipient, validity window and assertion ID (replay) checked.
+    The browser that started the sign-in must finish it (login CSRF), through a one-time code, because the IdP's
+    cross-site POST carries no SameSite cookie. XML is parsed without DTDs or entities.
 
 ### 2. Authorization: RBAC + ABAC
 - `Principal = (role, departments, clearance)`. A document has `(department, classification)`.

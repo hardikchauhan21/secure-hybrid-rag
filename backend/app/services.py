@@ -160,6 +160,11 @@ def build_services(settings: Settings, *, embedder=None, llm=None, web_search=No
     )
     logger.info("services ready: llm=%s embedder=%s web=%s", llm.name if llm else "offline", embedder.name,
                 getattr(web, "name", "?"))
-    sso = SsoService(settings, db) if settings.sso_enabled else None
+    if settings.saml_enabled:
+        from app.security.saml import SamlService
+
+        sso = SamlService(settings, db)
+    else:
+        sso = SsoService(settings, db) if settings.sso_enabled else None
     return Services(settings, db, store, llm, detector, AuthService(db, settings), ingestion, agent,
                     getattr(web, "name", "?"), sso=sso, cache=cache, anchors=build_anchors(settings, db))

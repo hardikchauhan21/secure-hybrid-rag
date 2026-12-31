@@ -19,6 +19,7 @@ python-multipart>=0.0.9
 prometheus-client>=0.20
 redis>=8.2.1             # shared rate limits across replicas (optional at runtime)
 psycopg[binary]>=3.2,<4  # PostgreSQL, for several API servers on one database (DATABASE_URL)
+signxml>=5.6,<6  # SAML 2.0 sign-in: XML signature checks (only used when SAML_IDP_ENTITY_ID is set)
 boto3>=1.45                 # S3 (and S3-compatible) document-sync sources
 onnxruntime>=1.22        # local translation models (questions in other languages); also used by fastembed
 tokenizers>=0.21

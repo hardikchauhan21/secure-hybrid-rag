@@ -98,6 +98,23 @@ class Settings(BaseSettings):
     oidc_post_login_redirect: str = "/"
     oidc_post_logout_redirect_uri: str | None = None  # defaults to the origin of oidc_redirect_uri
     oidc_allow_http: bool = False  # development only: an IdP or redirect URI without TLS
+    # --- single sign-on (SAML 2.0), instead of OpenID Connect: one IdP at a time. docs/SSO.md#saml ---------
+    # Groups map through OIDC_GROUP_MAPPING, as for OpenID Connect; email domains, linking and SCIM work the same.
+    saml_idp_entity_id: str | None = None  # the IdP's entityID (the assertions' Issuer); set = SAML on
+    # its metadata URL (https): SSO URL and signing certificates are read from it, and a rotated key is picked up
+    saml_idp_metadata_url: str | None = None
+    saml_idp_sso_url: str | None = None  # or explicitly: its SingleSignOnService URL (HTTP-Redirect binding)
+    saml_idp_certificate: str | None = None  # and its PEM signing certificate(s): pinned, metadata ignored
+    saml_sp_entity_id: str | None = None  # ours, e.g. https://copilot.example.com/api/auth/saml/metadata
+    saml_acs_url: str | None = None  # https://copilot.example.com/api/auth/saml/acs, registered at the IdP
+    saml_groups_attribute: str = "groups"
+    saml_group_basename: bool = True  # "/finance" or "cn=finance" style paths: use the last part ("finance")
+    saml_email_attribute: str = "email"
+    saml_name_attribute: str = "displayName"
+    saml_first_name_attribute: str = "firstName"
+    saml_last_name_attribute: str = "lastName"
+    # SAML has no email_verified claim: true = trust the IdP for the address it asserts (needed to link accounts)
+    saml_email_verified: bool = True
     # SCIM 2.0 provisioning (docs/SSO.md#scim): the IdP creates, updates and deactivates accounts at /scim/v2.
     # Unset = off. A long random secret, given to the IdP as its bearer token.
     scim_token: str | None = Field(None, min_length=32)
@@ -277,14 +294,47 @@ class Settings(BaseSettings):
 
     @property
     def sso_enabled(self) -> bool:
-        return bool(self.oidc_issuer)
+        return bool(self.oidc_issuer or self.saml_idp_entity_id)
+
+    @property
+    def saml_enabled(self) -> bool:
+        return bool(self.saml_idp_entity_id)
+
+    def _validate_saml(self) -> None:
+        if self.oidc_issuer:
+            raise ValueError("Single sign-on uses one IdP: set OIDC_ISSUER or SAML_IDP_ENTITY_ID, not both")
+        missing = [n for n in ("saml_sp_entity_id", "saml_acs_url") if not getattr(self, n)]
+        if not self.saml_idp_metadata_url:
+            missing += [n for n in ("saml_idp_sso_url", "saml_idp_certificate") if not getattr(self, n)]
+        if missing:
+            raise ValueError("SAML_IDP_ENTITY_ID needs " + ", ".join(m.upper() for m in missing)
+                             + ("" if self.saml_idp_metadata_url else " (or SAML_IDP_METADATA_URL)"))
+        if not self.oidc_group_mapping:
+            raise ValueError("OIDC_GROUP_MAPPING is empty (SAML uses it too): map at least one IdP group")
+        from app.security.saml import load_certificates
+
+        if self.saml_idp_certificate:
+            try:
+                load_certificates(self.saml_idp_certificate)
+            except ValueError as exc:
+                raise ValueError(f"SAML_IDP_CERTIFICATE is not a PEM certificate: {exc}") from exc
+        for url in filter(None, (self.saml_idp_sso_url, self.saml_acs_url, self.saml_idp_metadata_url)):
+            parsed = urlparse(url or "")
+            if parsed.scheme not in ("https", "http") or not parsed.hostname:
+                raise ValueError(f"not an absolute URL: {url}")
+            if parsed.scheme == "http" and not (self.oidc_allow_http or parsed.hostname in _LOCAL_HOSTS):
+                raise ValueError(f"{url} must use https (OIDC_ALLOW_HTTP=true for development)")
 
     def _validate_sso(self) -> None:
         if self.scim_group_access and not (self.scim_token and self.oidc_group_mapping):
             raise ValueError("SCIM_GROUP_ACCESS needs SCIM_TOKEN and OIDC_GROUP_MAPPING")
+        if self.saml_idp_entity_id:
+            self._validate_saml()
+            return
         if not self.oidc_issuer:
             if self.password_login != "enabled":
-                raise ValueError("PASSWORD_LOGIN=disabled/admins_only needs single sign-on (OIDC_ISSUER)")
+                raise ValueError("PASSWORD_LOGIN=disabled/admins_only needs single sign-on (OIDC_ISSUER or "
+                                 "SAML_IDP_ENTITY_ID)")
             return
         if not self.oidc_client_id or not self.oidc_redirect_uri:
             raise ValueError("OIDC_ISSUER needs OIDC_CLIENT_ID and OIDC_REDIRECT_URI")

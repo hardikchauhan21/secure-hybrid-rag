@@ -143,10 +143,38 @@ def _sso_failed(request: Request, services: Services, exc: SSOError, ip: str) ->
     return resp
 
 
+def _oidc(services: Services) -> bool:
+    return services.sso is not None and getattr(services.sso, "protocol", "oidc") == "oidc"
+
+
+def _saml(services: Services) -> bool:
+    return services.sso is not None and getattr(services.sso, "protocol", "oidc") == "saml"
+
+
+def _signed_in(request: Request, services: Services, result, ip: str) -> RedirectResponse:
+    """Audit the sign-in, issue the session cookie and go back to the app."""
+    settings = services.settings
+    user = result.user
+    rid = getattr(request.state, "request_id", None)
+    services.db.audit("sso_login", user_id=user["id"], user_email=user["email"], request_id=rid,
+                      details={"ip": ip, "account": result.how, "groups": list(result.access.groups),
+                               "protocol": getattr(services.sso, "protocol", "oidc"), **result.access.as_dict()})
+    if result.previous is not None:
+        services.db.audit("sso_access_changed", user_id=user["id"], user_email=user["email"], request_id=rid,
+                          details={"before": result.previous, "after": result.access.as_dict()})
+    token = services.auth.issue_token(user, source="sso", idp_session=result.idp_session)
+    resp = _sso_redirect(services)
+    resp.set_cookie(session_cookie_name(settings), token.access_token, max_age=token.expires_in, path="/",
+                    secure=bool(settings.cookie_secure), httponly=True, samesite="strict")
+    resp.delete_cookie(sso_cookie_name(settings), path="/", secure=bool(settings.cookie_secure), httponly=True,
+                       samesite="lax")
+    return resp
+
+
 @auth_router.get("/oidc/login", response_class=RedirectResponse, status_code=302)
 def sso_login(request: Request, services: Services = Depends(get_services)) -> RedirectResponse:
     """Start single sign-on: redirect to the identity provider (a browser navigation, not an API call)."""
-    if services.sso is None:
+    if not _oidc(services):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Single sign-on is not configured")
     ip = client_ip(request)
     try:
@@ -165,7 +193,7 @@ def sso_login(request: Request, services: Services = Depends(get_services)) -> R
 @auth_router.get("/oidc/callback", response_class=RedirectResponse, status_code=303)
 def sso_callback(request: Request, services: Services = Depends(get_services)) -> RedirectResponse:
     """The identity provider sends the browser back here with an authorization code."""
-    if services.sso is None:
+    if not _oidc(services):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Single sign-on is not configured")
     ip = client_ip(request)
     if not request.app.state.sso_limiter.check(ip)[0]:  # each callback may call the IdP's token endpoint
@@ -180,28 +208,79 @@ def sso_callback(request: Request, services: Services = Depends(get_services)) -
     except Exception as exc:  # a bug must not leave the user on a JSON error page mid-redirect
         logger.exception("single sign-on failed")
         return _sso_failed(request, services, SSOError("failed", f"internal error: {type(exc).__name__}"), ip)
-    user = result.user
-    rid = getattr(request.state, "request_id", None)
-    services.db.audit("sso_login", user_id=user["id"], user_email=user["email"], request_id=rid,
-                      details={"ip": ip, "account": result.how, "groups": list(result.access.groups),
-                               **result.access.as_dict()})
-    if result.previous is not None:
-        services.db.audit("sso_access_changed", user_id=user["id"], user_email=user["email"], request_id=rid,
-                          details={"before": result.previous, "after": result.access.as_dict()})
-    token = services.auth.issue_token(user, source="sso", idp_session=result.idp_session)
-    resp = _sso_redirect(services)
-    resp.set_cookie(session_cookie_name(settings), token.access_token, max_age=token.expires_in, path="/",
-                    secure=bool(settings.cookie_secure), httponly=True, samesite="strict")
-    resp.delete_cookie(sso_cookie_name(settings), path="/", secure=bool(settings.cookie_secure), httponly=True,
-                       samesite="lax")
+    return _signed_in(request, services, result, ip)
+
+
+# ---------------------------------------------------------- SAML 2.0
+@auth_router.get("/saml/login", response_class=RedirectResponse, status_code=302)
+def saml_login(request: Request, services: Services = Depends(get_services)) -> RedirectResponse:
+    if not _saml(services):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "SAML single sign-on is not configured")
+    url, transaction = services.sso.begin()
+    settings = services.settings
+    resp = RedirectResponse(url, status_code=status.HTTP_302_FOUND)
+    resp.set_cookie(sso_cookie_name(settings), transaction, max_age=TRANSACTION_SECONDS, path="/",
+                    secure=bool(settings.cookie_secure), httponly=True, samesite="lax")
+    resp.headers["Cache-Control"] = "no-store"
     return resp
+
+
+@auth_router.post("/saml/acs", response_class=RedirectResponse, status_code=303)
+async def saml_acs(request: Request, services: Services = Depends(get_services)) -> RedirectResponse:
+    """The IdP's HTTP-POST. Cross-site, so this browser's SameSite cookie isn't here: the checked result waits
+    under a one-time code for /saml/finish, where it is."""
+    if not _saml(services):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "SAML single sign-on is not configured")
+    ip = client_ip(request)
+    if not request.app.state.sso_limiter.check(ip)[0]:
+        return _sso_failed(request, services, SSOError("rate_limited", "too many sign-ins from this IP"), ip)
+    if int(request.headers.get("content-length") or 0) > 400_000:
+        return _sso_failed(request, services, SSOError("failed", "the SAML response is too large"), ip)
+    form = await request.form()
+    saml_response, relay = form.get("SAMLResponse"), form.get("RelayState")
+    if not isinstance(saml_response, str) or not saml_response:
+        return _sso_failed(request, services, SSOError("failed", "no SAMLResponse"), ip)
+    try:
+        code = services.sso.accept(saml_response, relay if isinstance(relay, str) else None)
+    except SSOError as exc:
+        return _sso_failed(request, services, exc, ip)
+    except Exception as exc:
+        logger.exception("SAML sign-in failed")
+        return _sso_failed(request, services, SSOError("failed", f"internal error: {type(exc).__name__}"), ip)
+    resp = RedirectResponse(f"/api/auth/saml/finish?code={code}", status_code=status.HTTP_303_SEE_OTHER)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@auth_router.get("/saml/finish", response_class=RedirectResponse, status_code=303)
+def saml_finish(request: Request, services: Services = Depends(get_services)) -> RedirectResponse:
+    if not _saml(services):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "SAML single sign-on is not configured")
+    ip = client_ip(request)
+    try:
+        result = services.sso.complete_handoff(request.query_params.get("code"),
+                                               request.cookies.get(sso_cookie_name(services.settings)))
+    except SSOError as exc:
+        return _sso_failed(request, services, exc, ip)
+    except Exception as exc:
+        logger.exception("SAML sign-in failed")
+        return _sso_failed(request, services, SSOError("failed", f"internal error: {type(exc).__name__}"), ip)
+    return _signed_in(request, services, result, ip)
+
+
+@auth_router.get("/saml/metadata")
+def saml_metadata(services: Services = Depends(get_services)) -> Response:
+    """Service-provider metadata, for the IdP's "add application from metadata"."""
+    if not _saml(services):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "SAML single sign-on is not configured")
+    return Response(services.sso.sp.metadata(), media_type="application/samlmetadata+xml")
 
 
 @auth_router.post("/oidc/backchannel-logout")
 def sso_backchannel_logout(request: Request, logout_token: str = Form("", max_length=16384),
                            services: Services = Depends(get_services)) -> JSONResponse:
     """OpenID Connect Back-Channel Logout: the IdP calls this, server to server, when a session ends there."""
-    if services.sso is None:
+    if not _oidc(services):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Single sign-on is not configured")
     ip = client_ip(request)
     headers = {"Cache-Control": "no-store"}

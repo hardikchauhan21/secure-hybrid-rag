@@ -430,6 +430,17 @@ on either, jackhhao / Lakera unchanged, and the same 2 enterprise false positive
 | open item | moving someone to another group at the IdP applied only at their next sign-in | SCIM `/Groups` (create, PUT, PATCH in Okta's and Entra ID's styles, delete). With `SCIM_GROUP_ACCESS`, membership maps through the same `OIDC_GROUP_MAPPING` at once; out of the last mapped group, sessions end |
 | design review | a group push must not reach accounts the IdP doesn't own | members must be accounts SCIM provisioned or linked (so not the break-glass admin); renames and deletes recompute every member; each change is audited before and after |
 
+## Iteration 34: SAML 2.0 sign-in
+
+| Found by | Problem | Fix |
+|---|---|---|
+| open item | identity providers where SAML is the norm (ADFS, Shibboleth, older Okta and Entra ID apps) couldn't be used | SP-initiated SAML 2.0 sharing the OIDC account logic: group mapping, fail closed, linking, SCIM, audit |
+| design review | SAML's classic flaws: signature wrapping, replays, unsolicited responses, XXE | only the XML returned by the signature check is read; exactly one assertion; request IDs single use and shared by servers; assertion IDs remembered; no DTDs. 25 tests; two code mutations each fail them |
+| design review | the IdP's POST is cross-site: browsers don't send the SameSite cookie that ties the sign-in to the browser | the checked result waits under a one-time code; `/finish` (a top-level GET, which does carry it) requires the matching request. Checked in Chromium with the IdP on another site |
+| live check | Keycloak's SAML entityID is its OIDC issuer string, with other subject IDs: after an OIDC sign-in, the SAML one was refused as "already linked" | SAML identities live under `saml:<entityID>` |
+| live check | Keycloak generates its signing key at start, so a pinned certificate goes stale | `SAML_IDP_METADATA_URL`: SSO URL and keys from metadata, re-read hourly and on a failed signature (rotation) |
+| live check | 33 / 33 against Keycloak with response, assertion and both signed; unsigned refused; a real response edited, replayed or finished in another browser refused | runs in CI after the OIDC check |
+
 ## Open items (not yet addressed)
 
 
@@ -447,7 +458,7 @@ on either, jackhhao / Lakera unchanged, and the same 2 enterprise false positive
   produce loosely related answers. Generic questions ("What is the 401(k) match?") can lose the company's passage among hundreds of similar
   public ones.
 - Single sign-on: live tests with Okta and Entra ID (SCIM and back-channel logout were tested only with Keycloak and
-  requests shaped like theirs); SAML.
+  requests shaped like theirs). SAML single logout, encrypted assertions and signed AuthnRequests.
 - Sources that disagree: the judge was measured only with a local 7B model, on 104 self-written pairs; it misses
   some contradictions it calls unrelated ("pets welcome" / "animals other than service dogs may not enter").
 - Other languages: LLM translation takes about 10 s per question on a CPU (a GPU or a hosted LLM is faster); local

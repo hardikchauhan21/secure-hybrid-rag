@@ -2,7 +2,7 @@ PY ?= python3
 VENV ?= .venv
 BIN := $(VENV)/bin
 
-.PHONY: help install dev-backend dev-frontend test lint eval eval-hash train corpus up down up-sso down-sso sso-test ragas bench scale-data scale-test load-test demo-usage
+.PHONY: help install dev-backend dev-frontend test lint eval eval-hash train corpus up down up-sso down-sso sso-test up-saml saml-test ragas bench scale-data scale-test load-test demo-usage
 
 help:            ## Show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -69,6 +69,12 @@ down-sso:        ## Stop the stack started with up-sso
 
 sso-test:        ## Live single sign-on test against the up-sso stack (real Keycloak sign-ins)
 	cd backend && ../$(BIN)/python scripts/sso_live_test.py --app http://localhost:8080 --out eval/results/sso_live
+
+up-saml:         ## The SSO demo over SAML 2.0 instead of OpenID Connect (same Keycloak realm and users)
+	docker compose -f docker-compose.yml -f docker-compose.sso.yml -f docker-compose.saml.yml up -d --build
+
+saml-test:       ## Live SAML test against the up-saml stack (sign-ins, RBAC, attacks on a real signed response)
+	cd backend && ../$(BIN)/python scripts/sso_live_test.py --protocol saml --app http://localhost:8080 --out eval/results/saml_live
 
 bench:           ## Prompt-injection detector on 4 public benchmarks (downloads datasets once)
 	cd backend && HF_HUB_DISABLE_XET=1 ../$(BIN)/python -m scripts.benchmark_injection
