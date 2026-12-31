@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { api, apiUrl, type Analytics as Data, type AnalyticsTotals, type GapReport, type GapTopic } from "../api";
+import { api, apiUrl, type Analytics as Data, type AnswerCacheStats, type AnalyticsTotals, type GapReport, type GapTopic } from "../api";
 import { DataTable, HBars, Legend, Lines, StackedBars, type Point, type Series } from "../components/Charts";
 import { DeptBadge, LevelBadge } from "../components/Badges";
 
@@ -247,7 +247,53 @@ function KnowledgeGaps({ days }: { days: number }) {
   );
 }
 
-export default function Analytics({ canSeeQuestions }: { canSeeQuestions: boolean }) {
+function AnswerCache({ days, canClear }: { days: number; canClear: boolean }) {
+  const [stats, setStats] = useState<AnswerCacheStats | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const load = () => api.answerCache(days).then(setStats).catch((e) => setNote(String(e.message ?? e)));
+  useEffect(() => { load(); }, [days]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!stats) return note ? <div className="error">{note}</div> : null;
+  if (!stats.enabled) {
+    return <section className="card cache-card"><h3>Answer cache</h3><p className="muted">Turned off (ANSWER_CACHE=false).</p></section>;
+  }
+  const clear = async () => {
+    const r = await api.clearAnswerCache();
+    setNote(`Removed ${r.removed} ${r.removed === 1 ? "answer" : "answers"}.`);
+    load();
+  };
+  const pct = stats.hit_rate === null || stats.hit_rate === undefined ? "–" : `${(stats.hit_rate * 100).toFixed(0)}%`;
+  return (
+    <section className="card cache-card">
+      <div className="cache-head">
+        <div>
+          <h3>Answer cache</h3>
+          <p className="muted small">
+            Repeated and reworded first questions get an earlier answer, only between people who can read exactly the
+            same documents. Cleared when a document changes; kept {stats.ttl_hours} h
+            {stats.sharing === "user" ? "; per person" : ""}.
+          </p>
+        </div>
+        {canClear && <button onClick={clear} disabled={!stats.entries}>Clear cache</button>}
+      </div>
+      <div className="cache-stats">
+        <div><strong>{pct}</strong><span className="muted small">of {stats.eligible} cacheable questions reused</span></div>
+        <div>
+          <strong>{stats.median_ms_hit ?? "–"} ms</strong>
+          <span className="muted small">median when reused, {stats.median_ms_computed ?? "–"} ms when computed</span>
+        </div>
+        <div><strong>{stats.saved_seconds} s</strong><span className="muted small">answering time saved</span></div>
+        <div>
+          <strong>{stats.entries}</strong>
+          <span className="muted small">answers held for {stats.scopes} access {stats.scopes === 1 ? "profile" : "profiles"}</span>
+        </div>
+      </div>
+      {note && <p className="muted small">{note}</p>}
+    </section>
+  );
+}
+
+export default function Analytics({ canSeeQuestions, canClearCache = false }: { canSeeQuestions: boolean;
+  canClearCache?: boolean }) {
   const [days, setDays] = useState(30);
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -301,6 +347,7 @@ export default function Analytics({ canSeeQuestions }: { canSeeQuestions: boolea
           </div>
         </>
       )}
+      <AnswerCache days={days} canClear={canClearCache} />
       {canSeeQuestions && <KnowledgeGaps days={days} />}
     </div>
   );

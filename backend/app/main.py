@@ -21,6 +21,7 @@ from app import __version__
 from app.api.ratelimit import build_rate_limiter
 from app.api.routes_access import router as access_router
 from app.api.routes_analytics import router as analytics_router
+from app.api.routes_cache import router as cache_router
 from app.api.routes_chat import router as chat_router
 from app.api.routes_feedback import router as feedback_router
 from app.api.routes_other import admin_router, auth_router, docs_router
@@ -49,7 +50,9 @@ def _retention_due(services: Services) -> dict | None:
 
 
 async def _maintenance(services: Services) -> None:
-    """Background jobs: due document-sync sources, and the daily retention run. In a worker thread: they block."""
+    """Background jobs: due document-sync sources, the daily retention run and expired cached answers.
+
+    In a worker thread: they block."""
     from app.sync import run_due
 
     while True:
@@ -67,6 +70,11 @@ async def _maintenance(services: Services) -> None:
                     logger.info("retention run: %s", result["counts"])
             except Exception:
                 logger.exception("retention run failed")
+        if services.cache is not None:
+            try:  # expired entries hold questions people asked: don't keep them past their time
+                await asyncio.to_thread(services.cache.purge)
+            except Exception:
+                logger.exception("answer cache purge failed")
 
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
@@ -98,7 +106,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
             logger.info("seeded sample corpus: %s", ingest_manifest(svc, DEFAULT_OUT))
         INDEXED_CHUNKS.set(svc.store.count())
         scheduler = (asyncio.create_task(_maintenance(svc))
-                     if settings.sync_scheduler or settings.retention_scheduler else None)
+                     if settings.sync_scheduler or settings.retention_scheduler or svc.cache else None)
         yield
         if scheduler:
             scheduler.cancel()
@@ -168,6 +176,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
     app.include_router(sync_router)
     app.include_router(privacy_router)
     app.include_router(privacy_me_router)
+    app.include_router(cache_router)
 
     @app.get("/health", tags=["ops"])
     def health() -> dict:

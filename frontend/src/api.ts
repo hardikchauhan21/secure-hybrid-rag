@@ -57,6 +57,30 @@ export interface ChatResponse {
   events: GuardEvent[];
   trace: TraceStep[];
   latency_ms: number;
+  cache?: AnswerCacheInfo | null;
+}
+
+export interface AnswerCacheInfo {
+  status: "hit" | "stored" | "miss" | "skipped" | "error";
+  match?: "exact" | "reworded";
+  similarity?: number;
+}
+
+export interface AnswerCacheStats {
+  enabled: boolean;
+  entries?: number;
+  scopes?: number;
+  ttl_hours?: number;
+  sharing?: "scope" | "user";
+  days?: number;
+  answered?: number;
+  eligible?: number;
+  hits?: number;
+  skipped?: number;
+  hit_rate?: number | null;
+  median_ms_hit?: number | null;
+  median_ms_computed?: number | null;
+  saved_seconds?: number;
 }
 
 export interface Conversation {
@@ -578,6 +602,8 @@ export const api = {
     request<void>("/api/feedback", { method: "POST", body: JSON.stringify({ message_id, rating, ...extra }) }),
   feedbackQueue: (status: ReviewStatus | "all", rating: "down" | "up" | "all") =>
     request<FeedbackQueue>(`/api/admin/feedback?${new URLSearchParams({ status, rating, limit: "100" })}`),
+  answerCache: (days: number) => request<AnswerCacheStats>(`/api/admin/cache?days=${days}`),
+  clearAnswerCache: () => request<{ removed: number }>("/api/admin/cache", { method: "DELETE" }),
   analytics: (days: number) =>
     request<Analytics>(`/api/admin/analytics?days=${days}&tz_offset=${-new Date().getTimezoneOffset()}`),
   knowledgeGaps: (days: number, minPeople: number) =>

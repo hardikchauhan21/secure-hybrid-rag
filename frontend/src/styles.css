@@ -379,3 +379,14 @@ button.danger-solid:disabled { opacity: 0.45; cursor: not-allowed; }
 @media (max-width: 1500px) { .userbox > .pill.subtle { display: none; } .tabs button { padding-left: 10px; padding-right: 10px; } }
 .privacy-run td:nth-child(2) { white-space: nowrap; }
 .erase-confirm button { white-space: nowrap; }
+
+/* answer cache */
+.pill.reused { background: #e8f8f4; color: #00715a; }
+.cache-card { margin-top: 20px; }
+.cache-card h3 { margin: 0 0 4px; }
+.cache-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.cache-head > button { white-space: nowrap; }
+.cache-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-top: 14px; }
+.cache-stats > div { display: flex; flex-direction: column; gap: 2px; }
+.cache-stats strong { font-size: 1.5rem; }
+@media (max-width: 900px) { .cache-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

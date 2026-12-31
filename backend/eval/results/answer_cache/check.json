@@ -1,0 +1,47 @@
+{
+  "embedder": "BAAI/bge-small-en-v1.5",
+  "min_similarity": 0.8,
+  "matching": {
+    "rewordings": 20,
+    "look_alikes": 40,
+    "strict": {
+      "matched": 16,
+      "false_matches": 0
+    },
+    "embedding_only": {
+      "matched": 19,
+      "false_matches": 33
+    },
+    "missed": [
+      [
+        "How many PTO days do new employees receive?",
+        "How much paid time off does a new hire get?",
+        0.738
+      ],
+      [
+        "How many unused PTO days carry over to next year?",
+        "How many PTO days can I roll over into next year?",
+        0.909
+      ],
+      [
+        "Can I paste confidential data into public AI chatbots?",
+        "Am I allowed to put confidential data into public AI chatbots?",
+        0.964
+      ],
+      [
+        "What revenue growth is assumed for FY2027?",
+        "What revenue growth does the FY2027 budget assume?",
+        0.964
+      ]
+    ],
+    "false_matches": []
+  },
+  "equivalence": {
+    "golden_questions": 117,
+    "asked": 585,
+    "reused": 428,
+    "stored": 113,
+    "different_answers": [],
+    "unreadable_citations": []
+  }
+}

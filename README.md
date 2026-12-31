@@ -52,6 +52,12 @@ live web search.
   **knowledge-gap report** groups unanswered questions by topic with embeddings and ranks them by how many people
   asked ("per diem: 18 people, 5 wordings"). It then checks each topic: no document exists, the askers lack
   access to one that does, or it is answered now. [docs/ANALYTICS.md](docs/ANALYTICS.md)
+- **Permission-safe answer cache.** Repeated and reworded first questions reuse a checked answer, but only between
+  people whose retrieval scope (departments, clearance, grants) is identical; per-department change counters drop it
+  when a document changes, and every hit re-checks its sources. Strict matching keeps "discounts above 15 %" from
+  reusing "below 15 %" (0 of 40 look-alikes matched; embeddings alone matched 33). With a local LLM at 4 users:
+  0.18 → **0.81 req/s**, median 21 s → 61 ms; 0 differences from uncached answers over 585 golden questions.
+  [docs/ANSWER_CACHE.md](docs/ANSWER_CACHE.md)
 - **Data retention and the right to be forgotten.** Conversations expire per department (HR 60 days, Legal
   kept…), closed access requests and old audit entries too, applied daily with a deletion report per run. **Legal
   holds** stop both retention and erasure. Erasing a person deletes their account, chats, feedback and requests;
@@ -228,7 +234,7 @@ refused. Setup for your own identity provider: [docs/SSO.md](docs/SSO.md).
 make install        # venv + backend deps + frontend deps
 make dev-backend    # API on :8000 with the sample corpus (embedded Qdrant)
 make dev-frontend   # UI on :5173
-make test           # 369 tests, no network needed
+make test           # 395 tests, no network needed
 make eval           # evaluation report -> backend/eval/results/
 make bench          # prompt-injection detector on 4 public benchmarks
 ```

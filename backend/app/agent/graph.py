@@ -51,6 +51,7 @@ from app.agent.components import (
     Router,
     looks_like_refusal,
 )
+from app.answer_cache import AnswerCache
 from app.freshness import find_conflicts
 from app.guardrails import pii
 from app.guardrails.injection import InjectionDetector
@@ -87,6 +88,8 @@ class AgentState(TypedDict, total=False):
     input_verdict: dict
     output_verdict: dict
     citations: list[dict]
+    cache: dict            # what the answer cache did (hit / miss / stored / skipped)
+    cache_lookup: Any      # the lookup, kept so the answer can be stored after the output guard
     # append-only logs (LangGraph reducers merge node updates)
     trace: Annotated[list[dict], operator.add]
     events: Annotated[list[dict], operator.add]
@@ -100,6 +103,11 @@ INPUT_BLOCKED_ANSWER = (
 
 def _step(name: str, started: float, **info: Any) -> dict:
     return {"node": name, "ms": round((time.perf_counter() - started) * 1000, 1), **info}
+
+
+def _public(info: dict) -> dict:
+    """The trace is shown to the asker: no cache entry ids."""
+    return {k: v for k, v in info.items() if k != "entry_id"}
 
 
 class CopilotAgent:
@@ -124,6 +132,7 @@ class CopilotAgent:
         web_max_results: int = 4,
         min_grounding: float = 0.35,
         calculator: TableCalculator | None = None,
+        answer_cache: AnswerCache | None = None,
     ):
         self.store = store
         self.detector = detector
@@ -137,6 +146,7 @@ class CopilotAgent:
         self.web = web_search
         self.restricted_terms = restricted_terms
         self.calculator = calculator
+        self.answer_cache = answer_cache
         self.top_k = top_k
         self.candidates = candidates
         self.max_rewrites = max_rewrites
@@ -182,6 +192,33 @@ class CopilotAgent:
         update["trace"] = [_step("input_guard", t, risk=round(verdict.risk, 3), blocked=blocked,
                                  rules=verdict.matched_rules[:5])]
         return update
+
+    def cache_lookup(self, state: AgentState) -> dict:
+        """After the input guard: reuse an answer computed for the same question and the same readable scope."""
+        t = time.perf_counter()
+        try:
+            found = self.answer_cache.lookup(state["principal"], state["question"],
+                                             allow_web=state.get("allow_web", True), history=state.get("history"))
+        except Exception:  # the cache must never break answering
+            logger.exception("answer cache lookup failed")
+            return {"cache": {"status": "error"}, "trace": [_step("answer_cache", t, status="error")]}
+        update: dict = {"cache_lookup": found, "cache": found.info()}
+        if found.status == "hit":
+            update |= self.answer_cache.hit_state(found)
+        update["trace"] = [_step("answer_cache", t, **_public(found.info()))]
+        return update
+
+    def cache_store(self, state: AgentState) -> dict:
+        t = time.perf_counter()
+        found = state.get("cache_lookup")
+        if found is None:
+            return {}
+        try:
+            result = self.answer_cache.store(found, state, user_id=state["principal"].user_id)
+        except Exception:
+            logger.exception("answer cache store failed")
+            return {"cache": {"status": "error"}}
+        return {"cache": result.info(), "trace": [_step("cache_store", t, **_public(result.info()))]}
 
     def refuse(self, state: AgentState) -> dict:
         if state.get("block_reason") == "query_too_long":
@@ -393,9 +430,14 @@ class CopilotAgent:
                                 **({"answer_replaced": replaced} if replaced else {}))]}
 
     # ================================================================ routing
+    def _after_input(self, state: AgentState) -> str:
+        if state.get("blocked"):
+            return "refuse"
+        return "cache_lookup" if self.answer_cache else "contextualize"
+
     @staticmethod
-    def _after_input(state: AgentState) -> str:
-        return "refuse" if state.get("blocked") else "contextualize"
+    def _after_cache(state: AgentState) -> str:
+        return END if (state.get("cache") or {}).get("status") == "hit" else "contextualize"
 
     @staticmethod
     def _after_route(state: AgentState) -> str:
@@ -426,10 +468,11 @@ class CopilotAgent:
     def _build(self):
         g = StateGraph(AgentState)
         for name in ("input_guard", "refuse", "contextualize", "route", "retrieve", "rewrite", "web_search",
-                     "generate", "direct_answer", "output_guard"):
+                     "generate", "direct_answer", "output_guard", "cache_lookup", "cache_store"):
             g.add_node(name, getattr(self, name))
         g.add_edge(START, "input_guard")
-        g.add_conditional_edges("input_guard", self._after_input, ["refuse", "contextualize"])
+        g.add_conditional_edges("input_guard", self._after_input, ["refuse", "cache_lookup", "contextualize"])
+        g.add_conditional_edges("cache_lookup", self._after_cache, [END, "contextualize"])
         g.add_edge("refuse", END)
         g.add_edge("contextualize", "route")
         g.add_conditional_edges("route", self._after_route, ["direct_answer", "web_search", "retrieve"])
@@ -438,7 +481,8 @@ class CopilotAgent:
         g.add_conditional_edges("web_search", self._after_web, ["retrieve", "generate"])
         g.add_edge("generate", "output_guard")
         g.add_edge("direct_answer", "output_guard")
-        g.add_edge("output_guard", END)
+        g.add_edge("output_guard", "cache_store")
+        g.add_edge("cache_store", END)
         return g.compile()
 
     # ================================================================== API

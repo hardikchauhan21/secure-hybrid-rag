@@ -182,7 +182,7 @@ def test_erasure(svc, tmp_path):
     preview = privacy.erase_user(svc, carol, actor=admin, dry_run=True)
     assert preview["counts"] == {"conversations": 1, "messages": 3, "feedback": 1, "feedback_on_their_answers": 1,
                                  "access_requests": 1, "sso_links": 1, "account": 1, "names_replaced": 1,
-                                 "audit_rows_masked": 2}
+                                 "cached_answers": 0, "audit_rows_masked": 2}
     assert svc.db.get_user(carol) is not None
     with pytest.raises(privacy.PrivacyError, match="your own"):
         privacy.erase_user(svc, admin["user_id"], actor=admin)

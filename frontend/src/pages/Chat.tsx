@@ -32,6 +32,7 @@ interface Msg {
   error?: string;
   rating?: 1 | -1;
   explained?: boolean; // the user said what went wrong
+  reused?: "exact" | "reworded"; // answered from the answer cache
 }
 
 type RateFn = (rating: 1 | -1, extra?: { reason?: FeedbackReason; comment?: string }) => Promise<void>;
@@ -89,7 +90,7 @@ function toMsg(r: ChatResponse): Msg {
   return {
     id: r.message_id, role: "assistant", content: r.answer, citations: r.citations, trace: r.trace,
     events: r.events, route: r.route, grounding: r.grounding, blocked: r.blocked, mode: r.generation_mode,
-    latency: r.latency_ms,
+    latency: r.latency_ms, reused: r.cache?.status === "hit" ? r.cache.match : undefined,
   };
 }
 
@@ -130,6 +131,13 @@ function AssistantMessage({ m, onRate, onRequestAccess }: { m: Msg; onRate: Rate
             {m.mode && (
               <span className="pill subtle" title={m.mode === "table" ? "Calculated over every row of the cited sheet" : undefined}>
                 {m.mode === "table" ? "calculated from table" : m.mode}
+              </span>
+            )}
+            {m.reused && (
+              <span className="pill reused" title={m.reused === "reworded"
+                ? "The same question, worded differently, was answered for someone with exactly your access. Its sources were checked again for you."
+                : "This question was answered for someone with exactly your access. Its sources were checked again for you."}>
+                reused answer{m.reused === "reworded" ? " · reworded" : ""}
               </span>
             )}
             {typeof m.grounding === "number" && (
@@ -195,6 +203,7 @@ export default function Chat({ user, onRequestAccess }: { user: User; onRequestA
               trace: m.metadata.trace ?? [], events: m.metadata.events ?? [], route: m.metadata.route,
               grounding: m.metadata.grounding, blocked: m.metadata.blocked, mode: m.metadata.generation_mode,
               rating: m.feedback?.rating, explained: Boolean(m.feedback?.reason || m.feedback?.comment),
+              reused: m.metadata.cache?.status === "hit" ? m.metadata.cache.match : undefined,
             },
       ),
     );

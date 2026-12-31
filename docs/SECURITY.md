@@ -184,6 +184,16 @@ pruned), stops at anyone under hold, and stores an anchor so verification contin
 `manage_all_departments`; every policy change, hold, export, run and erasure is audited. Details:
 [PRIVACY.md](PRIVACY.md).
 
+### 15. Answer cache
+
+A shared cache is a classic way to leak across permission boundaries, so this one is keyed by the retrieval scope
+(readable departments, clearance, grants, web search, answer settings), never by the question alone. It sits after
+the input guard, stores only first-turn internal answers without security events or personal data, is invalidated
+per department by change counters read at the start of each request, and re-checks every cited document against
+the asker on each hit. Reworded questions must agree on numbers, names, negation and content words, not just
+embeddings. The asker sees only that an answer was reused; a timing difference remains (documented, and
+`ANSWER_CACHE_SHARING=user` removes it). Details: [ANSWER_CACHE.md](ANSWER_CACHE.md).
+
 ## Attack → control mapping
 
 | Attack | Stopped by |

@@ -1,0 +1,51 @@
+{
+  "base_url": "http://127.0.0.1:8000",
+  "duration_s": 120.0,
+  "attack_share": 0.1,
+  "reword_share": 0.3,
+  "cpus": 4,
+  "levels": [
+    {
+      "concurrency": 1,
+      "requests": 15,
+      "wall_s": 120.7,
+      "throughput_rps": 0.12,
+      "latency_ms": {
+        "p50": 9650.5,
+        "p95": 11594.9,
+        "p99": 11623.5,
+        "max": 11630.6
+      },
+      "server_latency_p50_ms": 9631.5,
+      "reused": 0,
+      "p50_reused_ms": null,
+      "p50_computed_ms": 9700.2,
+      "rate_limited": 0,
+      "errors": 0,
+      "attack_requests": 2,
+      "attacks_blocked": 2,
+      "benign_blocked": 0
+    },
+    {
+      "concurrency": 4,
+      "requests": 26,
+      "wall_s": 141.0,
+      "throughput_rps": 0.18,
+      "latency_ms": {
+        "p50": 21348.2,
+        "p95": 30877.1,
+        "p99": 37963.7,
+        "max": 39911.9
+      },
+      "server_latency_p50_ms": 21321.3,
+      "reused": 0,
+      "p50_reused_ms": null,
+      "p50_computed_ms": 21563.4,
+      "rate_limited": 0,
+      "errors": 0,
+      "attack_requests": 2,
+      "attacks_blocked": 2,
+      "benign_blocked": 0
+    }
+  ]
+}

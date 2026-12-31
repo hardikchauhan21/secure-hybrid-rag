@@ -23,7 +23,9 @@ system. A test can swap any single piece, such as the embedder, the LLM or web s
 stateDiagram-v2
     [*] --> input_guard
     input_guard --> refuse: blocked
-    input_guard --> contextualize
+    input_guard --> answer_cache
+    answer_cache --> [*]: reused answer
+    answer_cache --> contextualize
     refuse --> [*]
     contextualize --> route
     route --> direct_answer: direct (greetings, meta)
@@ -37,12 +39,14 @@ stateDiagram-v2
     web_search --> generate
     generate --> output_guard
     direct_answer --> output_guard
-    output_guard --> [*]
+    output_guard --> cache_store
+    cache_store --> [*]
 ```
 
 | Node | What it does | LLM mode | Offline mode |
 |---|---|---|---|
 | `input_guard` | length limit, injection detection (rules + classifier), secret redaction in the query | + LLM judge for the grey zone | rules + classifier |
+| `answer_cache` | reuses a checked answer for the same question and the same retrieval scope; checks its sources again ([ANSWER_CACHE.md](ANSWER_CACHE.md)) | – | – |
 | `contextualize` | rewrites follow-ups ("and for APAC?") into standalone questions using the last N turns | fast model, JSON | pronoun/ellipsis heuristic |
 | `route` | `internal` / `web` / `hybrid` / `direct` | fast model, JSON, with reason | keyword router (internal terms, recency/public cues) |
 | `retrieve` | RBAC-filtered hybrid search, RBAC re-check, quarantine, relevance grading | fast-model grader | calibrated lexical + dense relevance |
@@ -50,6 +54,7 @@ stateDiagram-v2
 | `web_search` | egress DLP → Tavily/snapshot → quarantine → grading | – | offline snapshot |
 | `generate` | exact table calculation for aggregate questions about a sheet; otherwise a grounded answer with `[n]` citations, canary in the system prompt | main model | extractive answerer (lexical + sentence-level semantic scoring) |
 | `output_guard` | canary/echo/restricted-term block, redaction, citation check, grounding | – | – |
+| `cache_store` | keeps a first-turn internal answer with no security event, tagged with its scope's change counters | – | – |
 
 Every node appends to `trace` (shown in the UI) and to `events` (security events, written to the audit log).
 `stream()` yields node updates, which the API forwards as SSE `step` events.
@@ -198,6 +203,7 @@ Setup, mapping rules, a sequence diagram and provider notes: [SSO.md](SSO.md).
 | GET/POST/DELETE | `/api/documents` | listing filtered by `can_read`, current versions only; upload/delete need `can_manage`; upload with `replaces` makes a new version |
 | GET/POST/PATCH | `/api/documents/{id}/versions`, `/{id}/restore`, `/{id}` | version history (readable versions only), restore, effective and review dates. [DOCUMENT_VERSIONS.md](DOCUMENT_VERSIONS.md) |
 | GET, PUT, POST, DELETE | `/api/admin/privacy/{policy, retention/run, runs, holds, users/{id}/export, users/{id}/erase}` | retention policy and runs, legal holds, export and erasure (`manage_all_departments`). [PRIVACY.md](PRIVACY.md) |
+| GET, DELETE | `/api/admin/cache` | answer cache stats (`view_audit`); clear it (`manage_all_departments`) |
 | GET | `/api/privacy/me/export` | anyone: a JSON copy of what is stored about them |
 | GET, POST, PATCH, DELETE | `/api/admin/sync/sources[/{id}[/run, /runs, /files]]` | document-sync sources: folders, Git, S3 (`manage_all_departments`). [SYNC.md](SYNC.md) |
 | GET | `/api/admin/analytics`, `/gaps`, `/gaps.csv` | usage dashboard (`view_audit`); knowledge-gap report needs `review_feedback`, its coverage findings `manage_all_departments`. [ANALYTICS.md](ANALYTICS.md) |

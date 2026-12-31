@@ -350,6 +350,12 @@ sentences, about 30 MB). The load test cycles through the 99 golden questions, s
 **warm-cache** case: many users asking about the same popular documents. A question whose passages were never seen
 still costs about 320 ms. No request failed and no rate limit was hit (it was raised for the test).
 
+### Answer cache, before and after
+
+With the free local LLM, 4 users: 0.18 → **0.81 req/s**, median 21.3 s → 61 ms, starting from an empty cache; in
+offline mode +52 % to +75 % throughput. Every attack was still blocked. Details and the correctness checks (0
+differences from uncached answers over 585 questions): [ANSWER_CACHE.md](ANSWER_CACHE.md).
+
 ## Scanned PDFs (OCR)
 
 The sample corpus includes a generated "scan": an image-only A4 page, rotated 0.7°, blurred, speckled with noise and

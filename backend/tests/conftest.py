@@ -22,7 +22,8 @@ PASSWORD = "demo1234"
 
 def make_settings(tmp: Path, **overrides) -> Settings:
     base = dict(app_env="test", data_dir=tmp, sqlite_path=":memory:", embedding_provider="hash",
-                rate_limit_per_minute=1000, log_level="WARNING", sync_scheduler=False, retention_scheduler=False)
+                rate_limit_per_minute=1000, log_level="WARNING", sync_scheduler=False, retention_scheduler=False,
+                answer_cache=False)
     base.update(overrides)
     return Settings(**base)
 

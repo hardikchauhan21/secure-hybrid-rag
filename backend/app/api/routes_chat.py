@@ -135,7 +135,8 @@ def record_chat(services: Services, principal: Principal, state: dict, latency_m
         latency_ms=latency_ms, ts=ts,
         details={"input": state.get("input_verdict"), "output": state.get("output_verdict") or {},
                  "mode": state.get("generation_mode"), "outcome": chat_outcome(state, NOT_FOUND_ANSWER),
-                 "departments": sorted(principal.departments), **({"via_grant": via_grant} if via_grant else {})},
+                 "departments": sorted(principal.departments), **({"via_grant": via_grant} if via_grant else {}),
+                 **({"cache": state["cache"]["status"]} if state.get("cache") else {})},
     )
     for event in state.get("events", []):
         if event["type"] in SECURITY_EVENTS:
@@ -154,7 +155,7 @@ def _finalize(services: Services, request: Request, principal: Principal, conv_i
     meta = {
         "citations": state.get("citations", []), "route": state.get("route"), "blocked": blocked,
         "events": state.get("events", []), "trace": state.get("trace", []), "grounding": verdict.get("grounding"),
-        "generation_mode": state.get("generation_mode"),
+        "generation_mode": state.get("generation_mode"), "cache": state.get("cache"),
     }
     stored_question = state.get("question", "")
     services.db.add_message(conv_id, "user", stored_question, {"blocked": blocked})
@@ -168,8 +169,15 @@ def _finalize(services: Services, request: Request, principal: Principal, conv_i
         blocked=blocked, block_reason=state.get("block_reason") or None,
         generation_mode=state.get("generation_mode"), grounding=verdict.get("grounding"),
         events=state.get("events", []), trace=state.get("trace", []), input_verdict=state.get("input_verdict"),
-        latency_ms=latency_ms,
+        latency_ms=latency_ms, cache=_public_cache(state.get("cache")),
     )
+
+
+def _public_cache(info: dict | None) -> dict | None:
+    """What the asker sees: whether the answer was reused and how it matched (never who asked before, or when)."""
+    if not info:
+        return None
+    return {k: info[k] for k in ("status", "match", "similarity") if k in info}
 
 
 @router.post("/chat", response_model=ChatResponse)
@@ -257,3 +265,6 @@ def feedback(body: FeedbackRequest, principal: Principal = Depends(require(Permi
     if body.rating > 0 and (body.reason or body.comment):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "A reason is only for unhelpful answers")
     services.db.upsert_feedback(body.message_id, principal.user_id, body.rating, body.comment, body.reason)
+    entry = (services.db.message_metadata(body.message_id).get("cache") or {}).get("entry_id")
+    if body.rating < 0 and entry:  # an answer someone found unhelpful is not handed to anyone else
+        services.db.cache_delete(ids=[entry])

@@ -169,7 +169,14 @@ class Settings(BaseSettings):
     retention_chat_days: int = Field(365, ge=0, le=36500)            # conversations inactive this long
     retention_access_request_days: int = Field(730, ge=0, le=36500)  # closed access requests
     retention_audit_days: int = Field(0, ge=0, le=36500)             # audit log (pruned from its start)
-    retention_scheduler: bool = True  # apply the policy once a day in the background
+    retention_scheduler: bool = True
+    # Answer cache (docs/ANSWER_CACHE.md): repeated and reworded first questions reuse a checked answer computed
+    # for the same readable scope; invalidated by document changes. "user" keeps entries per person.
+    answer_cache: bool = True
+    answer_cache_ttl_hours: float = Field(default=24, gt=0, le=24 * 90)
+    answer_cache_min_similarity: float = Field(default=0.8, ge=0.5, le=1.0)
+    answer_cache_sharing: Literal["scope", "user"] = "scope"
+    answer_cache_max_entries: int = Field(default=20000, ge=100)  # apply the policy once a day in the background
     # --- document sync (folders, Git repositories, S3 buckets) ------------------------------------
     sync_scheduler: bool = True  # run sources with an interval in the background
     # folder sources must be inside one of these (default: <DATA_DIR>/sync); JSON list in the environment

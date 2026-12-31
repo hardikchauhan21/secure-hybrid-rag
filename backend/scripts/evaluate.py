@@ -208,6 +208,7 @@ def main() -> None:
 
     tmp = Path(tempfile.mkdtemp(prefix="copilot-eval-"))
     settings = Settings(app_env="test", data_dir=tmp, sqlite_path=":memory:", embedding_provider=args.embedder,
+                        answer_cache=False,  # measures the pipeline itself; the cache is checked separately
                         log_level="WARNING")
     services = build_services(settings)
     if not (DEFAULT_OUT / "manifest.json").exists():

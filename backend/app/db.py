@@ -232,6 +232,27 @@ CREATE TABLE IF NOT EXISTS audit_anchor (
     pruned_rows INTEGER NOT NULL,
     updated_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS corpus_generations (
+    department TEXT PRIMARY KEY,
+    generation INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS answer_cache (
+    id TEXT PRIMARY KEY,
+    scope_key TEXT NOT NULL,
+    exact_key TEXT NOT NULL,
+    question TEXT NOT NULL,
+    signature TEXT NOT NULL,
+    vector BLOB NOT NULL,
+    generations TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    user_id TEXT,
+    created_at REAL NOT NULL,
+    expires_at REAL NOT NULL,
+    hits INTEGER NOT NULL DEFAULT 0,
+    last_hit_at REAL
+);
+CREATE INDEX IF NOT EXISTS idx_answer_cache_scope ON answer_cache(scope_key, created_at);
+CREATE INDEX IF NOT EXISTS idx_answer_cache_user ON answer_cache(user_id);
 CREATE TABLE IF NOT EXISTS job_leases (
     name TEXT PRIMARY KEY,
     lease_until REAL NOT NULL
@@ -663,6 +684,68 @@ class Database:
         return [dict(r) | {"counts": json.loads(r["counts"]), "items": json.loads(r["items"]),
                            "dry_run": bool(r["dry_run"])} for r in rows]
 
+    # ------------------------------------------------------------ answer cache
+    def corpus_generations(self, departments: Sequence[str]) -> dict[str, int]:
+        """The change counter of each department (``*`` = every department). Missing ones are 0."""
+        names = list(dict.fromkeys(departments))
+        with self.connect() as c:
+            rows = c.execute(f"SELECT department, generation FROM corpus_generations WHERE department IN"
+                             f" ({','.join('?' * len(names))})", names).fetchall() if names else []
+        found = {r["department"]: r["generation"] for r in rows}
+        return {d: found.get(d, 0) for d in names}
+
+    def bump_corpus(self, *departments: str) -> None:
+        """Something in these departments changed: cached answers computed before are no longer served."""
+        with self.connect() as c:
+            c.executemany("INSERT INTO corpus_generations(department, generation) VALUES (?, 1) ON CONFLICT(department)"
+                          " DO UPDATE SET generation = generation + 1", [(d,) for d in dict.fromkeys(departments)])
+
+    def cache_put(self, **row) -> str:
+        entry_id = _new_id()
+        with self.connect() as c:
+            c.execute("INSERT INTO answer_cache(id, scope_key, exact_key, question, signature, vector, generations,"
+                      " payload, user_id, created_at, expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                      (entry_id, row["scope_key"], row["exact_key"], row["question"], json.dumps(row["signature"]),
+                       row["vector"], json.dumps(row["generations"]), json.dumps(row["payload"], default=str),
+                       row.get("user_id"), row["created_at"], row["expires_at"]))
+        return entry_id
+
+    def cache_candidates(self, scope_key: str, now: float, limit: int) -> list[dict]:
+        with self.connect() as c:
+            rows = c.execute("SELECT * FROM answer_cache WHERE scope_key=? AND expires_at>? ORDER BY created_at DESC"
+                             " LIMIT ?", (scope_key, now, limit)).fetchall()
+        return [dict(r) for r in rows]
+
+    def cache_hit(self, entry_id: str, now: float) -> None:
+        with self.connect() as c:
+            c.execute("UPDATE answer_cache SET hits = hits + 1, last_hit_at=? WHERE id=?", (now, entry_id))
+
+    def cache_delete(self, *, ids: Sequence[str] = (), user_id: str | None = None, expired_before: float | None = None,
+                     everything: bool = False) -> int:
+        with self.connect() as c:
+            if everything:
+                return c.execute("DELETE FROM answer_cache").rowcount
+            n = 0
+            if ids:
+                n += c.execute(f"DELETE FROM answer_cache WHERE id IN ({','.join('?' * len(ids))})", list(ids)).rowcount
+            if user_id:
+                n += c.execute("DELETE FROM answer_cache WHERE user_id=?", (user_id,)).rowcount
+            if expired_before is not None:
+                n += c.execute("DELETE FROM answer_cache WHERE expires_at<=?", (expired_before,)).rowcount
+            return n
+
+    def cache_stats(self, now: float) -> dict:
+        with self.connect() as c:
+            row = c.execute("SELECT COUNT(*) AS entries, COALESCE(SUM(hits), 0) AS hits, COUNT(DISTINCT scope_key)"
+                            " AS scopes FROM answer_cache WHERE expires_at>?", (now,)).fetchone()
+        return dict(row)
+
+    def cache_trim(self, max_entries: int) -> int:
+        """Keep the newest ``max_entries`` entries."""
+        with self.connect() as c:
+            return c.execute("DELETE FROM answer_cache WHERE id NOT IN (SELECT id FROM answer_cache ORDER BY"
+                             " created_at DESC LIMIT ?)", (max_entries,)).rowcount
+
     def try_lease(self, name: str, seconds: float) -> bool:
         """A named job lease shared by every replica (SQLite: one writer at a time makes this atomic)."""
         now = time.time()
@@ -790,6 +873,11 @@ class Database:
                 (message_id,),
             ).fetchone()
         return row["user_id"] if row else None
+
+    def message_metadata(self, message_id: str) -> dict:
+        with self.connect() as c:
+            row = c.execute("SELECT metadata FROM messages WHERE id=?", (message_id,)).fetchone()
+        return json.loads(row["metadata"]) if row and row["metadata"] else {}
 
     # ---------------------------------------------------------------- feedback
     # ------------------------------------------------------------ access requests
@@ -1146,6 +1234,7 @@ class Database:
                 "INSERT OR REPLACE INTO restricted_terms(term,department,classification) VALUES (?,?,?)",
                 (term.strip(), department, classification),
             )
+        self.bump_corpus("*")  # the output guard changed: no cached answer skips it
 
     def list_restricted_terms(self) -> list[dict]:
         with self.connect() as c:

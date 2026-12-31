@@ -173,9 +173,11 @@ class IngestionService:
             self.store.delete_document(doc_id)  # keep DB and index consistent
             if added:
                 self.db.delete_document(doc_id)
+            self.db.bump_corpus(department)
             raise
         if previous:  # the old version leaves the index only once the new one is in
             self.store.delete_document(previous["id"])
+        self.db.bump_corpus(department)  # after the index changed: cached answers from before are not served
         self.upload_dir.mkdir(parents=True, exist_ok=True)
         (self.upload_dir / f"{doc_id}{ext}").write_bytes(data)
         logger.info("ingested %s (%s/%s): %d chunks via %s%s", safe_name, department, level.label,
@@ -204,9 +206,11 @@ class IngestionService:
             self.db.make_current(doc_id, current["id"] if current else None)
         except Exception:
             self.store.delete_document(doc_id)
+            self.db.bump_corpus(row["department"])
             raise
         if current:
             self.store.delete_document(current["id"])
+        self.db.bump_corpus(row["department"])
         return self.db.get_document(doc_id)
 
     def _prepare(self, safe_name: str, data: bytes, title: str | None):
@@ -252,12 +256,16 @@ class IngestionService:
         level = Classification.parse(classification)
         self.store.set_document_payload(doc_id, {"classification": level.label, "classification_level": int(level)})
         self.db.set_document_classification(doc_id, level.label)
+        self.db.bump_corpus(row["department"])
 
     def delete(self, doc_id: str) -> None:
         """Delete the document with every version: index, rows, tables and stored files."""
         versions = self.db.document_versions(doc_id) or [{"id": doc_id}]
-        for v in versions:
-            self.store.delete_document(v["id"])
-            self.db.delete_document(v["id"])
-            for f in self.upload_dir.glob(f"{v['id']}.*"):
-                f.unlink(missing_ok=True)
+        try:
+            for v in versions:
+                self.store.delete_document(v["id"])
+                self.db.delete_document(v["id"])
+                for f in self.upload_dir.glob(f"{v['id']}.*"):
+                    f.unlink(missing_ok=True)
+        finally:
+            self.db.bump_corpus(*({v["department"] for v in versions if v.get("department")} or {"*"}))

@@ -11,6 +11,8 @@ const NODE_LABEL: Record<string, string> = {
   generate: "Generate answer",
   direct_answer: "Direct reply",
   output_guard: "Output guardrails",
+  answer_cache: "Answer cache",
+  cache_store: "Store answer",
 };
 
 function detail(step: TraceStep): string {
@@ -46,6 +48,15 @@ function detail(step: TraceStep): string {
       return `${s.blocked ? "BLOCKED · " : ""}grounding ${s.grounding ?? "n/a"}${
         Array.isArray(s.redactions) && s.redactions.length ? ` · redacted ${(s.redactions as string[]).join(", ")}` : ""
       }${s.answer_replaced ? ` · LLM answer replaced (${s.answer_replaced})` : ""}`;
+    case "answer_cache":
+      if (s.status === "hit") {
+        return s.match === "reworded"
+          ? `reused a checked answer (reworded question, similarity ${s.similarity})`
+          : "reused a checked answer (same question)";
+      }
+      return s.status === "skipped" ? `not used: ${s.reason}` : s.reason ? `no match: ${s.reason}` : "no match";
+    case "cache_store":
+      return s.status === "stored" ? "answer stored for people with the same access" : String(s.reason ?? "not stored");
     case "contextualize":
       return s.changed ? `rewritten (${s.mode})` : "standalone";
     default:

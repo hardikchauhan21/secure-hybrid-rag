@@ -142,7 +142,7 @@ export default function App() {
         {page === "chat" && <Chat user={user} onRequestAccess={accessEnabled ? () => setPage("access") : undefined} />}
         {page === "documents" && <Documents user={user} />}
         {page === "admin" && canAudit && <Admin />}
-        {page === "analytics" && canAudit && <Analytics canSeeQuestions={canReview} />}
+        {page === "analytics" && canAudit && <Analytics canSeeQuestions={canReview} canClearCache={canSync} />}
         {page === "feedback" && canReview && <Feedback />}
         {page === "sync" && canSync && <Sync />}
         {page === "privacy" && canSync && <Privacy me={user.user_id} />}

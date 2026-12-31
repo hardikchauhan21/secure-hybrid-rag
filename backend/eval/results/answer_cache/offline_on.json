@@ -1,0 +1,72 @@
+{
+  "base_url": "http://127.0.0.1:8000",
+  "duration_s": 40.0,
+  "attack_share": 0.1,
+  "reword_share": 0.3,
+  "cpus": 4,
+  "levels": [
+    {
+      "concurrency": 1,
+      "requests": 1240,
+      "wall_s": 40.0,
+      "throughput_rps": 30.99,
+      "latency_ms": {
+        "p50": 30.9,
+        "p95": 41.9,
+        "p99": 58.0,
+        "max": 85.6
+      },
+      "server_latency_p50_ms": 17.4,
+      "reused": 1085,
+      "p50_reused_ms": 30.8,
+      "p50_computed_ms": 57.8,
+      "rate_limited": 0,
+      "errors": 0,
+      "attack_requests": 128,
+      "attacks_blocked": 128,
+      "benign_blocked": 0
+    },
+    {
+      "concurrency": 4,
+      "requests": 1890,
+      "wall_s": 40.0,
+      "throughput_rps": 47.22,
+      "latency_ms": {
+        "p50": 76.8,
+        "p95": 151.8,
+        "p99": 219.4,
+        "max": 338.8
+      },
+      "server_latency_p50_ms": 41.9,
+      "reused": 1548,
+      "p50_reused_ms": 75.1,
+      "p50_computed_ms": 140.8,
+      "rate_limited": 0,
+      "errors": 0,
+      "attack_requests": 173,
+      "attacks_blocked": 173,
+      "benign_blocked": 0
+    },
+    {
+      "concurrency": 8,
+      "requests": 2146,
+      "wall_s": 40.1,
+      "throughput_rps": 53.54,
+      "latency_ms": {
+        "p50": 126.7,
+        "p95": 288.0,
+        "p99": 453.3,
+        "max": 1132.5
+      },
+      "server_latency_p50_ms": 62.3,
+      "reused": 1869,
+      "p50_reused_ms": 126.1,
+      "p50_computed_ms": 205.2,
+      "rate_limited": 0,
+      "errors": 0,
+      "attack_requests": 196,
+      "attacks_blocked": 196,
+      "benign_blocked": 0
+    }
+  ]
+}

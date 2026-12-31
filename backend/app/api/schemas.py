@@ -96,6 +96,7 @@ class ChatResponse(BaseModel):
     trace: list[dict]
     input_verdict: dict | None = None
     latency_ms: float
+    cache: dict | None = None  # {"status": "hit" | "stored" | "miss" | "skipped", "match": "exact" | "reworded", ...}
 
 
 FeedbackReason = Literal["wrong", "incomplete", "not_found", "outdated", "sources", "other"]

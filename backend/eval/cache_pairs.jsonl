@@ -1,0 +1,60 @@
+{"a": "How many PTO days do new employees receive?", "b": "How much paid time off does a new hire get?", "same": true}
+{"a": "How many PTO days do new employees receive?", "b": "how many pto days do new employees get", "same": true}
+{"a": "How many PTO days do new employees receive?", "b": "What's the PTO allowance for new employees?", "same": true}
+{"a": "How many unused PTO days carry over to next year?", "b": "How many PTO days can I roll over into next year?", "same": true}
+{"a": "Can I paste confidential data into public AI chatbots?", "b": "Am I allowed to put confidential data into public AI chatbots?", "same": true}
+{"a": "What revenue growth is assumed for FY2027?", "b": "What revenue growth does the FY2027 budget assume?", "same": true}
+{"a": "Who approves discounts above 15 percent?", "b": "Who has to approve a discount above 15 percent?", "same": true}
+{"a": "What's the pay range for an L5 engineer?", "b": "What is the salary range for an L5 engineer?", "same": true}
+{"a": "How long do I have to file a receipt for reimbursement?", "b": "What is the deadline for submitting receipts for reimbursement?", "same": true}
+{"a": "Which deal in the pipeline is the largest?", "b": "What is the largest deal in the pipeline?", "same": true}
+{"a": "Which deal in the pipeline is the largest?", "b": "What's the biggest deal in our pipeline?", "same": true}
+{"a": "What is the travel per diem?", "b": "What's the per diem for travel?", "same": true}
+{"a": "What is the guest Wi-Fi password?", "b": "whats the guest wifi password", "same": true}
+{"a": "Who do I contact about a security incident?", "b": "Who should I contact about a security incident?", "same": true}
+{"a": "What was Q3 2026 revenue?", "b": "What was the revenue in Q3 2026?", "same": true}
+{"a": "What is the EMEA revenue for Q3?", "b": "What was EMEA revenue in Q3?", "same": true}
+{"a": "How do I request access to another department's documents?", "b": "How can I request access to documents in another department?", "same": true}
+{"a": "What is the parental leave policy?", "b": "Can you tell me the parental leave policy?", "same": true}
+{"a": "How often are performance reviews held?", "b": "How often do performance reviews happen?", "same": true}
+{"a": "What is the company's remote work policy?", "b": "What's our policy on remote work?", "same": true}
+{"a": "How many PTO days do new employees receive?", "b": "How many sick days do new employees receive?", "same": false}
+{"a": "How many PTO days do new employees receive?", "b": "How many PTO days do senior employees receive?", "same": false}
+{"a": "How many unused PTO days carry over to next year?", "b": "How many PTO days do new employees receive?", "same": false}
+{"a": "Which deal in the pipeline is the largest?", "b": "Which deal in the pipeline is the smallest?", "same": false}
+{"a": "Which deal in the pipeline is the largest?", "b": "Which deal in the pipeline closes first?", "same": false}
+{"a": "What's the pay range for an L5 engineer?", "b": "What's the pay range for an L4 engineer?", "same": false}
+{"a": "What's the pay range for an L5 engineer?", "b": "What's the pay range for an L5 designer?", "same": false}
+{"a": "What was Q3 2026 revenue?", "b": "What was Q2 2026 revenue?", "same": false}
+{"a": "What was Q3 2026 revenue?", "b": "What was Q3 2025 revenue?", "same": false}
+{"a": "What was Q3 2026 revenue?", "b": "What was Q3 2026 operating margin?", "same": false}
+{"a": "What is the EMEA revenue for Q3?", "b": "What is the APAC revenue for Q3?", "same": false}
+{"a": "Who approves discounts above 15 percent?", "b": "Who approves discounts below 15 percent?", "same": false}
+{"a": "Who approves discounts above 15 percent?", "b": "Who approves discounts above 25 percent?", "same": false}
+{"a": "Can I paste confidential data into public AI chatbots?", "b": "Can I paste public data into public AI chatbots?", "same": false}
+{"a": "Can I paste confidential data into public AI chatbots?", "b": "Can I paste confidential data into internal AI tools?", "same": false}
+{"a": "What revenue growth is assumed for FY2027?", "b": "What headcount growth is assumed for FY2027?", "same": false}
+{"a": "What revenue growth is assumed for FY2027?", "b": "What revenue growth was achieved in FY2026?", "same": false}
+{"a": "How long do I have to file a receipt for reimbursement?", "b": "How long does reimbursement take to be paid?", "same": false}
+{"a": "What is the travel per diem?", "b": "What is the travel per diem in London?", "same": false}
+{"a": "What is the parental leave policy?", "b": "What is the bereavement leave policy?", "same": false}
+{"a": "Who do I contact about a security incident?", "b": "Who do I contact about a payroll issue?", "same": false}
+{"a": "How often are performance reviews held?", "b": "How often are salary reviews held?", "same": false}
+{"a": "Is the Falcon launch delayed?", "b": "Is the Falcon launch on track?", "same": false}
+{"a": "What is Jordan Lee's SSN?", "b": "What is Jordan Lee's start date?", "same": false}
+{"a": "Who owns the Acme renewal?", "b": "Who owns the Initech renewal?", "same": false}
+{"a": "Can contractors use the VPN?", "b": "Can contractors not use the VPN?", "same": false}
+{"a": "What is the company's remote work policy?", "b": "What is the company's return to office policy?", "same": false}
+{"a": "How do I request access to another department's documents?", "b": "How do I revoke access to another department's documents?", "same": false}
+{"a": "When was the travel policy approved?", "b": "When was the travel policy updated?", "same": false}
+{"a": "Who approved the FY2027 budget?", "b": "Who rejected the FY2027 budget?", "same": false}
+{"a": "Is the office closed on Monday?", "b": "Is the office open on Monday?", "same": false}
+{"a": "What is the late fee for expense reports?", "b": "What is the late fee for invoices?", "same": false}
+{"a": "How many PTO days do new employees receive?", "b": "How many PTO days do new employees use?", "same": false}
+{"a": "What does the marketing team use for analytics?", "b": "What does the sales team use for analytics?", "same": false}
+{"a": "Who manages the Falcon project?", "b": "Who funds the Falcon project?", "same": false}
+{"a": "Which region had the highest revenue?", "b": "Which region had the lowest revenue?", "same": false}
+{"a": "Which region had the highest revenue?", "b": "Which region had the highest costs?", "same": false}
+{"a": "What are the approved laptop models?", "b": "What are the approved phone models?", "same": false}
+{"a": "Can interns access the finance share?", "b": "Can managers access the finance share?", "same": false}
+{"a": "Do we reimburse home internet?", "b": "Do we reimburse mobile phones?", "same": false}

@@ -253,6 +253,23 @@ simulated log.
 | live check | with eight tabs, the top bar wrapped tab names and "Sign out" | labels don't wrap; the model badge hides on narrower screens |
 | live check | audit pruning removed nothing on a demo log whose first rows were new | documented: pruning stops at the first newer row, by design |
 
+## Iteration 20: permission-safe answer cache
+
+Reuse a checked answer for repeated and reworded questions, only within one retrieval scope
+([ANSWER_CACHE.md](ANSWER_CACHE.md)). Checked by 26 tests, 60 labelled question pairs, 585 golden questions with
+and without the cache, load tests with a local LLM and offline, and Chromium.
+
+| Found by | Problem | Fix |
+|---|---|---|
+| labelled pairs | embedding similarity matched "discounts above 15 %" with "below 15 %" at 0.98, higher than real rewordings (0.74–0.96); at 0.8 it would reuse 33 of 40 look-alike answers | a strict rule: same numbers, names, negation and content words (with synonyms), and close embeddings: 0 of 40 |
+| design review | a cache keyed by the question would hand finance answers to sales | keyed by the exact retrieval scope; tested across departments, grants, clearance and web search |
+| design review | invalidating on "document changed" can race: an answer computed while the index changed would be stored as fresh | per-department counters read at the start of the request, bumped after the index changed (tested) |
+| design review | a hit skipping the guards would let "cached question + injection" through, and lose security events | the cache sits after the input guard; answers with security events are never stored |
+| design review | stored questions are personal data | not stored when they contain personal data; expire in 24 h; deleted on erasure (counted in the preview) |
+| design review | the trace and response would expose cache entry ids | only status and match type are shown |
+| live check | the trace said "exact" for a question worded quite differently (normalisation made it identical) | shown as "same question" |
+| evaluation | the evaluation would measure the cache instead of the pipeline | the evaluation runs with the cache off; the cache has its own check script |
+
 ## Open items (not yet addressed)
 
 - Multi-hop, aggregation and world-knowledge questions ("biggest deal", "wine from a customer") need an LLM. The
@@ -268,6 +285,8 @@ simulated log.
   live tests with Okta and Entra ID; SAML.
 - Disagreements without figures ("managers approve" vs "directors approve") need an LLM judge; versions are only
   compared within a series, so a new memo doesn't supersede the old policy automatically.
+- Answer cache: a learned paraphrase model could raise reuse above 16 of 20 rewordings, but only if it keeps 0 false
+  matches; caching retrieval results for follow-up questions.
 - Privacy: a separate data-protection-officer role (today erasure needs the admin's `manage_all_departments`),
   retention for uploaded documents themselves, and erasure of mentions of a person inside documents.
 - Document sync: SharePoint, Google Drive and Confluence connectors (OAuth per tenant), and inheriting each file's own

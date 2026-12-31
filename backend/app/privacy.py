@@ -326,6 +326,7 @@ def erase_user(services, user_id: str, *, actor: dict, reference: str | None = N
                                       (user["email"],)).fetchone()[0],
             "sync_runs": c.execute("SELECT COUNT(*) FROM sync_runs WHERE lower(triggered_by)=lower(?)",
                                    (user["email"],)).fetchone()[0],
+            "cached": c.execute("SELECT COUNT(*) FROM answer_cache WHERE user_id=?", (user_id,)).fetchone()[0],
             "decisions": c.execute("SELECT COUNT(*) FROM access_requests WHERE (decided_by=? OR ended_by=?)"
                                    " AND user_id<>?", (user_id, user_id, user_id)).fetchone()[0],
         }
@@ -334,7 +335,7 @@ def erase_user(services, user_id: str, *, actor: dict, reference: str | None = N
               "feedback": len(data["feedback"]), "feedback_on_their_answers": data["feedback_on_answers"],
               "access_requests": len(data["access_requests"]), "sso_links": len(data["identities"]),
               "account": 1, "names_replaced": refs["documents"] + refs["sync_sources"] + refs["sync_runs"],
-              "audit_rows_masked": audit_rows}
+              "cached_answers": refs["cached"], "audit_rows_masked": audit_rows}
     preview = {"dry_run": True, "status": "held" if holds else "ready", "counts": counts,
                "subject": {"id": user_id, "email": user["email"], "name": user["name"]},
                "holds": [{"reason": h["reason"], "created_by": h["created_by"], "created_at": h["created_at"]}
@@ -358,6 +359,7 @@ def erase_user(services, user_id: str, *, actor: dict, reference: str | None = N
         c.execute("DELETE FROM feedback WHERE user_id=?", (user_id,))
         c.execute("DELETE FROM access_requests WHERE user_id=?", (user_id,))
         c.execute("DELETE FROM user_identities WHERE user_id=?", (user_id,))
+        c.execute("DELETE FROM answer_cache WHERE user_id=?", (user_id,))  # the questions they asked
         c.execute("DELETE FROM legal_holds WHERE user_id=?", (user_id,))  # released ones only (active refused)
         c.execute("UPDATE documents SET uploaded_by=? WHERE lower(uploaded_by)=lower(?)", (ERASED, user["email"]))
         c.execute("UPDATE sync_sources SET created_by=? WHERE lower(created_by)=lower(?)", (ERASED, user["email"]))

@@ -18,6 +18,7 @@ from app.agent.components import (
     Router,
 )
 from app.agent.graph import CopilotAgent
+from app.answer_cache import AnswerCache
 from app.config import Settings
 from app.db import Database
 from app.guardrails.injection import InjectionDetector
@@ -65,6 +66,7 @@ class Services:
     agent: CopilotAgent
     web_search_name: str
     sso: SsoService | None = None
+    cache: AnswerCache | None = None
 
 
 def seed(db: Database, settings: Settings) -> None:
@@ -99,6 +101,14 @@ def build_services(settings: Settings, *, embedder=None, llm=None, web_search=No
                                  trusted_domains=settings.trusted_domains)
     web = web_search or build_web_search(settings.web_search_provider, settings.tavily_api_key)
 
+    cache = AnswerCache(
+        db, embedder, ttl_hours=settings.answer_cache_ttl_hours, min_similarity=settings.answer_cache_min_similarity,
+        sharing=settings.answer_cache_sharing, max_entries=settings.answer_cache_max_entries,
+        fingerprint={k: getattr(settings, k) for k in (
+            "llm_provider", "llm_model", "embedding_provider", "embedding_model", "reranker_model", "retrieval_top_k",
+            "retrieval_candidates", "min_relevance_score", "extractive_min_score", "min_grounding_score",
+            "verify_llm_answers", "table_calculations", "max_query_rewrites", "redact_contact_pii_in_output")},
+    ) if settings.answer_cache else None
     agent = CopilotAgent(
         store=store,
         detector=detector,
@@ -121,6 +131,7 @@ def build_services(settings: Settings, *, embedder=None, llm=None, web_search=No
         max_query_chars=settings.max_query_chars,
         web_max_results=settings.web_max_results,
         min_grounding=settings.min_grounding_score,
+        answer_cache=cache,
     )
     ingestion = IngestionService(
         db, store, detector, upload_dir=settings.upload_dir, chunk_size=settings.chunk_size_words,
@@ -132,4 +143,4 @@ def build_services(settings: Settings, *, embedder=None, llm=None, web_search=No
                 getattr(web, "name", "?"))
     sso = SsoService(settings, db) if settings.sso_enabled else None
     return Services(settings, db, store, llm, detector, AuthService(db, settings), ingestion, agent,
-                    getattr(web, "name", "?"), sso=sso)
+                    getattr(web, "name", "?"), sso=sso, cache=cache)
