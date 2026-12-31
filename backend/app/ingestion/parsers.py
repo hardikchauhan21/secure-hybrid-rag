@@ -9,7 +9,8 @@ PDF parsing strategy (``PDF_PARSER``):
 
 * ``docling``    – IBM Docling layout-aware conversion to Markdown (tables, reading order).
 * ``llamaparse`` – LlamaIndex cloud parser (requires ``LLAMA_CLOUD_API_KEY``).
-* ``pypdf``      – fast pure-python text extraction, page by page.
+* ``pypdf``      – fast pure-python text extraction, page by page. Pages without a usable
+  text layer (scans, photos of documents) are read with OCR (``app/ingestion/ocr.py``).
 * ``auto``       – Docling if installed, else LlamaParse if a key is set, else pypdf.
   Any failure in an advanced parser falls back to pypdf so ingestion never breaks.
 """
@@ -26,6 +27,16 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import httpx
+
+from app.ingestion.ocr import (
+    MIN_TEXT_CHARS,
+    MOSTLY_IMAGE_TEXT_CHARS,
+    OcrOptions,
+    OcrPage,
+    ocr_available,
+    ocr_pdf_pages,
+    select_pages,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +59,7 @@ class Section:
     kind: str = "text"  # "text" | "table"
     header: list[str] = field(default_factory=list)
     rows: list[str] = field(default_factory=list)
+    ocr_confidence: float | None = None  # set when the text was read from an image
 
 
 @dataclass
@@ -55,6 +67,7 @@ class ParsedDocument:
     title: str
     sections: list[Section]
     parser: str
+    warnings: list[str] = field(default_factory=list)
 
     @property
     def char_count(self) -> int:
@@ -265,7 +278,33 @@ def reflow_lines(text: str) -> str:
     return "\n".join(out)
 
 
-def _parse_pdf_pypdf(filename: str, data: bytes) -> ParsedDocument:
+def _ocr_scanned_pages(data: bytes, raw_pages: list[str], ocr: OcrOptions) -> tuple[dict[int, OcrPage], list[str]]:
+    """OCR the pages whose text layer is missing or nearly empty. Returns (pages by number, warnings)."""
+    candidates = {n: len(t) for n, t in enumerate(raw_pages, start=1) if len(t) < MOSTLY_IMAGE_TEXT_CHARS}
+    if not candidates:
+        return {}, []
+    if not ocr_available():
+        if any(chars < MIN_TEXT_CHARS for chars in candidates.values()):
+            return {}, ["Scanned page(s) found, but OCR is not installed (pip install rapidocr pypdfium2)"]
+        return {}, []
+    warnings: list[str] = []
+    try:
+        todo = select_pages(data, candidates)
+        if len(todo) > ocr.max_pages:
+            warnings.append(f"{len(todo) - ocr.max_pages} scanned page(s) beyond the OCR limit of "
+                            f"{ocr.max_pages} pages were skipped")
+            todo = todo[: ocr.max_pages]
+        pages = {p.page: p for p in ocr_pdf_pages(data, todo, ocr)} if todo else {}
+    except Exception as exc:  # OCR problems degrade to "no OCR", never to a failed upload
+        logger.warning("OCR failed: %s", exc)
+        return {}, [f"OCR failed ({type(exc).__name__}); scanned pages were not read"]
+    low = sorted(n for n, p in pages.items() if p.text and p.confidence < 0.8)
+    if low:
+        warnings.append(f"Low OCR confidence on page(s) {low}: check the extracted text")
+    return pages, warnings
+
+
+def _parse_pdf_pypdf(filename: str, data: bytes, ocr: OcrOptions | None = None) -> ParsedDocument:
     from pypdf import PdfReader
 
     reader = PdfReader(io.BytesIO(data))
@@ -274,11 +313,19 @@ def _parse_pdf_pypdf(filename: str, data: bytes) -> ParsedDocument:
             reader.decrypt("")
         except Exception as exc:  # pragma: no cover - depends on file
             raise UnsupportedDocument("Encrypted PDFs are not supported") from exc
+    raw_pages = [(page.extract_text() or "").strip() for page in reader.pages]
+    ocr_pages, warnings = ({}, []) if ocr is None or not ocr.enabled else _ocr_scanned_pages(data, raw_pages, ocr)
     sections: list[Section] = []
-    for page_no, page in enumerate(reader.pages, start=1):
-        text = reflow_lines((page.extract_text() or "").strip())
+    for page_no, raw in enumerate(raw_pages, start=1):
+        scanned = ocr_pages.get(page_no)
+        # the rendered page includes its text layer, so OCR output covers any typed text as well
+        use_ocr = scanned is not None and len(scanned.text) > len(raw)
+        text = reflow_lines(scanned.text if use_ocr else raw)
         if text:
             _, page_sections = markdown_sections(text, page=page_no)
+            if use_ocr:
+                for section in page_sections:
+                    section.ocr_confidence = round(scanned.confidence, 3)
             sections.extend(page_sections)
     meta_title = ""
     try:
@@ -286,8 +333,11 @@ def _parse_pdf_pypdf(filename: str, data: bytes) -> ParsedDocument:
     except Exception:  # pragma: no cover - malformed metadata
         meta_title = ""
     if not sections:
-        raise UnsupportedDocument("No extractable text in PDF (scanned PDFs need the Docling OCR parser)")
-    return ParsedDocument(title=meta_title or _title_from_filename(filename), sections=sections, parser="pypdf")
+        hint = " ".join(warnings) or "the PDF has no text layer and OCR found no text"
+        raise UnsupportedDocument(f"No extractable text in PDF: {hint}")
+    used_ocr = any(s.ocr_confidence is not None for s in sections)
+    return ParsedDocument(title=meta_title or _title_from_filename(filename), sections=sections,
+                          parser="pypdf+ocr" if used_ocr else "pypdf", warnings=warnings)
 
 
 def _parse_pdf_docling(filename: str, data: bytes) -> ParsedDocument:
@@ -337,7 +387,8 @@ def docling_available() -> bool:
         return False
 
 
-def parse_pdf(filename: str, data: bytes, strategy: str = "auto", llama_key: str | None = None) -> ParsedDocument:
+def parse_pdf(filename: str, data: bytes, strategy: str = "auto", llama_key: str | None = None,
+              ocr: OcrOptions | None = None) -> ParsedDocument:
     attempts: list[str] = []
     if strategy in {"docling", "auto"} and docling_available():
         attempts.append("docling")
@@ -350,15 +401,16 @@ def parse_pdf(filename: str, data: bytes, strategy: str = "auto", llama_key: str
             return _parse_pdf_llamaparse(filename, data, llama_key or "")
         except Exception as exc:
             logger.warning("PDF parser %s failed for %s (%s); falling back", name, filename, exc)
-    return _parse_pdf_pypdf(filename, data)
+    return _parse_pdf_pypdf(filename, data, ocr if ocr is not None else OcrOptions())
 
 
 def parse_document(
-    filename: str, data: bytes, *, pdf_strategy: str = "auto", llama_key: str | None = None
+    filename: str, data: bytes, *, pdf_strategy: str = "auto", llama_key: str | None = None,
+    ocr: OcrOptions | None = None,
 ) -> ParsedDocument:
     ext = Path(filename).suffix.lower()
     if ext == ".pdf":
-        doc = parse_pdf(filename, data, pdf_strategy, llama_key)
+        doc = parse_pdf(filename, data, pdf_strategy, llama_key, ocr)
     elif ext in {".md", ".markdown", ".txt"}:
         doc = parse_text(filename, data)
     elif ext == ".csv":

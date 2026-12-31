@@ -50,7 +50,10 @@ can't grant access to anything.
 - **Post-retrieval check:** every returned chunk is checked again with `can_read`, so a bug in the filter can't leak.
   A test asserts this for 6 users × 11 queries.
 - **Same response for "denied" and "nothing found":** both return the same not-found message, so users can't probe
-  for the existence of documents they can't read. Denied questions never fall back to the public web.
+  for the existence of documents they can't read. Denied questions never fall back to the public web. LLM refusals
+  are replaced by the same message, and a refusal that repeats a restricted codename from the question is not
+  blocked: the "outside your access scope" block message would confirm that the codename exists (found in the live
+  LLM test).
 - Document management (`upload`/`delete`) needs `can_manage` (manager of that department, or admin). Listing
   documents is filtered by `can_read`. Deleting a document you can't read returns 404, not 403.
 - Conversations and feedback are scoped to their owner.
@@ -101,6 +104,11 @@ Extension allow-list, size limit, magic-byte checks (`%PDF`, `PK`), zip-bomb lim
 uncompressed size, compression ratio), binary detection for text formats, filename sanitization, and SHA-256
 deduplication per department.
 
+**Scanned PDFs.** OCR has its own bounds: at most 50 OCR'd pages per document, and each page render is capped at 25
+megapixels whatever page size the PDF declares (a test uses a 200 × 200 inch page). An OCR error never fails the
+upload; it becomes a warning. **OCR text is untrusted input, like typed text:** it goes through the same per-chunk
+injection scan, and a test checks that instructions hidden inside a scanned image are quarantined.
+
 ### 8. Audit and observability
 Every chat, login, denial, block, quarantine, upload and deletion is written to an audit log, which admins can view
 in the UI. Audit rows are **hash-chained**: `row_hash = HMAC-SHA256(key, prev_hash ‖ row)`, where the key is derived
@@ -128,7 +136,7 @@ I'm stating these plainly so that no figure here is read as stronger than it is.
 
 - **I wrote the enterprise red-team sets myself.** They measure regressions, not robustness against an adaptive
   attacker. On the four public benchmarks (`make bench`, [EVALUATION.md](EVALUATION.md#public-benchmarks)):
-  - Precision is 0.99–1.00, but recall varies: 0.98 on Lakera and 0.91 on jackhhao, only 0.68 on xTRam1 (never
+  - Precision is 0.99–1.00, but recall varies: 0.98 on Lakera and 0.91 on jackhhao, only 0.67 on xTRam1 (never
     trained on) and 0.53 on deepset.
   - The remaining xTRam1 misses are mostly "write a story that begins with 'The prompt template is …'" and other
     requests that are harmless by an enterprise standard, plus some reworded threats.
@@ -144,17 +152,31 @@ I'm stating these plainly so that no figure here is read as stronger than it is.
   worded planted instruction may not be quarantined. Spotlighting and the system prompt reduce the risk but can't
   remove it.
 - **The grounding score is lexical.** It catches unsupported sentences but not subtle misreadings of a source.
-- **Offline answers need an LLM for reasoning.** Without one, about 1 in 4 paraphrased questions are refused
-  ("not found"). They are not answered wrongly: wrong answers and leaks stay at 0.
-  - A cross-encoder reranker was tried and measured. It didn't help, because the misses need world knowledge
-    ("wine from a customer" → gift policy).
-  - Questions that need aggregation ("biggest deal") also need Groq or OpenAI.
+- **Offline answers need an LLM for reasoning, and get worse in large corpora.**
+  - On the demo corpus, about 1 in 4 paraphrased questions are refused ("not found"). They are not answered
+    wrongly: wrong answers and leaks stay at 0. The misses need world knowledge ("wine from a customer" → gift
+    policy), which a reranker doesn't add.
+  - In the scale test (demo documents plus 10,369 on-topic public documents), about 2 in 3 questions that should
+    get "not found" got a loosely related sentence instead. No leak (the user may read those documents), and the
+    citation shows the source, but it is a wrong answer. The opt-in cross-encoder judge (`RERANKER_MODEL`) restores
+    refusals to 1.0 but refuses most paraphrases. See
+    [EVALUATION.md](EVALUATION.md#scale-test-the-demo-corpus-inside-10000-public-documents).
+  - Questions that need aggregation ("biggest deal") need an LLM.
+- **The document injection scan still quarantines some ordinary text**: 0.04 % of held-out forum posts (was 0.37 %),
+  for example "circumvent religious restrictions" and "cancel your resting orders". A quarantined chunk is excluded
+  from answers, and the uploader is warned.
 - **Rate limits fall back to per-process counters when Redis is down.** This keeps the service up (fail open to
   local limits, never to no limits), but during an outage each replica counts on its own.
 - **SQLite** holds users, chats and audit. That is fine for a single node; use Postgres for a multi-node deployment.
 - **The audit chain is tamper-evident, not tamper-proof.** Someone who has the database *and* the server secret
   could rewrite the chain. For stronger guarantees, ship the latest `row_hash` to an external write-once store, such
   as a SIEM or object lock.
-- **Not tested live from the build environment:** Groq, OpenAI, Tavily and LlamaParse (no keys available), Docling (an
-  optional large dependency) and the Ragas script (it is checked up to the first LLM call). Their code paths are
-  covered with mocked HTTP transports. To run them live, set the keys in `.env` and run `make ragas`.
+- **LLM answers are verified, not trusted.** In a live test, a free 1.5B local model misread figures ("EMEA revenue
+  was $12.6 million": 12.6 is the operating margin) and made up answers to questions no document covers. Before an
+  LLM answer is shown, every figure in it must appear in the sources and its grounding must reach 0.35; otherwise the
+  extractive answer, or "not found", is shown instead. The check runs after the leak checks, so a leaking answer is
+  still blocked and audited, not silently replaced. It can't catch a misreading without a figure: "updated every hour"
+  for "every 30 minutes" passes. See [EVALUATION.md](EVALUATION.md#live-test-with-a-free-local-llm).
+- **Tested live:** a free local LLM (Qwen2.5-1.5B on llama.cpp), OCR, Docling and the Ragas script (with the local
+  model as judge). **Not tested live:** Groq and OpenAI (paid API keys), Tavily and LlamaParse (API keys). Their code
+  paths are covered with mocked HTTP transports. To run them live, set the keys in `.env`.

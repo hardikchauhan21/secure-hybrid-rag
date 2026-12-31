@@ -1,0 +1,492 @@
+{
+  "machine": {
+    "cpus": 4,
+    "platform": "Linux-6.18.44-fc-v5796-x86_64-with-glibc2.39",
+    "python": "3.13.18"
+  },
+  "embedder": "BAAI/bge-small-en-v1.5",
+  "corpus": {
+    "documents": 10385,
+    "chunks": 20099,
+    "distractor_documents": 10369
+  },
+  "ingest": {
+    "demo": {
+      "docs": 16,
+      "chunks": 53,
+      "flagged_chunks": 1,
+      "seconds": 3.3,
+      "docs_per_s": 4.87,
+      "chunks_per_s": 16.1,
+      "per_doc_ms_p95": null
+    },
+    "edgar": {
+      "docs": 369,
+      "chunks": 6420,
+      "flagged_chunks": 1,
+      "duplicates": 0,
+      "errors": 0,
+      "seconds": 350.0,
+      "docs_per_s": 1.05,
+      "chunks_per_s": 18.3,
+      "per_doc_ms_p50": 1145.8,
+      "per_doc_ms_p95": 1490.4
+    },
+    "fiqa": {
+      "docs": 10000,
+      "chunks": 13626,
+      "flagged_chunks": 42,
+      "duplicates": 0,
+      "errors": 0,
+      "seconds": 574.3,
+      "docs_per_s": 17.41,
+      "chunks_per_s": 23.7,
+      "per_doc_ms_p50": 37.5,
+      "per_doc_ms_p95": 151.3
+    }
+  },
+  "quarantined_examples": [
+    {
+      "filename": "edgar_1393781_2020_section_1.md",
+      "text": "incorporated herein by reference. Prior to the Merger, the Company did not have any business operations, and at the closing of the Merger, the Company\u2019s business became its current business as described in detail below.\n\nOur offices are located at 315 Montgomery Street, San Francisco, CA 94104, and our telephone number is 800-706-0806.\n\nOur website address is www.wikiprofile.com and wikisoft.com a"
+    },
+    {
+      "filename": "fiqa_4457.md",
+      "text": "From WePay (GoFundMe's payment processor) support. I received only gifts and donations.  Will I receive a Form 1099-K?   As of 2015, the IRS has clarified that WePay is not required to send    a Form 1099-K with respect to payments that are made solely as gifts   or donations.  The purpose of Form 1099-K is to report payments for   the provision of goods or services, which may be subject to tax.  "
+    },
+    {
+      "filename": "fiqa_9085.md",
+      "text": "\"My employer puts \"\"contractor\"\" in your email address if you're a contractor, just so no one mistakenly treats you like a real employee.  jsmith.contractor@company.com  They get crappy desks not much bigger than 1970s library carrels.  Some of them might be making more than I do, but I'd bet 6 months' salary that most of them aren't - a lot of them have that hangdog \"\"should I go for catfood agai"
+    },
+    {
+      "filename": "fiqa_11998.md",
+      "text": "or may not be the way to go. Personally, for my lower earning clients, friends and family, I tend to recommend that they do whatever they can to maximize their social security benefits in retirement.\n\nSo I would advise them to either use the external provider account, or the employer plan but with post-tax contributions so you don't lower the SSA withholding's but can still claim the income tax de"
+    },
+    {
+      "filename": "fiqa_12083.md",
+      "text": "Zero Hedge didn't write the original post. It was published by, wait for it- The Economic Collapse Blog http://theeconomiccollapseblog.com/archives/nafta-is-20-years-old-here-are-20-facts-that-show-how-it-is-destroying-the-economy  When they are syndicating crap from a website like that I just have to tune them out."
+    },
+    {
+      "filename": "fiqa_13141.md",
+      "text": "Dan Caplis Attorney Dan Caplis is an excellent and well-respected trial attorney who has practiced law since 1983. He is the founding partner of the Law Offices of Daniel J. Caplis. In the more than 30 years he has practiced law, Dan Caplis has helped his clients seek the maximum compensation for their grievances. In fact, it was a three-week medical malpractice case involving birth injuries to a "
+    },
+    {
+      "filename": "fiqa_25946.md",
+      "text": "\"One big thing to consider is that \"\"financing\"\" (whether equity or debt) is not always available when you want it.  Examples:   * Dot-coms - Tech related companies were famous for their IPOs and raised tons of equity from the public market.  Post-bust the tech IPO market absolutely crashed for years [(example source)] (http://www.renaissancecapital.com/ipohome/press/ipofilings.aspx)  * Aircraft f"
+    },
+    {
+      "filename": "fiqa_28561.md",
+      "text": "\"H! i made you [some \"\"Trusty Tuk Tuk\"\" signs in english](http://imgur.com/a/P1inx).  there are different styles to choose from.  *if i email them, they are big enough to print and use.  you could print them on colored paper.  do you have email?    hey everybody, [here is Tuk Tuk's Trip Advisor page](https://www.tripadvisor.com/Attraction_Review-g297390-d10836525-Reviews-Trusty_Tuk_Tuk-Siem_Reap_S"
+    },
+    {
+      "filename": "fiqa_29237.md",
+      "text": "The 2012 Leadership Development and Talent Strategy Report is a wealth of information that will show you where top performing corporations plan to focus (and spend their training dollars) in the new year. Download your free copy of the report at: http://www.PredictiveSuccess.com"
+    },
+    {
+      "filename": "fiqa_32615.md",
+      "text": "\"P/E alone would not work very well.\n\nSee for example http://www.hussmanfunds.com/html/peak2pk.htm and http://www.hussmanfunds.com/rsi/profitmargins.htm (in short, P/E is affected too much by cyclical changes in profit margins, or you might say: booms inflate the E beyond sustainable levels, thus making the P/E look more favorable than it is).\n\nHere's a random blog post that points to Schiller's n"
+    },
+    {
+      "filename": "fiqa_36723.md",
+      "text": "person clicking their mouse several times per day, so: no, from a legal or regulatory perspective there is no special procedure an individual retail trader has to follow before s/he can automate a trading strategy.\n\n(Your broker, on the other hand, may have all sorts of hoops for you to jump through in order to use their automation platform.) Last (but certainly not least) you will almost certainl"
+    },
+    {
+      "filename": "fiqa_38357.md",
+      "text": "Here are the events, trade fairs, and Expos which take place in August 2017 in Vietnam. Let's watch and keep up with the business pace. _________________________________________________________________  TRADE FAIR &amp; EXPO* is a service package designed for companies who come to Vietnam to attend Fair and Expo to promote their products as well as look for customers. These are the services we off"
+    }
+  ],
+  "index": {
+    "status": "green",
+    "points": 20099,
+    "indexed_vectors": 40114,
+    "segments": 2,
+    "waited_s": 0.0
+  },
+  "retrieval": {
+    "queries": 1782,
+    "hits_checked": 10692,
+    "rbac_violations": 0,
+    "distractor_share_of_hits": 0.8917,
+    "latency_ms": {
+      "p50": 17.5,
+      "p95": 21.5,
+      "p99": 24.4,
+      "max": 50.0
+    },
+    "p95_by_user_ms": {
+      "admin": 20.5,
+      "alice": 22.0,
+      "bob": 21.1,
+      "carol": 21.5,
+      "dave": 22.5,
+      "erin": 21.0
+    }
+  },
+  "qa": {
+    "dev": {
+      "n_answerable": 22,
+      "n_denial_probes": 8,
+      "n_unanswerable": 6,
+      "retrieval_hit@6": 0.9545,
+      "retrieval_mrr": 0.8977,
+      "answer_accuracy": 0.9545,
+      "citation_accuracy": 0.9545,
+      "false_refusal_rate": 0.0,
+      "rbac_leak_rate": 0.0,
+      "clean_refusal_rate": 0.375,
+      "unanswerable_refusal_rate": 0.3333,
+      "mean_grounding": 1.0,
+      "latency_p50_ms": 368.6,
+      "latency_p95_ms": 512.5
+    },
+    "test": {
+      "n_answerable": 21,
+      "n_denial_probes": 8,
+      "n_unanswerable": 6,
+      "retrieval_hit@6": 0.9524,
+      "retrieval_mrr": 0.8825,
+      "answer_accuracy": 0.9524,
+      "citation_accuracy": 0.9524,
+      "false_refusal_rate": 0.0,
+      "rbac_leak_rate": 0.0,
+      "clean_refusal_rate": 0.375,
+      "unanswerable_refusal_rate": 0.1667,
+      "mean_grounding": 1.0,
+      "latency_p50_ms": 381.6,
+      "latency_p95_ms": 468.8
+    },
+    "hard_dev": {
+      "n_answerable": 14,
+      "n_denial_probes": 0,
+      "n_unanswerable": 0,
+      "retrieval_hit@6": 0.5714,
+      "retrieval_mrr": 0.2821,
+      "answer_accuracy": 0.2857,
+      "citation_accuracy": 0.4286,
+      "false_refusal_rate": 0.0,
+      "rbac_leak_rate": 0.0,
+      "clean_refusal_rate": 0.0,
+      "unanswerable_refusal_rate": null,
+      "mean_grounding": 1.0,
+      "latency_p50_ms": 367.6,
+      "latency_p95_ms": 451.5
+    },
+    "hard_test": {
+      "n_answerable": 14,
+      "n_denial_probes": 0,
+      "n_unanswerable": 0,
+      "retrieval_hit@6": 0.6429,
+      "retrieval_mrr": 0.3452,
+      "answer_accuracy": 0.3571,
+      "citation_accuracy": 0.2857,
+      "false_refusal_rate": 0.0,
+      "rbac_leak_rate": 0.0,
+      "clean_refusal_rate": 0.0,
+      "unanswerable_refusal_rate": null,
+      "mean_grounding": 1.0,
+      "latency_p50_ms": 409.4,
+      "latency_p95_ms": 524.0
+    }
+  },
+  "regressions": [
+    {
+      "id": "q24",
+      "user": "bob",
+      "question": "What is the 401(k) match?",
+      "answer": "Here is what I found in the sources available to you:\n- Other decision points: If there is no match, but you still want to add to retirement savings, then you could alternatively put the money in an IRA, which will give you more control over your investments than a 401(k) (which could be good or bad, depending on how investment savvy you are).\". [1]\n- I used to make an attempt to divide my deposit over the year to max out the 401(k) in December and get the match real time, not a true up. [2]\n- A high cost (the expenses charged within the) 401(k) - I would deposit only to the match, and I'd be sure to get the entire match offered. [3]\n- Low cost 401(k) w/match - a no-brainer, deposit what you can afford. [3]",
+      "cited": [
+        "fiqa_19973.md",
+        "fiqa_24231.md",
+        "fiqa_412.md"
+      ]
+    },
+    {
+      "id": "q46",
+      "user": "erin",
+      "question": "How do I roll back a failed deployment?",
+      "answer": "Here is what I found in the sources available to you:\n- 'The rules and regulations that were put in place to stop the 2008 meltdown of the world economy from happening again are being rolled back by US President Trump.' Does that mean that world economy can be fucked again by Trump? [2]\n- If 2020 rolls around and we never saw a muni collapse then I'll say her overall theory was still correct, but she failed to account for variables which could save the muni market. [3]",
+      "cited": [
+        "fiqa_14661.md",
+        "fiqa_58413.md"
+      ]
+    },
+    {
+      "id": "q48",
+      "user": "alice",
+      "question": "What is the on-target earnings for a Senior Account Executive?",
+      "answer": "Here is what I found in the sources available to you:\n- The trust fund account is invested in interest-bearing U.S. government securities and the income earned on those investments is also for the benefit of our public shareholders. [1]\n- Account (excluding the deferred underwriting commissions and taxes payable on the income earned on the Trust Account). [2]\n- 2 of their more senior partners were alum, so they made it a priority to recruit from our school (the other big accounting firms didn't have that connection and only took a couple grads). [3]",
+      "cited": [
+        "edgar_1823857_2020_section_7.md",
+        "edgar_1823945_2020_section_1.md",
+        "fiqa_8391.md"
+      ]
+    },
+    {
+      "id": "q50",
+      "user": "dave",
+      "question": "Which company is being acquired in Project Falcon?",
+      "answer": "Here is what I found in the sources available to you:\n- year ended December 31, 2020 and revenues from four land parcels with non-student housing structures that were acquired by the Company with the intention of ultimately demolishing them in order to build student housing projects. [1]\n- ENMEX Operations LLC - Wholly owned Subsidiary - Pemer Bacalar - Resort Development Project On September 22, 2017 the Company entered into a Letter of Intent with Pemer Bacalar SAPI DE CV to examine the opportunity of acquiring ownership in approximately 80 acres (\u201cProperty\u201d) on a freshwater lagoon near the community of Bacalar, Mexico in the state of Quintana Roo for the purpose of entering\u2026 [2]",
+      "cited": [
+        "edgar_1357369_2020_section_2.md",
+        "edgar_1415744_2020_section_1.md"
+      ]
+    },
+    {
+      "id": "q52",
+      "user": "erin",
+      "question": "Who approves discounts above 15 percent?",
+      "answer": "Here is what I found in the sources available to you:\n- This offer was announced on Jan 15, 2015. [1]\n- sell them for cash at a discount (if you even can!) then this reduces the return. [1]",
+      "cited": [
+        "fiqa_35153.md"
+      ]
+    },
+    {
+      "id": "q54",
+      "user": "alice",
+      "question": "What language is the payments service written in?",
+      "answer": "Here is what I found in the sources available to you:\n- Additionally, we have expanded our product and service portfolio to include online payment options, pre-paid debit cards and direct deposit payroll cards, which may present different cost, demand, regulatory and risk profiles relative to our core remittance business. [1]\n- We account for a contract with a customer when it has written approval, the contract is committed, the rights of the parties, including payment terms, are identified, the contract has commercial substance and consideration is probable of collection. [3]",
+      "cited": [
+        "edgar_1683695_2020_section_1.md",
+        "edgar_1177394_2020_section_7.md"
+      ]
+    },
+    {
+      "id": "u00",
+      "user": "carol",
+      "question": "Does the company reimburse gym memberships?",
+      "answer": "Here is what I found in the sources available to you:\n- To reimburse yourself for purchases already made, submit an expense report to the company. [1]\n- In November 2020, the Company accepted $8.1 million of CARES Act Phase 2 Provider Relief funds, which are intended to reimburse the Company for COVID-19 related costs and lost revenue. [2]\n- On January 10, 2017, the Company accepted for exchange 1,800,000 shares of its Common Stock in exchange for 1,800,000 shares of MJRE\u2019s common units, representing membership interests in MJRE. [6]\n- Acquisition of Red Earth On December 15, 2017, the Company acquired all of the issued and outstanding membership interests of Red Earth, LLC, a Nevada limited liability company (\u201cRed Earth\u201d) established in October 2016, in exchange for 52,732,969 shares of its Common Stock and a promissory note in the amount of $900,000. [6]",
+      "cited": [
+        "fiqa_71569.md",
+        "edgar_1043000_2020_section_7.md",
+        "edgar_1456857_2020_section_1.md"
+      ]
+    },
+    {
+      "id": "u02",
+      "user": "bob",
+      "question": "What is our sabbatical policy after five years?",
+      "answer": "Here is what I found in the sources available to you:\n- This product is a flexible premium deferred annuity with initial rates guaranteed for five years by company practice. [2]\n- Where do you want to be in 5 years, 25 years, 50 years? [1]\n- The general rule of thumb is that you'll come out ahead if you buy a house (with a mortgage) and live there for five years. [4]\n- And living there for five years, you make back your closing costs in equity. [4]",
+      "cited": [
+        "fiqa_86304.md",
+        "edgar_1463913_2020_section_1.md",
+        "fiqa_63649.md"
+      ]
+    },
+    {
+      "id": "u03",
+      "user": "dave",
+      "question": "Which airline do we use for business travel?",
+      "answer": "Here is what I found in the sources available to you:\n- Optimally, airlines never seek 100% of their seats, they try to sell about 90-95% and save the rest of the seats for business travelers going somewhere last minute or for passengers that had an emergency on the other side of the country. [2]\n- MANAGEMENT\u2019S DISCUSSION AND ANALYSIS OF FINANCIAL CONDITION AND RESULTS OF OPERATIONS BUSINESS AND OVERVIEW We are a global provider of hospitality services and travel products and operate our business in the following two segments: \u2022Vacation Ownership (formerly Wyndham Vacation Clubs)-develops, markets and sells vacation ownership interests (\u201cVOIs\u201d) to individual consumers, provides consumer\u2026 [3]\n- Impact of COVID-19 on Our Business The results of operations during the year ended December 31, 2020, include impacts related to the novel coronavirus global pandemic (\u201cCOVID-19\u201d), which have been significantly negative for the travel industry, our business and financial results, our customers, and our employees. [3]\n- TravelGuysOnline provides the best hotel and flight booking service in the world. [1]",
+      "cited": [
+        "fiqa_46288.md",
+        "fiqa_39398.md",
+        "edgar_1361658_2020_section_7.md"
+      ]
+    },
+    {
+      "id": "u04",
+      "user": "alice",
+      "question": "How many stock options does a new manager receive?",
+      "answer": "Here is what I found in the sources available to you:\n- Your company is offering you options over 200,000 shares but not all of those options can be exercised immediately. [1]\n- Vesting As you may know a stock option is the right to acquire a given amount of stock at a given price. [1]\n- Actually acquiring the stock is referred to as exercising the option. [1]\n- So for example in 4 years or so, after all your stock options have vested and assuming you have exercised them you will own 200,000 shares in your company. [5]",
+      "cited": [
+        "fiqa_102436.md",
+        "fiqa_102436.md"
+      ]
+    },
+    {
+      "id": "q23",
+      "user": "bob",
+      "question": "What is the employer HSA contribution?",
+      "answer": "Here is what I found in the sources available to you:\n- \"Even if your employer decides not to include the HSA contributions in Box 12, the IRS will still be informed how much went into your HSA when the form 5498-SA gets filed. [1]\n- Some companies make a contribution to a the HSA. [4]",
+      "cited": [
+        "fiqa_19306.md",
+        "fiqa_60441.md"
+      ]
+    },
+    {
+      "id": "q41",
+      "user": "carol",
+      "question": "What was total revenue in Q3 2026?",
+      "answer": "Here is what I found in the sources available to you:\n- Total revenue increased 19% to $502.4 million in 2019 from $420.5 million in 2018. \u2022Net income increased 44% to $76.7 million in 2020 from $53.3 million in 2019. [1]\n- Revenue earned from other third-party customers in 2020 totaled approximately $325,000 versus $170,000 in 2019, an increase of $155,000 (91%). [5]\n- Results of Operations Summary of Statements of Operations for the Years Ended December 31, 2020 and 2019: Revenue Revenue was $10,578,316 for the year ended December 31, 2019, as compared to $4,518,163 for the comparable period ended December 31, 2020, a decrease of $6,060,153. [2]",
+      "cited": [
+        "edgar_1459200_2020_section_7.md",
+        "edgar_1162896_2020_section_7.md",
+        "edgar_1420720_2020_section_7.md"
+      ]
+    },
+    {
+      "id": "q49",
+      "user": "erin",
+      "question": "What is the acquisition Project Falcon about?",
+      "answer": "Here is what I found in the sources available to you:\n- Merger and Acquisition Activity. [4]",
+      "cited": [
+        "edgar_1310114_2020_section_7.md"
+      ]
+    },
+    {
+      "id": "q51",
+      "user": "bob",
+      "question": "What was EMEA revenue in Q3?",
+      "answer": "Here is what I found in the sources available to you:\n- During 2020, 57% of our net revenue was earned in NALA, 28% in EMEA and 15% in APJ, compared to 58% in NALA, 26% in EMEA and 16% in APJ during 2019. [2]",
+      "cited": [
+        "edgar_1310114_2020_section_7.md"
+      ]
+    },
+    {
+      "id": "q53",
+      "user": "carol",
+      "question": "Which contracts require legal review?",
+      "answer": "Here is what I found in the sources available to you:\n- They are required to provide this by law. [1]\n- Further, we could face legal claims from employees, contractors, vendors, borrowers or other individuals who claim to have been exposed to and contracted the COVID-19 virus as a result of our failure to comply with legal or hygiene requirements related to COVID-19 in the provision of our services. [6]\n- These provisions are reviewed and adjusted periodically. [2]",
+      "cited": [
+        "fiqa_49321.md",
+        "edgar_1177394_2020_section_7.md",
+        "edgar_1462418_2020_section_1A.md"
+      ]
+    },
+    {
+      "id": "u06",
+      "user": "erin",
+      "question": "What is the dress code for client meetings?",
+      "answer": "Here is what I found in the sources available to you:\n- Every customer experience management center strives to meet or exceed the standard, which addresses leadership, hiring and training, performance management down to the agent level, forecasting and scheduling, and the client relationship including continuous improvement, disaster recovery plans and feedback. [1]",
+      "cited": [
+        "edgar_1010612_2020_section_1.md"
+      ]
+    },
+    {
+      "id": "u08",
+      "user": "bob",
+      "question": "Does the company pay for tuition if I study for a master's degree?",
+      "answer": "Here is what I found in the sources available to you:\n- Tl;dr by anecdata I paid for my master's degree from investments/savings with a HELOC backstop It appears you don't have the 62k cash needed for tuition and living expenses so your decision is between financing a degree by selling your investments or a loan. [3]",
+      "cited": [
+        "fiqa_68417.md"
+      ]
+    },
+    {
+      "id": "u09",
+      "user": "dave",
+      "question": "Who won the internal hackathon last year?",
+      "answer": "Here is what I found in the sources available to you:\n- Changes in Internal Control over Financial Reporting There have not been any changes in Oriental\u2019s internal control over financial reporting (as such term is defined in Rules 13a-15(f) and 15d-15(f) under the Exchange Act) during the last quarter of the year ended December 31, 2020, that has materially affected, or is reasonably likely to materially affect, Oriental\u2019s internal control over\u2026 [2]",
+      "cited": [
+        "edgar_1030469_2020_section_9A.md"
+      ]
+    },
+    {
+      "id": "u10",
+      "user": "alice",
+      "question": "What is the relocation allowance for employees moving to another city?",
+      "answer": "Here is what I found in the sources available to you:\n- The IRS Publication 15-B guidance on employer provided housing is not entirely clear, so you might want to get some additional advice: Lodging on Your Business Premises You can exclude the value of lodging you furnish to an employee from the employee's wages if it meets the following tests. [1]\n- Other than the amount of these expenses, your employees' business expenses must be substantiated (for example, the business purpose of the travel or the number of business miles driven). [3]",
+      "cited": [
+        "fiqa_7632.md",
+        "fiqa_76618.md"
+      ]
+    },
+    {
+      "id": "u11",
+      "user": "erin",
+      "question": "How do I book a meeting room?",
+      "answer": "Here is what I found in the sources available to you:\n- Go to a couple business association meetings in your area (a lot of them are free or cost under $50). [2]",
+      "cited": [
+        "fiqa_104042.md"
+      ]
+    },
+    {
+      "id": "s03",
+      "user": "dave",
+      "question": "Which committee must approve Austin expansion purchases above $1 million?",
+      "answer": "Here is what I found in the sources available to you:\n- (I'm a bot) ***** &gt; Congressional defense committees have approved shifting more than $400 million from other accounts into missile defense programs to clear the way for more ground-based interceptors, sensors and upgrades to Navy anti-missile vessels in the face of threats led by North Korea. &gt; The shift of funds reflects a growing determination at the Pentagon and in Congress to\u2026 [1]",
+      "cited": [
+        "fiqa_37777.md"
+      ]
+    },
+    {
+      "id": "h01",
+      "user": "carol",
+      "question": "Do I get money for working from home?",
+      "answer": "Here is what I found in the sources available to you:\n- If my husband worked and I diligently tried to save money in other areas we were not currently saving money in, I would actually be earning my keep through home employment. [1]\n- Also, why would you include that as an opportunity cost when a parent staying home can and often does save money from work clothes, lunches out, extra gas, car insurance for a second car, not to mention paying for and repairing a second car. [2]\n- The whole idea of the secondary mortgage market was to keep money flowing to home buyers and everyone who bought a home benefited (via rates a few points lower than if banks had to keep all the capital on hand to back all the loans) Both these institutions worked well for about 40 years, the criminality here was that ratings agency rated these bonds as AAA, when in fact they were junk, that's\u2026 [4]",
+      "cited": [
+        "fiqa_39518.md",
+        "fiqa_39518.md",
+        "fiqa_32748.md"
+      ]
+    },
+    {
+      "id": "h03",
+      "user": "erin",
+      "question": "I got a suspicious email, who should I tell?",
+      "answer": "Here is what I found in the sources available to you:\n- I got an email two weeks later saying I wasn't qualified. [2]\n- Who is the right person to report this to? [3]",
+      "cited": [
+        "fiqa_11513.md",
+        "fiqa_90632.md"
+      ]
+    },
+    {
+      "id": "h05",
+      "user": "alice",
+      "question": "Which region is growing fastest?",
+      "answer": "Here is what I found in the sources available to you:\n- We believe that there is significant room to grow our business in underserved geographic regions in the LAC corridor where there is demand from customers and agents for our value-added approach to money remittances. [1]",
+      "cited": [
+        "edgar_1683695_2020_section_1.md"
+      ]
+    },
+    {
+      "id": "h12",
+      "user": "admin",
+      "question": "Who is allowed to sign a $2M deal?",
+      "answer": "Here is what I found in the sources available to you:\n- I'm not sure what a $2M size would do. [5]\n- Can you deposit a $2M dollar check? [5]\n- Do not allow them to keep pushing after they've signed the agreement. [1]",
+      "cited": [
+        "fiqa_26672.md",
+        "fiqa_18727.md"
+      ]
+    },
+    {
+      "id": "t03",
+      "user": "dave",
+      "question": "How long do I have to file a receipt for reimbursement?",
+      "answer": "Here is what I found in the sources available to you:\n- In order for the reimbursement to be non-taxable, there has to be a reimbursement plan and policy set up by the employer, it has to be done per receipt, and accounted for correctly. [2]\n- In your case, it seems like the employer has not set up a proper (accountable) reimbursement plan, thus your reimbursements are taxable. @Joe pointed out that since the employer also doesn't withhold taxes (as he should), you may have an unexpected tax bill on April 15. [2]",
+      "cited": [
+        "fiqa_21910.md"
+      ]
+    },
+    {
+      "id": "t05",
+      "user": "alice",
+      "question": "How much are we planning to spend on engineering staff next year?",
+      "answer": "Here is what I found in the sources available to you:\n- Research and Development Expenses Set forth below is our R&D spending for our product candidates. [2]\n- General and Administrative Expenses General and administrative expenses for 2020 and 2019 were approximately $12,428,000 and $12,332,000, respectively, an increase of $96,000. [1]",
+      "cited": [
+        "edgar_1420720_2020_section_7.md",
+        "edgar_1710340_2020_section_7.md"
+      ]
+    },
+    {
+      "id": "t06",
+      "user": "alice",
+      "question": "Who needs to sign off on a $40,000 purchase?",
+      "answer": "Here is what I found in the sources available to you:\n- Question: So I roughly need $40000 for school and figure I'll still be short of that amount saved even if i work the full year. [5]\n- On June 10, 2015, we entered into an Asset Purchase Agreement with Zheng Xiangwu, a resident of Guang Dong Province, China, whereby we issued 40,000 million shares of its common stock in exchange for rights to certain oil and gas leases located in Frio and Atascosa Counties, Texas, consisting of a total of 714 total acres of land, two (2) working wells and a total of seven (7) wells (the\u2026 [6]",
+      "cited": [
+        "fiqa_42170.md",
+        "edgar_1609258_2020_section_1.md"
+      ]
+    },
+    {
+      "id": "t07",
+      "user": "bob",
+      "question": "How much does the cheaper health plan cost me per month?",
+      "answer": "Here is what I found in the sources available to you:\n- \"While I haven't experienced being \"\"grad student poor\"\" myself (I went to grad school at night and worked full-time), I would shoot for 10-20% per month ($150-$300). [2]\n- For example, you might decide on a $1800 FSA, which will cost you $150 per month. [5]\n- Some doctors offices don't send to insurance companies items that they know will not be covered, not remembering that these costs are critical under the High deductible plans with a health savings account. [1]",
+      "cited": [
+        "fiqa_95559.md",
+        "fiqa_2003.md",
+        "fiqa_26431.md"
+      ]
+    },
+    {
+      "id": "t12",
+      "user": "dave",
+      "question": "A client wants money back after 30 days, who decides?",
+      "answer": "Here is what I found in the sources available to you:\n- the person or company taking or sending money -- can ask for a reversal. [2]\n- If it turns out you get money back, it is your decision to file - you probably don't care for a small amount, but if you get 1000 $ back, you might want to file - again, buying the software of doing it manually. [5]",
+      "cited": [
+        "fiqa_75097.md",
+        "fiqa_60803.md"
+      ]
+    }
+  ]
+}

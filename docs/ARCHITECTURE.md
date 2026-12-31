@@ -63,6 +63,7 @@ for a user who isn't allowed to see the internal report.
 ```
 upload → validate (ext, size, magic bytes, zip-bomb) → sha256 dedupe (per department)
        → parse (Docling → LlamaParse → pypdf | DOCX | XLSX/CSV | MD)
+           pypdf path: pages without a usable text layer → render (pypdfium2) → OCR (RapidOCR)
        → sections with heading paths, tables as "col: value" rows, PDF line reflow
        → chunk (180 words, 35 overlap; table chunks repeat the table name and header)
        → injection scan per chunk (flag, don't drop)
@@ -71,7 +72,20 @@ upload → validate (ext, size, magic bytes, zip-bomb) → sha256 dedupe (per de
 ```
 
 Each chunk's payload holds `doc_id, department, classification, classification_level, title, filename, page,
-section, context_header, injection_flag`. Payload indexes exist on department, classification level and doc id.
+section, context_header, injection_flag` and, for scanned pages, `ocr_confidence`. Payload indexes exist on
+department, classification level and doc id.
+
+### Scanned pages (OCR)
+
+`app/ingestion/ocr.py` decides per page whether to OCR. A page qualifies when its text layer has fewer than 25
+characters, or fewer than 200 characters while images cover at least half of the page (a typed header over a scanned
+body). Qualifying pages are rendered at 200 DPI, capped at 25 megapixels so an oversized page can't exhaust memory,
+and read by RapidOCR. Its boxes are regrouped into lines: boxes whose vertical centres are close share a line and are
+joined left to right, and a large vertical gap starts a new paragraph. Lines below 0.5 confidence are dropped. The
+OCR text replaces the text layer only when it is longer, because the render includes any typed text too.
+
+At most 50 pages are read per document; extra pages, low confidence (< 0.8) and missing OCR packages become upload
+warnings, not failures. Docling, when installed, runs its own OCR on the same engine.
 
 ## Retrieval
 
@@ -92,11 +106,24 @@ When no LLM is configured, `extractive_answer` scores every sentence or table ro
 - *semantic* is the unit's cosine with the query under the bge model, scaled using a calibration from dev data.
 
 It keeps units above an absolute floor and within 80 % of the best score, and returns them as cited bullets. It never
-generates text that isn't in a source.
+generates text that isn't in a source. A "when" question must be answered by a unit with a date, and a "how many"
+question by one with a number: if none of the picked units has one, the best unit that does is added. Sentence
+vectors are kept in a bounded LRU cache (20,000 entries): under load, embedding them was 85 % of a request.
 
-An optional cross-encoder (`RERANKER_MODEL`, fastembed ONNX) can add a third term, `0.7·cross + 0.3·lexical`, to both
-the grader and this score. It is off by default because it measured no gain on this corpus
-([EVALUATION.md](EVALUATION.md)).
+An optional cross-encoder (`RERANKER_MODEL`, fastembed ONNX) turns on a **strict relevance mode** for large corpora.
+Retrieval then returns the whole fused pool (24 candidates), the cross-encoder's probability replaces the grader's
+heuristic and the best 6 are kept, and the unit score becomes `0.7·cross + 0.3·lexical` with no word-overlap-only
+path. At 20,099 chunks it restored "not found" answers from 0.38 to 1.0, but it refuses most paraphrased questions,
+so it is off by default ([EVALUATION.md](EVALUATION.md#cross-encoder-reranker-opt-in-strict-mode-for-large-corpora)).
+
+### LLM answers
+
+With an LLM, the grader may *add* passages the heuristic underrates, but it can't drop the heuristic's confident
+picks (a 1.5B model dropped the passage holding the answer in a live test). The output guard first runs its security
+checks on the raw LLM answer, so a leak is blocked and audited. Then `Generator.verify` rejects the answer if it is a
+refusal, if any figure in it is missing from the sources (compared by value, so "$1.2 million" matches
+"1,200,000"), or if its grounding is below 0.35. A rejected answer is replaced by the extractive answer, which is
+grounded by construction or is the standard "not found", and the trace records why.
 
 ## Injection detector
 

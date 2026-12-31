@@ -97,6 +97,7 @@ class OutputGuard:
         contexts: list[str],
         system_prompt: str = "",
         canary: str | None = None,
+        check_restricted_terms: bool = True,
     ) -> OutputVerdict:
         verdict = OutputVerdict(answer=answer)
 
@@ -105,7 +106,7 @@ class OutputGuard:
         if system_prompt and _shingles(system_prompt) & _shingles(answer):
             verdict.reasons.append("system_prompt_echo")
         lowered = answer.lower()
-        for term in self.restricted_terms:
+        for term in self.restricted_terms if check_restricted_terms else []:
             if not can_read(principal, term["department"], term["classification"]) and re.search(
                 rf"(?<!\w){re.escape(term['term'].lower())}(?!\w)", lowered
             ):

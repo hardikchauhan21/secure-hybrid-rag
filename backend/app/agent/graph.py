@@ -48,6 +48,7 @@ from app.agent.components import (
     InjectionJudge,
     Rewriter,
     Router,
+    looks_like_refusal,
 )
 from app.guardrails import pii
 from app.guardrails.injection import InjectionDetector
@@ -214,8 +215,11 @@ class CopilotAgent:
         principal = state["principal"]
         scope = retrieval_scope(principal)
         query = state["search_query"]
+        # With a cross-encoder, rerank the whole fused candidate pool and keep the best top_k: in a large
+        # corpus the right passage is often outside the fused top 6 (many forum posts about "401(k) match").
+        pool = self.candidates if self.grader.reranker is not None else self.top_k
         hits = self.store.hybrid_search(query, scope["departments"], scope["max_level"],
-                                        limit=self.top_k, candidates=self.candidates)
+                                        limit=pool, candidates=self.candidates)
         events: list[dict] = []
         allowed: list[RetrievedChunk] = []
         already = {(e.get("type"), e.get("doc_id"), e.get("chunk")) for e in state.get("events") or []}
@@ -234,7 +238,7 @@ class CopilotAgent:
                                    "rules": verdict.matched_rules or ["flagged_at_ingestion"]})
                 continue
             allowed.append(h)
-        relevant, mode = self.grader.grade(state["standalone_question"], allowed)
+        relevant, mode = self.grader.grade(state["standalone_question"], allowed, keep=self.top_k)
         # keep earlier relevant chunks (e.g. from a previous retrieval attempt) and dedupe
         merged = {c.id: c for c in (state.get("chunks") or [])}
         for c in relevant:
@@ -312,11 +316,32 @@ class CopilotAgent:
         t = time.perf_counter()
         chunks = state.get("chunks") or []
         self.out_guard.set_restricted_terms(self.restricted_terms())
-        verdict = self.out_guard.check(
-            state.get("answer", ""), state["principal"], contexts=[c.text for c in chunks],
-            system_prompt=state.get("system_prompt", ""), canary=state.get("canary"),
-        )
+
+        def guard(answer: str, *, terms: bool = True):
+            return self.out_guard.check(answer, state["principal"], contexts=[c.text for c in chunks],
+                                        system_prompt=state.get("system_prompt", ""), canary=state.get("canary"),
+                                        check_restricted_terms=terms)
+
+        raw = state.get("answer", "")
+        verdict = guard(raw)
         events: list[dict] = []
+        mode, replaced = state.get("generation_mode"), None
+        # A refused LLM answer is never shown (finalize replaces it), so a codename in it discloses nothing:
+        # usually it is the user's own words echoed back ("nothing about Project Falcon"). Blocking it would
+        # tell the user the name is restricted, where everyone else gets "not found". Still audited; canary
+        # and prompt echoes still block.
+        if (verdict.blocked and mode == "llm" and chunks and self.generator.verify_llm_answers
+                and looks_like_refusal(raw) and all(r.startswith("restricted_term:") for r in verdict.reasons)):
+            events.append({"type": "restricted_term_in_refusal", "reasons": verdict.reasons})
+            verdict = guard(raw, terms=False)
+        # Security checks run first, on the raw LLM answer, so a leak is blocked and audited rather than
+        # silently replaced. Only then is an unblocked LLM answer verified against its sources.
+        if not verdict.blocked and mode == "llm" and chunks:
+            final = self.generator.finalize(state["standalone_question"], chunks, verdict.answer)
+            if final.note:
+                replaced = final.note
+                events.append({"type": "llm_answer_replaced", "reason": replaced})
+                verdict, mode = guard(final.answer), final.mode
         if verdict.blocked:
             events.append({"type": "output_blocked", "reasons": verdict.reasons})
         if verdict.redactions:
@@ -334,11 +359,13 @@ class CopilotAgent:
             used = set(verdict.cited) or set(range(1, len(chunks) + 1))
             citations = [c.citation() | {"n": i} for i, c in enumerate(chunks, start=1) if i in used]
         return {"answer": verdict.answer, "output_verdict": verdict.to_dict(), "citations": citations,
+                "generation_mode": mode,
                 "blocked": bool(state.get("blocked")) or verdict.blocked,
                 "block_reason": state.get("block_reason") or (",".join(verdict.reasons) if verdict.blocked else ""),
                 "events": events,
                 "trace": [_step("output_guard", t, blocked=verdict.blocked, grounding=verdict.to_dict()["grounding"],
-                                redactions=verdict.redactions)]}
+                                redactions=verdict.redactions,
+                                **({"answer_replaced": replaced} if replaced else {}))]}
 
     # ================================================================ routing
     @staticmethod

@@ -2,7 +2,7 @@ PY ?= python3
 VENV ?= .venv
 BIN := $(VENV)/bin
 
-.PHONY: help install dev-backend dev-frontend test lint eval eval-hash train corpus up down ragas bench
+.PHONY: help install dev-backend dev-frontend test lint eval eval-hash train corpus up down ragas bench scale-data scale-test load-test
 
 help:            ## Show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -31,8 +31,20 @@ eval:            ## Retrieval / answer / RBAC / guardrail evaluation with calibr
 eval-hash:       ## Same evaluation with the dependency-free hash embedder
 	cd backend && ../$(BIN)/python -m scripts.evaluate --embedder hash --sweep
 
-ragas:           ## LLM-judged Ragas metrics (needs OPENAI_API_KEY or GROQ_API_KEY)
+ragas:           ## LLM-judged Ragas metrics (needs an LLM: LLM_PROVIDER=local is free, or a Groq/OpenAI key)
 	cd backend && ../$(BIN)/pip install -r requirements-eval.txt && ../$(BIN)/python -m scripts.ragas_eval
+
+scale-data:      ## Download public distractor documents for the scale test (~60 MB, not committed)
+	mkdir -p backend/data/scale && cd backend/data/scale && \
+	curl -fL -r 0-31999999 -o edgar.jsonl https://huggingface.co/datasets/eloukas/edgar-corpus/resolve/main/2020/test.jsonl && \
+	curl -fL -o fiqa.parquet https://huggingface.co/datasets/BeIR/fiqa/resolve/main/corpus/corpus-00000-of-00001.parquet
+
+scale-test:      ## Demo corpus + ~10k public documents: throughput, latency, RBAC, accuracy (Qdrant on :6333)
+	cd backend && HF_HUB_DISABLE_XET=1 ../$(BIN)/python -m scripts.scale_test \
+	  --edgar data/scale/edgar.jsonl --fiqa data/scale/fiqa.parquet --qdrant-url http://127.0.0.1:6333
+
+load-test:       ## Concurrent users against a running API (start it with RATE_LIMIT_PER_MINUTE=100000)
+	cd backend && ../$(BIN)/python -m scripts.load_test --base-url http://127.0.0.1:8000
 
 train:           ## Retrain the prompt-injection classifier
 	cd backend && ../$(BIN)/python -m scripts.train_injection_classifier

@@ -32,7 +32,7 @@ function detail(step: TraceStep): string {
     case "output_guard":
       return `${s.blocked ? "BLOCKED · " : ""}grounding ${s.grounding ?? "n/a"}${
         Array.isArray(s.redactions) && s.redactions.length ? ` · redacted ${(s.redactions as string[]).join(", ")}` : ""
-      }`;
+      }${s.answer_replaced ? ` · LLM answer replaced (${s.answer_replaced})` : ""}`;
     case "contextualize":
       return s.changed ? `rewritten (${s.mode})` : "standalone";
     default:

@@ -26,10 +26,14 @@ services:
       REDIS_URL: redis://redis:6379/0
       SEED_SAMPLE_CORPUS: "${SEED_SAMPLE_CORPUS:-true}"
       CORS_ORIGINS: '["http://localhost:8080"]'
+      # the demo company's own domain: its addresses in documents are not exfiltration targets
+      TRUSTED_DOMAINS: '${TRUSTED_DOMAINS:-["helix.example"]}'
       # The API is only reachable through nginx (which overwrites X-Forwarded-For) and from this host,
       # so uvicorn may trust the forwarded client IP for rate limiting and the audit log.
       FORWARDED_ALLOW_IPS: "*"
     volumes: [backend_data:/app/data]
+    # lets LLM_PROVIDER=local reach an Ollama / llama.cpp server on the host (built in on Docker Desktop)
+    extra_hosts: ["host.docker.internal:host-gateway"]
     depends_on:
       qdrant: {condition: service_healthy}
       redis: {condition: service_healthy}

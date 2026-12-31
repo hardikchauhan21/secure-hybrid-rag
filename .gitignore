@@ -5,6 +5,7 @@ __pycache__/
 .ruff_cache/
 .env
 backend/data/runtime/
+backend/data/scale/
 backend/eval/results/*.tmp
 node_modules/
 frontend/dist/

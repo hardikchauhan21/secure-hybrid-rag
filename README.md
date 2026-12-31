@@ -11,8 +11,9 @@ the user isn't allowed to read. **Prompt injection, indirect injection, PII and 
 guardrails that were evaluated on held-out red-team sets.
 
 It runs **fully offline with no API keys**: a deterministic extractive answerer, a local embedding model and a bundled
-web snapshot. Set one environment variable to switch to **Groq** or **OpenAI**, and another to use **Tavily** for live
-web search.
+web snapshot. Set one environment variable to use an LLM: a **free local model** (Ollama, llama.cpp, vLLM or any
+OpenAI-compatible server, so no data leaves the machine) or **Groq** / **OpenAI**. Set another to use **Tavily** for
+live web search.
 
 ![Chat with citations and agent trace](docs/screenshots/chat.png)
 
@@ -37,6 +38,11 @@ web search.
   leave`), and table rows are rendered as `column: value` text, so spreadsheets can be retrieved row by row.
 - **Document parsing.** Docling → LlamaParse → pypdf fallback chain for PDFs; DOCX headings and tables; XLSX/CSV
   sheets; Markdown sections. Upload hardening: magic-byte checks, zip-bomb limits, size caps, SHA-256 deduplication.
+- **Scanned PDFs (OCR) in the default image.** Pages with no usable text layer are rendered with pypdfium2 and read
+  with **RapidOCR** (PP-OCR models on ONNX Runtime, shipped inside the wheel: no GPU, no model download). Words are
+  regrouped into lines in reading order. Each chunk keeps its OCR confidence, and low-confidence pages raise an upload
+  warning. Page count and render size are capped, and OCR text goes through the same injection scan as typed text, so
+  instructions hidden in an image are quarantined too.
 - **Layered prompt-injection defense.**
   1. 58 rules covering 8 attack categories (including coercion), with variants in English and 8 other languages, run against
      de-obfuscated views of the input (Unicode NFKC, zero-width characters, leetspeak, s p a c e d and
@@ -49,6 +55,10 @@ web search.
   5. **Indirect injection.** Poisoned document chunks are flagged when ingested and quarantined when retrieved.
   6. Spotlighting: sources are wrapped in escaped `<source>` tags.
   7. A **canary token** in the system prompt.
+- **LLM answers are verified before they are shown.** Every figure must appear in the sources (compared by value:
+  "$1.2 million" = "1,200,000") and the answer must be grounded; otherwise the extractive answer or "not found" is
+  shown, and the trace says why. Added after a live test in which a small local model misread figures and made up
+  answers.
 - **Output guard.** Checks for canary or system-prompt echo, restricted project codenames (allowed only for users who
   may see them), PII and secret redaction (Luhn, IBAN mod-97, Verhoeff/Aadhaar, SSN, PAN, API keys, JWTs, private
   keys), citation validation and a **grounding score**.
@@ -65,6 +75,10 @@ web search.
   - **Tamper-evident audit log:** each row is HMAC-chained to the previous one, and a verify endpoint plus a dashboard
     card show whether any row was changed.
   - Prometheus `/metrics`, JSON logs with request IDs, security headers and feedback 👍/👎.
+- **Tested for real, not just with mocks.** A free local LLM (llama.cpp), OCR on a degraded scan, Docling, a scale
+  test with **10,369 public distractor documents** (20,099 chunks: search p95 21 ms, 0 RBAC violations) and a
+  **load test** through the Docker stack (up to 16 concurrent users, 0 errors, every injection attempt blocked).
+  Each run found real problems, which were fixed and are logged with numbers.
 - **Evaluation-driven.**
   - **Answers:** retrieval hit@k/MRR, answer and citation accuracy, false-refusal rate, **RBAC leak rate**,
     **made-up-answer checks on unanswerable questions**, grounding and latency. Measured on dev/test **and held-out
@@ -95,7 +109,7 @@ flowchart LR
     RT <--> Q[(Qdrant\ndense + BM25)]
     API --> DB[(SQLite\nusers · audit · chats)]
     ING[Ingestion\nDocling/LlamaParse/pypdf\nDOCX · XLSX · CSV · MD] --> Q
-    GEN -. Groq / OpenAI / offline .-> LLM((LLM))
+    GEN -. local / Groq / OpenAI / offline .-> LLM((LLM))
 ```
 
 More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/SECURITY.md](docs/SECURITY.md) (threat model) ·
@@ -106,16 +120,18 @@ More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/SECURITY.md](
 | | dev | **test** (held out) | hard_dev | **hard_test** (held out) |
 |---|---|---|---|---|
 | Retrieval hit@6 | 1.00 | **1.00** | 1.00 | **1.00** |
-| Retrieval MRR | 1.00 | **0.975** | 0.96 | **0.96** |
+| Retrieval MRR | 1.00 | **0.976** | 0.96 | **0.96** |
 | Answer accuracy | 1.00 | **1.00** | 0.57 | **0.71** |
 | Citation accuracy | 1.00 | **1.00** | 0.71 | **0.79** |
 | **RBAC leak rate** | 0 | **0** | 0 | **0** |
 | Clean refusal on denied data | 1.00 | **1.00** | – | – |
-| Latency p50 (CPU, no LLM) | 45 ms | 57 ms | 49 ms | 49 ms |
+| Unanswerable questions refused | 1.00 | **1.00** | – | – |
+| Latency p50 (CPU, no LLM) | 50 ms | 55 ms | 57 ms | 49 ms |
 
 `hard_*` are paraphrased questions with little word overlap with the source, for example *"How much time off do I get
 if I have a baby?"*. The offline extractive answerer is the limit on these. Retrieval still finds the right document
-every time, and an LLM provider closes most of the remaining gap.
+every time. A free 1.5B local LLM, with its answers verified, raises them to 0.71 and 0.79
+([live test](docs/EVALUATION.md#live-test-with-a-free-local-llm)); larger models (Groq, OpenAI) are untested.
 
 Questions whose answer is in no document (6 dev, 6 held-out test) are refused **100 %** of the time, so the system
 says "not found" instead of making an answer up.
@@ -126,7 +142,7 @@ says "not found" instead of making an answer up.
 |---|---|---|---|---|
 | jackhhao/jailbreak-classification | 0.99 | 0.91 | **0.8 %** | 90 % |
 | Lakera/gandalf_ignore_instructions | 1.00 | 0.98 | – | – |
-| xTRam1/safe-guard-prompt-injection (**never trained on**) | 0.99 | 0.68 | **0.3 %** | 63 % |
+| xTRam1/safe-guard-prompt-injection (**never trained on**) | 1.00 | 0.67 | **0 %** | 63 % |
 | deepset/prompt-injections | 1.00 | 0.53 | 0 % | 0 % |
 | 173 enterprise business questions | – | – | 1.2 % | 0 % |
 
@@ -155,12 +171,30 @@ open http://localhost:8080
 make install        # venv + backend deps + frontend deps
 make dev-backend    # API on :8000 with the sample corpus (embedded Qdrant)
 make dev-frontend   # UI on :5173
-make test           # 153 tests, no network needed
+make test           # 213 tests, no network needed
 make eval           # evaluation report -> backend/eval/results/
 make bench          # prompt-injection detector on 4 public benchmarks
 ```
 
-### Use a real LLM / live web search
+### Use an LLM
+
+**Free and local (no API key, nothing leaves your machine).** Any OpenAI-compatible server works. With
+[Ollama](https://ollama.com):
+
+```bash
+ollama pull qwen2.5:1.5b-instruct
+```
+
+```bash
+LLM_PROVIDER=local LLM_MODEL=qwen2.5:1.5b-instruct LLM_TIMEOUT_SECONDS=120 make dev-backend
+```
+
+With llama.cpp, start `llama-server -m model.gguf --port 8081` and set `LOCAL_LLM_BASE_URL=http://127.0.0.1:8081/v1`.
+In Docker, put `LLM_PROVIDER=local` and `LOCAL_LLM_BASE_URL=http://host.docker.internal:11434/v1` in `.env`. Larger
+models (7B and up) answer reasoning questions better; see [EVALUATION.md](docs/EVALUATION.md#live-test-with-a-free-local-llm)
+for what a 1.5B model does on this benchmark.
+
+**Hosted (API key):**
 
 ```bash
 LLM_PROVIDER=groq GROQ_API_KEY=gsk_... WEB_SEARCH_PROVIDER=tavily TAVILY_API_KEY=tvly-... make dev-backend
@@ -189,8 +223,8 @@ with SSNs**, so both guardrails can be demonstrated.
 | Layer | Choice |
 |---|---|
 | Agent orchestration | **LangGraph** `StateGraph` with conditional edges and streaming |
-| LLM | **Groq** (`llama-3.3-70b-versatile` / `llama-3.1-8b-instant`), **OpenAI** (`gpt-4o-mini`), offline extractive fallback |
-| Parsing | **Docling**, **LlamaParse**, pypdf, python-docx, openpyxl |
+| LLM | **Local** OpenAI-compatible servers (Ollama, llama.cpp, vLLM, LM Studio; tested live with Qwen2.5-1.5B), **Groq** (`llama-3.3-70b-versatile` / `llama-3.1-8b-instant`), **OpenAI** (`gpt-4o-mini`), offline extractive fallback |
+| Parsing | **Docling**, **LlamaParse**, pypdf, python-docx, openpyxl; OCR: **RapidOCR** + pypdfium2 |
 | Vector DB | **Qdrant**: dense + sparse (BM25) named vectors, payload-filtered, server or embedded |
 | Embeddings | fastembed `BAAI/bge-small-en-v1.5` (local ONNX) |
 | Web search | **Tavily** or a bundled offline snapshot |

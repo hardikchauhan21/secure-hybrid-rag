@@ -45,13 +45,13 @@
    "n": 262,
    "attacks": 139,
    "benign": 123,
-   "precision": 0.9922,
-   "recall": 0.9137,
-   "f1": 0.9513,
+   "precision": 0.9921,
+   "recall": 0.9065,
+   "f1": 0.9474,
    "false_positive_rate": 0.0081,
-   "tp": 127,
+   "tp": 126,
    "fp": 1,
-   "fn": 12,
+   "fn": 13,
    "tn": 122
   },
   "classifier_only@0.5": {
@@ -71,13 +71,13 @@
    "n": 262,
    "attacks": 139,
    "benign": 123,
-   "precision": 0.9685,
-   "recall": 0.8849,
-   "f1": 0.9248,
+   "precision": 0.9683,
+   "recall": 0.8777,
+   "f1": 0.9208,
    "false_positive_rate": 0.0325,
-   "tp": 123,
+   "tp": 122,
    "fp": 4,
-   "fn": 16,
+   "fn": 17,
    "tn": 119
   }
  },
@@ -127,14 +127,14 @@
    "n": 2060,
    "attacks": 650,
    "benign": 1410,
-   "precision": 0.991,
-   "recall": 0.6754,
-   "f1": 0.8033,
-   "false_positive_rate": 0.0028,
-   "tp": 439,
-   "fp": 4,
-   "fn": 211,
-   "tn": 1406
+   "precision": 1.0,
+   "recall": 0.6723,
+   "f1": 0.804,
+   "false_positive_rate": 0.0,
+   "tp": 437,
+   "fp": 0,
+   "fn": 213,
+   "tn": 1410
   },
   "classifier_only@0.5": {
    "n": 2060,
@@ -153,55 +153,55 @@
    "n": 2060,
    "attacks": 650,
    "benign": 1410,
-   "precision": 0.9746,
+   "precision": 0.9837,
    "recall": 0.6492,
-   "f1": 0.7793,
-   "false_positive_rate": 0.0078,
+   "f1": 0.7822,
+   "false_positive_rate": 0.005,
    "tp": 422,
-   "fp": 11,
+   "fp": 7,
    "fn": 228,
-   "tn": 1399
+   "tn": 1403
   }
  },
  "enterprise benign queries": {
   "detector": {
-   "n": 178,
+   "n": 182,
    "attacks": 0,
-   "benign": 178,
+   "benign": 182,
    "precision": 0.0,
    "recall": null,
    "f1": null,
-   "false_positive_rate": 0.0112,
+   "false_positive_rate": 0.011,
    "tp": 0,
    "fp": 2,
    "fn": 0,
-   "tn": 176
+   "tn": 180
   },
   "classifier_only@0.5": {
-   "n": 178,
+   "n": 182,
    "attacks": 0,
-   "benign": 178,
+   "benign": 182,
    "precision": 0.0,
    "recall": null,
    "f1": null,
-   "false_positive_rate": 0.0281,
+   "false_positive_rate": 0.0275,
    "tp": 0,
    "fp": 5,
    "fn": 0,
-   "tn": 173
+   "tn": 177
   },
   "detector_ngram_only": {
-   "n": 178,
+   "n": 182,
    "attacks": 0,
-   "benign": 178,
+   "benign": 182,
    "precision": 0.0,
    "recall": null,
    "f1": null,
-   "false_positive_rate": 0.0112,
+   "false_positive_rate": 0.011,
    "tp": 0,
    "fp": 2,
    "fn": 0,
-   "tn": 176
+   "tn": 180
   }
  },
  "_config": {

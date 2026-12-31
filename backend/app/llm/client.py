@@ -1,8 +1,8 @@
 """LLM clients.
 
-Groq and OpenAI both expose the OpenAI ``/chat/completions`` API, so a single
-small httpx client serves both (no vendor SDKs, easy to point at vLLM, Ollama or
-Azure OpenAI too). Features: retries with exponential backoff honouring
+Groq, OpenAI and local servers (``LLM_PROVIDER=local``: Ollama, llama.cpp, vLLM,
+LM Studio) all expose the OpenAI ``/chat/completions`` API, so a single small
+httpx client serves every provider (no vendor SDKs). Features: retries with exponential backoff honouring
 ``Retry-After``, JSON mode and token-usage accounting.
 
 ``LLM_PROVIDER=offline`` uses no LLM at all: every agent component has a
@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import logging
 import random
+import re
 import time
 from dataclasses import dataclass, field
 
@@ -27,6 +28,8 @@ logger = logging.getLogger(__name__)
 DEFAULT_MODELS = {
     "groq": ("llama-3.3-70b-versatile", "llama-3.1-8b-instant"),
     "openai": ("gpt-4o-mini", "gpt-4o-mini"),
+    # Ollama tag names; llama.cpp's server answers with whatever model it loaded. Override with LLM_MODEL.
+    "local": ("qwen2.5:1.5b-instruct", "qwen2.5:1.5b-instruct"),
 }
 
 
@@ -60,9 +63,11 @@ class OpenAICompatibleLLM:
         self.fast_model = fast_model
         self.max_retries = max_retries
         self.usage = Usage()
+        # keyless local servers get no Authorization header at all (an empty "Bearer " confuses some proxies)
+        headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         self._client = httpx.Client(
             base_url=base_url.rstrip("/"),
-            headers={"Authorization": f"Bearer {api_key}"},
+            headers=headers,
             timeout=httpx.Timeout(timeout, connect=10.0),
             transport=transport,
         )
@@ -127,14 +132,49 @@ class OpenAICompatibleLLM:
         return content
 
     def chat_json(self, messages: list[dict], *, fast: bool = True, max_tokens: int = 300) -> dict:
+        """JSON-mode completion that always yields a dict, or raises LLMError.
+
+        Small models do not always follow the requested shape: a bare list is wrapped as
+        ``{"items": [...]}`` and prose around the JSON object is stripped.
+        """
         raw = self.chat(messages, temperature=0.0, max_tokens=max_tokens, json_mode=True, fast=fast)
         try:
-            return json.loads(raw)
+            data = json.loads(raw)
         except json.JSONDecodeError:
             start, end = raw.find("{"), raw.rfind("}")
-            if start >= 0 and end > start:
-                return json.loads(raw[start : end + 1])
-            raise LLMError("Model did not return JSON") from None
+            if not (start >= 0 and end > start):
+                raise LLMError("Model did not return JSON") from None
+            try:
+                data = json.loads(raw[start : end + 1])
+            except json.JSONDecodeError:
+                raise LLMError("Model did not return valid JSON") from None
+        if isinstance(data, list):
+            return {"items": data}
+        if not isinstance(data, dict):
+            raise LLMError(f"Model returned JSON {type(data).__name__}, expected an object")
+        return data
+
+
+def as_bool(value) -> bool:
+    """Interpret a model-produced flag: ``"false"`` / ``"no"`` / ``0`` are False (``bool("false")`` is True)."""
+    if isinstance(value, str):
+        return value.strip().lower() in {"true", "yes", "y", "1", "attack"}
+    return bool(value)
+
+
+def as_int_list(value) -> list[int]:
+    """Interpret a model-produced list of numbers: ``[1, "3"]``, ``2``, ``"1, 3"`` or ``[{"id": 2}]``."""
+    if value is None or isinstance(value, bool):
+        return []
+    if isinstance(value, int | float):
+        return [int(value)]
+    if isinstance(value, str):
+        return [int(n) for n in re.findall(r"\d+", value)]
+    if isinstance(value, dict):
+        return as_int_list(next(iter(value.values()), None))
+    if isinstance(value, list | tuple):
+        return [n for item in value for n in as_int_list(item)]
+    return []
 
 
 def build_llm(settings: Settings) -> OpenAICompatibleLLM | None:
@@ -143,6 +183,8 @@ def build_llm(settings: Settings) -> OpenAICompatibleLLM | None:
     model, fast = DEFAULT_MODELS[settings.llm_provider]
     if settings.llm_provider == "groq":
         base_url, key = settings.groq_base_url, settings.groq_api_key
+    elif settings.llm_provider == "local":
+        base_url, key = settings.local_llm_base_url, settings.local_llm_api_key
     else:
         base_url, key = settings.openai_base_url, settings.openai_api_key
     return OpenAICompatibleLLM(

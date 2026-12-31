@@ -21,6 +21,7 @@ from app.config import Settings
 from app.db import Database
 from app.guardrails.injection import InjectionDetector
 from app.guardrails.output import OutputGuard
+from app.ingestion.ocr import OcrOptions
 from app.ingestion.pipeline import IngestionService
 from app.llm.client import OpenAICompatibleLLM, build_llm
 from app.retrieval.embeddings import build_embedder
@@ -91,7 +92,8 @@ def build_services(settings: Settings, *, embedder=None, llm=None, web_search=No
     # cross-encoder only alongside a neural embedder (the hash fallback means "no model downloads")
     reranker = build_reranker(settings.reranker_model, "hash" if embedder.name.startswith("hash") else "fastembed")
     detector = InjectionDetector(settings.injection_threshold,
-                                 ml_only_threshold=settings.injection_ml_only_threshold, embedder=embedder)
+                                 ml_only_threshold=settings.injection_ml_only_threshold, embedder=embedder,
+                                 trusted_domains=settings.trusted_domains)
     web = web_search or build_web_search(settings.web_search_provider, settings.tavily_api_key)
 
     agent = CopilotAgent(
@@ -103,7 +105,9 @@ def build_services(settings: Settings, *, embedder=None, llm=None, web_search=No
         rewriter=Rewriter(llm),
         contextualizer=Contextualizer(llm),
         generator=Generator(llm, settings.llm_temperature, settings.llm_max_tokens, embedder=embedder,
-                            extractive=ExtractiveParams(min_score=settings.extractive_min_score), reranker=reranker),
+                            extractive=ExtractiveParams(min_score=settings.extractive_min_score), reranker=reranker,
+                            verify_llm_answers=settings.verify_llm_answers,
+                            min_grounding=settings.min_grounding_score),
         judge=InjectionJudge(llm),
         web_search=web,
         restricted_terms=db.list_restricted_terms,
@@ -118,6 +122,7 @@ def build_services(settings: Settings, *, embedder=None, llm=None, web_search=No
         db, store, detector, upload_dir=settings.upload_dir, chunk_size=settings.chunk_size_words,
         chunk_overlap=settings.chunk_overlap_words, max_upload_mb=settings.max_upload_mb,
         pdf_parser=settings.pdf_parser, llama_key=settings.llama_cloud_api_key,
+        ocr=OcrOptions(enabled=settings.ocr_enabled, max_pages=settings.ocr_max_pages, dpi=settings.ocr_dpi),
     )
     logger.info("services ready: llm=%s embedder=%s web=%s", llm.name if llm else "offline", embedder.name,
                 getattr(web, "name", "?"))

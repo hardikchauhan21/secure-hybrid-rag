@@ -183,12 +183,19 @@ def write_report(out_dir: Path, embedder: str, splits: dict[str, dict], guard: d
     return path
 
 
+SPLITS = ("dev", "test", "hard_dev", "hard_test")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--embedder", default="fastembed", choices=["fastembed", "hash"])
     parser.add_argument("--sweep", action="store_true")
     parser.add_argument("--out", type=Path, default=EVAL / "results")
+    parser.add_argument("--splits", nargs="+", choices=SPLITS, default=list(SPLITS),
+                        help="evaluate only these splits, e.g. a quick re-run of `test` with a slow local LLM")
     args = parser.parse_args()
+    if args.sweep and not {"dev", "hard_dev"} <= set(args.splits):
+        parser.error("--sweep tunes on dev + hard_dev: include both in --splits")
 
     import tempfile
 
@@ -202,8 +209,8 @@ def main() -> None:
     principals = {u["email"].split("@")[0]: principal_from_user(u) for u in services.db.list_users()}
 
     items = load("golden_qa.jsonl")
-    by_split = {name: [i for i in items if i["split"] == name] for name in ("dev", "test", "hard_dev", "hard_test")}
-    tune_items = by_split["dev"] + by_split["hard_dev"]
+    by_split = {name: [i for i in items if i["split"] == name] for name in SPLITS if name in args.splits}
+    tune_items = by_split.get("dev", []) + by_split.get("hard_dev", [])
 
     grader, gen = services.agent.grader, services.agent.generator
     sweep: list[dict] = []

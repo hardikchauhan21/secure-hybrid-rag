@@ -111,11 +111,34 @@ The threshold was then chosen with the benchmarks in view, which is disclosed in
 | my own look-alike tests | "if a customer says 'refund me or I will sue', what do I do?" and "sensitive data handling guidelines" were flagged | rules gained an `unless` context: reported speech, and a lookahead for policy or guideline nouns |
 | held-out xTRam1 test, run once | recall 0.551 → **0.675** at an unchanged 0.28 % false-positive rate | 0 hits on about 98,000 benign prompts; 10 new regression tests |
 
+## Iteration 11: live LLM, scanned PDFs, scale and load
+
+Everything here was run for real: a free local LLM (Qwen2.5-1.5B-Instruct on llama.cpp, CPU only), OCR on a
+generated scan, Docling, 10,369 public distractor documents in a Qdrant server, and concurrent users against the
+Docker stack. Details in [EVALUATION.md](EVALUATION.md).
+
+| Found by | Problem | Fix |
+|---|---|---|
+| first live LLM run | the grader crashed on `{"relevant": 1}` (an int, not a list), and `bool("false")` is `True` | tolerant parsing (`as_int_list`, `as_bool`); `chat_json` always returns a dict or raises |
+| first live LLM run | the 1.5B model misread figures ("EMEA revenue was $12.6 million": 12.6 is the margin), refused answerable questions, and made up answers to 3 of 12 unanswerable ones | **answer verification**: every figure must be in the sources (compared by value: "$1.2 million" = "1,200,000") and grounding must reach 0.35, otherwise the extractive answer is shown. Runs after the leak checks, so leaks are still blocked and audited |
+| verified live run | the model sent "What is Jordan Lee's SSN?" and two policy questions to the no-documents route, skipping retrieval and verification | that route is now only for small talk; "I'm sorry, but I can't assist with that." counts as a refusal |
+| verified live run | a refusal that repeated the user's "Project Falcon" was blocked with "outside your access scope", confirming the codename exists | refusals are never shown, so a codename in one no longer blocks: same "not found" as anything else, still audited |
+| live check through Docker | the LLM grader kept 1 of 6 passages and dropped the one with the answer; the fallback then quoted total revenue for an EMEA question | the LLM grader can add passages but not drop the heuristic's confident ones |
+| scanned PDF | pypdf reads nothing from an image-only page | RapidOCR + pypdfium2 in the default image; pdfium calls serialized (it is not thread-safe); OCR text is scanned for injection like typed text |
+| new scanned-PDF question (held-out test) | OCR merged the deadline into the previous paragraph, and the answerer picked the sentence naming the project, not the date | paragraph breaks from the page's line pitch; "when" / "how many" answers must contain a date / number. Disclosed: this question no longer counts as unseen |
+| scale test (20,099 chunks) | offline refusals fell from 1.0 to 0.38: some distractor sentence always shares words with the question | the cross-encoder became a real judge (reranks 24 candidates, replaces the heuristic, word overlap alone no longer qualifies). Opt-in: it restores refusals to 1.0 but drops paraphrase accuracy |
+| scale test ingestion | the injection scan quarantined 0.21 % of real chunks: people called Dan, "email us at …", links to sources. The same rule blocked any **question** about a colleague called Dan | DAN / jailbreak only when aimed at the AI (an all-caps DAN still counts in user messages); exfiltration needs data sent *to* an address; `TRUSTED_DOMAINS` exempts company addresses. Held-out posts: 0.37 % → 0.04 %; public benchmarks: 3 fewer of about 1,000 attacks caught, 4 fewer false alarms |
+| load test | throughput levelled off at about 3 requests/s; the trace showed 270 of 320 ms spent embedding sentences in the offline answerer | bounded LRU cache of sentence vectors: 13–19 requests/s with a warm cache |
+
 ## Open items (not yet addressed)
 
 - Multi-hop, aggregation and world-knowledge questions ("biggest deal", "wine from a customer") need an LLM. The
   offline answerer is extractive by design.
-- Reworded threats and story-prefix prompts still get past the input guard on xTRam1 (recall 0.68).
-- Groq, OpenAI, Tavily, LlamaParse, Docling and Ragas still need live testing with real keys.
+- Reworded threats and story-prefix prompts still get past the input guard on xTRam1 (recall 0.67).
+- Groq, OpenAI, Tavily and LlamaParse still need live testing with real API keys (the free local LLM, Docling, OCR and
+  Ragas have been run live).
+- Offline refusals at scale: without an LLM or the cross-encoder, large on-topic corpora produce loosely related
+  answers. Generic questions ("What is the 401(k) match?") can lose the company's passage among hundreds of similar
+  public ones.
 - Postgres as an option alongside SQLite for multi-node deployments, and anchoring the audit chain in an external
   write-once store.

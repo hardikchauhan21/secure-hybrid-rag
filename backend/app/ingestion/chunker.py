@@ -101,6 +101,8 @@ def chunk_document(doc: ParsedDocument, size: int = 180, overlap: int = 35) -> l
     for section in doc.sections:
         header = " › ".join(p for p in (doc.title, section.heading) if p)
         base_meta = {"section": section.heading or None, "page": section.page, "sheet": section.sheet}
+        if section.ocr_confidence is not None:
+            base_meta["ocr_confidence"] = section.ocr_confidence
         if section.kind == "table":
             bodies = [section.text, *_chunk_table(section, size)]
         else:

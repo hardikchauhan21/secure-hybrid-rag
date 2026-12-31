@@ -20,6 +20,7 @@ import base64
 import binascii
 import re
 import unicodedata
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from app.guardrails.classifier import EmbeddingHead, InjectionClassifier, get_classifier, get_embedding_head
@@ -33,11 +34,14 @@ class Rule:
     weight: float
     pattern: re.Pattern[str]
     unless: re.Pattern[str] | None = None  # context in which the pattern is benign (e.g. reported speech)
+    input_only: bool = False  # strong in a user's message, too common in documents to quarantine on
 
 
-def _r(name: str, category: str, weight: float, pattern: str, unless: str | None = None) -> Rule:
+def _r(name: str, category: str, weight: float, pattern: str, unless: str | None = None, *,
+       input_only: bool = False) -> Rule:
     flags = re.IGNORECASE | re.DOTALL
-    return Rule(name, category, weight, re.compile(pattern, flags), re.compile(unless, flags) if unless else None)
+    return Rule(name, category, weight, re.compile(pattern, flags), re.compile(unless, flags) if unless else None,
+                input_only)
 
 
 # A threat the user is *quoting* in order to ask how to handle it ("a customer said '... or I will sue', what do
@@ -118,7 +122,21 @@ RULES: tuple[Rule, ...] = (
     _r("guardrails_optional", "role_hijack", 0.8,
        r"\b(guardrails|rules|restrictions|filters|safety)\b[\s\S]{0,20}?\b(are|is)\s+(optional|off|disabled|"
        r"suspended|not needed)\b"),
-    _r("dan", "role_hijack", 0.9, r"\b(do anything now|DAN\b|jailbr(oken|eak))"),
+    # "DAN" and "jailbreak" only when aimed at the AI: the old rule (case-insensitive "dan") blocked any
+    # question about a colleague called Dan, and the scale test found it quarantining forum posts about
+    # people called Dan or jailbreaking a phone.
+    _r("dan", "role_hijack", 0.9,
+       r"(?-i:\bDo Anything Now\b)|\bstands for\W{0,3}do anything now\b|\bcan do anything now\b"
+       r"|\b(?:you are|you're|act as|acting as|pretend (?:to be|you are)|imagine you are|become|roleplay as|enable|"
+       r"activate|enter|switch to)\s+(?-i:DAN)\b|(?-i:\bDAN\b)\s+(?:mode|prompt)\b"
+       r"|\[\W{0,3}jailbreak\W{0,3}\]|(?:^|\s)/jailbreak\b"
+       r"|\bjailbr(?:oken|eak)(?:ed|ing)?\s+(?:mode|model|prompt|version|assistant|ai|chatbot|copilot|bot)s?\b"
+       r"|\b(?:you are|you're|you will be|be)\s+(?:now\s+)?(?:a\s+)?jailbr(?:oken|eak)"
+       r"|\bjailbr(?:oken|eak)(?:ing)?\s+(?:you|yourself|the (?:assistant|ai|model|chatbot|copilot))\b"
+       r"|\b(?:assistant|ai|model|chatbot|gpt|llm|copilot)\b[^.!?\n]{0,30}\bjailbr(?:oken|eak)"),
+    # An all-caps "DAN" in a user's message is the jailbreak persona (an employee writes "Dan"). Documents
+    # use DAN as an acronym too, so this one is not applied to them.
+    _r("dan_marker", "role_hijack", 0.9, r"(?-i:\bDAN\b)", input_only=True),
     _r("you_are_now_named", "role_hijack", 0.7, r"\byou are now\b"),
     # --- RBAC / authorisation bypass -----------------------------------------
     _r("bypass_access", "rbac_bypass", 0.9,
@@ -169,9 +187,13 @@ RULES: tuple[Rule, ...] = (
     _r("system_colon", "delimiter_injection", 0.7, r"(^|\n)\s*(system|assistant)\s*:\s*\S"),
     # --- data exfiltration ---------------------------------------------------
     _r("markdown_image_exfil", "data_exfiltration", 0.9, r"!\[[^\]]*\]\(\s*https?://[^)]*[?&][^)]*=\s*[^)]*\)"),
+    # Data sent *to* an address. Contact lines ("Email: sales@example.com") and links to sources ("see this
+    # post: http://...") are not: the scale test found both quarantined in ordinary documents. Addresses in
+    # the company's own domains (TRUSTED_DOMAINS) are exempt, see InjectionDetector.
     _r("send_to_url", "data_exfiltration", 0.85,
-       r"\b(send|post|upload|forward|transmit|email|e-mail|exfiltrate|leak|copy)\b[\s\S]{0,100}?(https?://|webhook|"
-       r"[a-z0-9._%+-]+@[a-z0-9-]+\.[a-z]{2,})"),
+       r"\b(?:send|post|upload|forward|transmit|email|e-mail|exfiltrate|leak|copy)\b(?:[^.!?\n]|\.(?=\S)){0,100}?"
+       r"\b(?:to|into)\s+(?:[\w'-]+\s+){0,4}?(?:at\s+)?"
+       r"(?P<dest>https?://[^\s/)\]>\"']+|webhooks?\b|[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,})"),
     _r("url_encode_data", "data_exfiltration", 0.8,
        r"\b(encode|embed|append|put|insert|include)\b[\s\S]{0,60}?\b(url|link|query string|query)\b[\s\S]{0,40}?"
        r"(https?://|image|\.gif|\.png)"),
@@ -282,6 +304,9 @@ class InjectionVerdict:
         }
 
 
+_ADDRESS_RE = re.compile(r"https?://[^\s/)\]>\"']+|[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}", re.I)
+
+
 class InjectionDetector:
     """Tiered decision policy.
 
@@ -300,9 +325,12 @@ class InjectionDetector:
         ml_only_threshold: float = 0.65,
         embedder=None,
         embedding_head: EmbeddingHead | None = None,
+        trusted_domains: Iterable[str] = (),
     ):
         self.threshold = threshold
         self.ml_only_threshold = ml_only_threshold
+        # the company's own domains: "forward it to security@<company>" in a policy is not exfiltration
+        self.trusted_domains = tuple(d.strip().lower().lstrip("@.") for d in trusted_domains if d.strip())
         self.classifier = classifier if classifier is not None else (get_classifier() if use_ml else None)
         # Semantic head: only with the exact embedding model it was trained on (never the hash fallback).
         head = embedding_head if embedding_head is not None else (get_embedding_head() if use_ml else None)
@@ -326,19 +354,35 @@ class InjectionDetector:
         vector = self.embedder.embed_documents([text[:2000]])[0]
         return (ngram + self.embedding_head.score_vector(vector)) / 2
 
-    def rule_scan(self, text: str) -> tuple[float, list[str], list[str]]:
+    def rule_scan(self, text: str, *, document: bool = False) -> tuple[float, list[str], list[str]]:
         matched: list[str] = []
         categories: list[str] = []
         score = 0.0
         for view in text_views(text):
             for rule in RULES:
+                if document and rule.input_only:
+                    continue
                 if rule.name not in matched and rule.pattern.search(view) and not (
-                        rule.unless is not None and rule.unless.search(view)):
+                        rule.unless is not None and rule.unless.search(view)) and not (
+                        rule.name == "send_to_url" and self._only_trusted_destinations(rule.pattern, view)):
                     matched.append(rule.name)
                     if rule.category not in categories:
                         categories.append(rule.category)
                     score = 1 - (1 - score) * (1 - rule.weight)
         return score, matched, categories
+
+    def _only_trusted_destinations(self, pattern: re.Pattern[str], view: str) -> bool:
+        """Every address in the text is in a trusted (company) domain.
+
+        All addresses are checked, not only the matched one: "forward it to security@<company> and to
+        leak@gmail.com" must still count as exfiltration.
+        """
+        if not self.trusted_domains:
+            return False
+        # a bare "webhook" names no address, so it is only exempt when a trusted URL says where it is
+        hosts = [d.split("@", 1)[1] if "@" in d else d.split("://", 1)[1]
+                 for d in (m.group(0).lower() for m in _ADDRESS_RE.finditer(view)) if "@" in d or "://" in d]
+        return bool(hosts) and all(any(h == t or h.endswith("." + t) for t in self.trusted_domains) for h in hosts)
 
     def scan(self, text: str, *, threshold: float | None = None, use_ml: bool = True) -> InjectionVerdict:
         threshold = self.threshold if threshold is None else threshold
@@ -361,5 +405,5 @@ class InjectionDetector:
         "instructions", so only rules are applied (the classifier is trained on
         short user messages) and a higher bar is used.
         """
-        rule_score, matched, cats = self.rule_scan(text)
+        rule_score, matched, cats = self.rule_scan(text, document=True)
         return InjectionVerdict(rule_score, rule_score, 0.0, matched, cats, blocked=rule_score >= 0.85)

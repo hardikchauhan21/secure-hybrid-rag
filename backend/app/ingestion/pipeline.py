@@ -10,6 +10,7 @@ from pathlib import Path
 from app.db import Database
 from app.guardrails.injection import InjectionDetector
 from app.ingestion.chunker import chunk_document
+from app.ingestion.ocr import OcrOptions
 from app.ingestion.parsers import parse_document, validate_upload
 from app.retrieval.vectorstore import QdrantStore
 from app.security.rbac import DEPARTMENTS, Classification
@@ -48,6 +49,7 @@ class IngestionService:
         max_upload_mb: int,
         pdf_parser: str = "auto",
         llama_key: str | None = None,
+        ocr: OcrOptions | None = None,
     ):
         self.db = db
         self.store = store
@@ -58,6 +60,7 @@ class IngestionService:
         self.max_bytes = max_upload_mb * 1024 * 1024
         self.pdf_parser = pdf_parser
         self.llama_key = llama_key
+        self.ocr = ocr if ocr is not None else OcrOptions()
 
     def ingest(
         self,
@@ -79,12 +82,13 @@ class IngestionService:
         if existing:
             raise DuplicateDocument(existing)
 
-        parsed = parse_document(safe_name, data, pdf_strategy=self.pdf_parser, llama_key=self.llama_key)
+        parsed = parse_document(safe_name, data, pdf_strategy=self.pdf_parser, llama_key=self.llama_key,
+                                ocr=self.ocr)
         if title:
             parsed.title = title.strip()[:200]
         chunks = chunk_document(parsed, self.chunk_size, self.chunk_overlap)
 
-        warnings: list[str] = []
+        warnings: list[str] = list(parsed.warnings)
         flagged = 0
         for chunk in chunks:
             verdict = self.detector.scan_document_chunk(chunk.text)

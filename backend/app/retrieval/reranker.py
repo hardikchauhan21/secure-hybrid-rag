@@ -6,10 +6,12 @@ a question ("time off for a baby" vs "16 weeks of parental leave"). It is too sl
 a whole corpus, so it only re-scores the handful of retrieved chunks / candidate sentences.
 
 Suggested model: ``Xenova/ms-marco-MiniLM-L-6-v2`` (Apache-2.0, 80 MB, ONNX on CPU via fastembed).
-**Opt-in** (``RERANKER_MODEL=...``). Measured on this repo's dev splits it did not improve offline
-answers – the remaining failures need world knowledge ("wine from a customer" -> "gifts", scored
-0.000 by the model) – and it added ~100 ms per question. It is kept for larger corpora where
-ranking many near-duplicate passages matters more.
+**Opt-in** (``RERANKER_MODEL=...``): a strict relevance mode for large corpora served without an LLM.
+When set, the agent reranks the whole fused candidate pool, the cross-encoder's probability replaces
+the grader's heuristic, and sentences need its support to become an answer. Measured with 10,369
+on-topic distractor documents, it restored "not found" answers from 0.38 to 1.0 – but it refuses most
+paraphrased questions ("money for working from home" vs "remote work stipend") and adds 0.2-0.5 s per
+question, so it is off by default (docs/EVALUATION.md).
 """
 
 from __future__ import annotations

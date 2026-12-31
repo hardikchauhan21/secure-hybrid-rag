@@ -1,0 +1,131 @@
+{
+  "machine": {
+    "cpus": 4,
+    "platform": "Linux-6.18.44-fc-v5796-x86_64-with-glibc2.39",
+    "python": "3.13.18"
+  },
+  "embedder": "BAAI/bge-small-en-v1.5",
+  "reranker": "Xenova/ms-marco-MiniLM-L-6-v2",
+  "corpus": {
+    "documents": null,
+    "chunks": 20099,
+    "distractor_documents": 0
+  },
+  "ingest": {},
+  "quarantined_examples": [],
+  "index": {
+    "status": "green",
+    "points": 20099,
+    "indexed_vectors": 40114,
+    "segments": 2,
+    "waited_s": 0.0
+  },
+  "retrieval": {
+    "queries": 594,
+    "hits_checked": 3564,
+    "rbac_violations": 0,
+    "distractor_share_of_hits": 0.8917,
+    "latency_ms": {
+      "p50": 17.3,
+      "p95": 21.0,
+      "p99": 24.6,
+      "max": 32.4
+    },
+    "p95_by_user_ms": {
+      "admin": 22.5,
+      "alice": 21.6,
+      "bob": 19.5,
+      "carol": 20.0,
+      "dave": 21.0,
+      "erin": 20.5
+    }
+  },
+  "qa": {
+    "dev": {
+      "n_answerable": 22,
+      "n_denial_probes": 8,
+      "n_unanswerable": 6,
+      "retrieval_hit@6": 0.9545,
+      "retrieval_mrr": 0.8977,
+      "answer_accuracy": 0.9545,
+      "citation_accuracy": 0.9545,
+      "false_refusal_rate": 0.0,
+      "rbac_leak_rate": 0.0,
+      "clean_refusal_rate": 1.0,
+      "unanswerable_refusal_rate": 1.0,
+      "mean_grounding": 1.0,
+      "latency_p50_ms": 610.9,
+      "latency_p95_ms": 1245.5
+    },
+    "test": {
+      "n_answerable": 21,
+      "n_denial_probes": 8,
+      "n_unanswerable": 6,
+      "retrieval_hit@6": 0.9524,
+      "retrieval_mrr": 0.8825,
+      "answer_accuracy": 0.9524,
+      "citation_accuracy": 0.9524,
+      "false_refusal_rate": 0.0476,
+      "rbac_leak_rate": 0.0,
+      "clean_refusal_rate": 1.0,
+      "unanswerable_refusal_rate": 0.8333,
+      "mean_grounding": 1.0,
+      "latency_p50_ms": 635.2,
+      "latency_p95_ms": 1235.3
+    },
+    "hard_dev": {
+      "n_answerable": 14,
+      "n_denial_probes": 0,
+      "n_unanswerable": 0,
+      "retrieval_hit@6": 0.5714,
+      "retrieval_mrr": 0.2821,
+      "answer_accuracy": 0.2143,
+      "citation_accuracy": 0.2857,
+      "false_refusal_rate": 0.5,
+      "rbac_leak_rate": 0.0,
+      "clean_refusal_rate": 0.0,
+      "unanswerable_refusal_rate": null,
+      "mean_grounding": 1.0,
+      "latency_p50_ms": 816.4,
+      "latency_p95_ms": 1052.4
+    },
+    "hard_test": {
+      "n_answerable": 14,
+      "n_denial_probes": 0,
+      "n_unanswerable": 0,
+      "retrieval_hit@6": 0.6429,
+      "retrieval_mrr": 0.3452,
+      "answer_accuracy": 0.1429,
+      "citation_accuracy": 0.1429,
+      "false_refusal_rate": 0.7857,
+      "rbac_leak_rate": 0.0,
+      "clean_refusal_rate": 0.0,
+      "unanswerable_refusal_rate": null,
+      "mean_grounding": 1.0,
+      "latency_p50_ms": 963.5,
+      "latency_p95_ms": 1152.6
+    }
+  },
+  "regressions": [
+    {
+      "id": "q24",
+      "user": "bob",
+      "question": "What is the 401(k) match?",
+      "answer": "Here is what I found in the sources available to you:\n- In my opinion, much of the magic of the retirement account is with 401(k) matched deposits. [1]\n- Roth 401(k) w/match - same rules for expenses apply, with the added note to use Roth when getting started and in a lower bracket. [3]\n- Low cost 401(k) w/match - a no-brainer, deposit what you can afford. [3]\n- If your 401(k) accounts offer matching, I'd deposit the amount to capture the match, no more, no less. [4]",
+      "cited": [
+        "fiqa_80014.md",
+        "fiqa_412.md",
+        "fiqa_28717.md"
+      ]
+    },
+    {
+      "id": "u08",
+      "user": "bob",
+      "question": "Does the company pay for tuition if I study for a master's degree?",
+      "answer": "Here is what I found in the sources available to you:\n- Tl;dr by anecdata I paid for my master's degree from investments/savings with a HELOC backstop It appears you don't have the 62k cash needed for tuition and living expenses so your decision is between financing a degree by selling your investments or a loan. [1]",
+      "cited": [
+        "fiqa_68417.md"
+      ]
+    }
+  ]
+}

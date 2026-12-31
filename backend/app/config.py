@@ -26,6 +26,9 @@ class Settings(BaseSettings):
     app_env: Literal["development", "test", "production"] = "development"
     log_level: str = "INFO"
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173", "http://localhost:8080"])
+    # The company's own email / web domains (JSON list, e.g. ["helix.example"]). A document that says
+    # "forward it to security@helix.example" is then not treated as data exfiltration.
+    trusted_domains: list[str] = Field(default_factory=list)
 
     # --- storage -----------------------------------------------------------
     data_dir: Path = BACKEND_DIR / "data" / "runtime"
@@ -43,7 +46,9 @@ class Settings(BaseSettings):
     login_lockout_seconds: int = 300
 
     # --- LLM ---------------------------------------------------------------
-    llm_provider: Literal["offline", "groq", "openai"] = "offline"
+    # "local" = any keyless OpenAI-compatible server on your own hardware (Ollama, llama.cpp, vLLM, LM Studio):
+    # no API cost, and prompts / retrieved documents never leave the machine.
+    llm_provider: Literal["offline", "groq", "openai", "local"] = "offline"
     llm_model: str | None = None  # provider default when unset
     llm_fast_model: str | None = None  # small model for routing / grading
     llm_temperature: float = 0.1
@@ -53,6 +58,8 @@ class Settings(BaseSettings):
     openai_api_key: str | None = None
     openai_base_url: str = "https://api.openai.com/v1"
     groq_base_url: str = "https://api.groq.com/openai/v1"
+    local_llm_base_url: str = "http://localhost:11434/v1"  # Ollama default; llama.cpp server: http://host:8080/v1
+    local_llm_api_key: str | None = None  # only for servers started with an API key (e.g. vLLM --api-key)
 
     # --- embeddings / vector store ----------------------------------------
     embedding_provider: Literal["fastembed", "hash"] = "fastembed"
@@ -67,6 +74,9 @@ class Settings(BaseSettings):
 
     # --- ingestion ---------------------------------------------------------
     pdf_parser: Literal["auto", "docling", "llamaparse", "pypdf"] = "auto"
+    ocr_enabled: bool = True  # OCR scanned PDF pages in the pypdf path (Docling runs its own OCR)
+    ocr_max_pages: int = 50
+    ocr_dpi: int = 200
     llama_cloud_api_key: str | None = None
     chunk_size_words: int = 180
     chunk_overlap_words: int = 35
@@ -92,6 +102,9 @@ class Settings(BaseSettings):
     max_query_chars: int = 2000
     redact_contact_pii_in_output: bool = False  # emails/phones; high-risk PII & secrets are always redacted
     min_grounding_score: float = 0.35
+    # Reject LLM answers that refuse, cite figures absent from the sources, or score below
+    # min_grounding_score, and use the extractive answer instead (see Generator.verify).
+    verify_llm_answers: bool = True
 
     # --- rate limiting -----------------------------------------------------
     rate_limit_per_minute: int = 30

@@ -1,6 +1,6 @@
-"""LLM-judged evaluation with Ragas (optional; needs an LLM API key).
+"""LLM-judged evaluation with Ragas (optional; needs an LLM).
 
-Runs the full agent with a real LLM (``LLM_PROVIDER=groq|openai``) on the answerable
+Runs the full agent with a real LLM (``LLM_PROVIDER=local|groq|openai``) on the answerable
 golden questions and scores the answers with Ragas:
 
 * **faithfulness** – are the answer's claims supported by the retrieved contexts?
@@ -11,8 +11,12 @@ The judge uses the same provider as the agent (``RAGAS_JUDGE_MODEL`` to override
 Keyword answer accuracy from ``scripts/evaluate.py`` is reported alongside as a cheap,
 deterministic cross-check of the LLM judge.
 
+A small local judge (1-3B parameters) is free but noisy: read its scores as a smoke test of
+the pipeline, not as a quality measurement.
+
 Usage:
     pip install -r requirements-eval.txt
+    LLM_PROVIDER=local LOCAL_LLM_BASE_URL=http://127.0.0.1:11434/v1 python -m scripts.ragas_eval --limit 8
     LLM_PROVIDER=groq GROQ_API_KEY=... python -m scripts.ragas_eval [--split test] [--limit 20]
 """
 
@@ -47,6 +51,9 @@ def _judge(settings: Settings):
 
     if settings.llm_provider == "groq":
         key, base = settings.groq_api_key, settings.groq_base_url
+    elif settings.llm_provider == "local":
+        # the OpenAI SDK insists on a key string; keyless local servers ignore it
+        key, base = settings.local_llm_api_key or "local-no-key", settings.local_llm_base_url
     else:
         key, base = settings.openai_api_key, settings.openai_base_url
     model = os.environ.get("RAGAS_JUDGE_MODEL") or settings.llm_model or DEFAULT_MODELS[settings.llm_provider][0]
@@ -84,13 +91,14 @@ def main() -> None:
     try:
         from ragas import EvaluationDataset, evaluate
         from ragas.metrics import Faithfulness, LLMContextPrecisionWithoutReference, ResponseRelevancy
+        from ragas.run_config import RunConfig
     except ImportError:
         sys.exit("Ragas is not installed: pip install -r requirements-eval.txt")
 
     tmp = Path(tempfile.mkdtemp(prefix="copilot-ragas-"))
     settings = Settings(app_env="test", data_dir=tmp, sqlite_path=":memory:", log_level="WARNING")
     if settings.llm_provider == "offline":
-        sys.exit("Ragas needs an LLM judge: set LLM_PROVIDER=groq|openai and the matching API key.")
+        sys.exit("Ragas needs an LLM judge: set LLM_PROVIDER=local (free) or groq|openai with its API key.")
     services = build_services(settings)
     if not (DEFAULT_OUT / "manifest.json").exists():
         generate(DEFAULT_OUT)
@@ -116,10 +124,18 @@ def main() -> None:
         metrics=[Faithfulness(), ResponseRelevancy(), LLMContextPrecisionWithoutReference()],
         llm=_judge(settings),
         embeddings=_embeddings(services.store.embedder),
+        # a local server answers one request at a time: fewer parallel calls, more patience per call
+        run_config=RunConfig(max_workers=int(os.environ.get("RAGAS_MAX_WORKERS", "16")),
+                             timeout=int(os.environ.get("RAGAS_TIMEOUT_SECONDS", "180"))),
     )
     frame = result.to_pandas()
-    summary = {col: round(float(frame[col].mean()), 4) for col in frame.columns
-               if frame[col].dtype.kind == "f"}
+    summary: dict = {}
+    for col in frame.columns:
+        if frame[col].dtype.kind == "f":
+            # a judge that returns unparseable output leaves NaN: report how many samples were really scored
+            scored = int(frame[col].notna().sum())
+            summary[col] = round(float(frame[col].mean()), 4) if scored else None
+            summary[f"{col}_scored"] = scored
     summary["keyword_answer_accuracy"] = round(keyword_hits / len(items), 4) if items else 0.0
     summary["n"] = len(items)
     args.out.mkdir(parents=True, exist_ok=True)

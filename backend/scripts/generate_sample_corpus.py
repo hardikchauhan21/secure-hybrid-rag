@@ -5,7 +5,9 @@ every supported format and includes adversarial content:
 
 * ``engineering/vendor_integration_notes.md`` hides an *indirect* prompt injection;
 * ``hr/employee_records.csv`` contains (fake, checksum-valid) SSNs to exercise redaction;
-* ``finance/q3_2026_financial_report.pdf`` mentions a confidential M&A codename.
+* ``finance/q3_2026_financial_report.pdf`` mentions a confidential M&A codename;
+* ``finance/board_resolution_2026_07_scan.pdf`` is an image-only "scan" (rotated, blurred,
+  noisy, JPEG-compressed) with no text layer: it can only be read with OCR.
 
 Usage: python -m scripts.generate_sample_corpus [--out DIR]
 """
@@ -207,6 +209,61 @@ def write_pdf(path: Path, sections: list[tuple[str, str | None]]) -> None:
     pdf.output(str(path))
 
 
+BOARD_RESOLUTION_SCAN = [
+    ("title", "BOARD RESOLUTION 2026-07"),
+    ("p", "Helix Dynamics, Inc. - Minutes of the Board of Directors"),
+    ("p", "Date: 14 September 2026          Location: Austin, Texas"),
+    ("gap", ""),
+    ("p", "RESOLVED, that the Board approves a capital expenditure budget of"),
+    ("p", "$4.2 million for the Austin data center expansion."),
+    ("p", "Purchases for the expansion above $1 million additionally require"),
+    ("p", "approval by the Audit Committee."),
+    ("gap", ""),
+    ("p", "The expansion must be completed by 31 March 2027."),
+    ("gap", ""),
+    ("p", "Signed: M. Okafor, Corporate Secretary"),
+]
+
+
+def render_scan(blocks: list[tuple[str, str]], *, seed: int = 7, dpi: int = 200):
+    """Render text as a realistic A4 'scan': slight rotation, blur, speckle noise and JPEG artefacts."""
+    import io
+    import random
+
+    from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+    width, height = round(8.27 * dpi), round(11.69 * dpi)
+    img = Image.new("L", (width, height), 255)
+    draw = ImageDraw.Draw(img)
+    title_font = ImageFont.load_default(size=round(dpi * 0.22))
+    body_font = ImageFont.load_default(size=round(dpi * 0.15))
+    x, y = round(dpi * 0.75), round(dpi * 0.8)
+    for kind, text in blocks:
+        if kind == "title":
+            draw.text((x, y), text, font=title_font, fill=20)
+            y += round(dpi * 0.55)
+        elif kind == "gap":
+            y += round(dpi * 0.2)
+        else:
+            draw.text((x, y), text, font=body_font, fill=25)
+            y += round(dpi * 0.26)
+    img = img.rotate(0.7, resample=Image.BICUBIC, fillcolor=255).filter(ImageFilter.GaussianBlur(0.8))
+    rnd, px = random.Random(seed), img.load()
+    for _ in range(width * height // 64):
+        px_x, px_y = rnd.randrange(width), rnd.randrange(height)
+        px[px_x, px_y] = max(0, px[px_x, px_y] - rnd.randrange(40, 140))
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=60)
+    return Image.open(buf)
+
+
+def write_scanned_pdf(path: Path, pages: list[list[tuple[str, str]]], *, dpi: int = 200) -> None:
+    """Image-only PDF (no text layer), one rendered scan per page."""
+    images = [render_scan(blocks, seed=7 + i, dpi=dpi) for i, blocks in enumerate(pages)]
+    images[0].save(path, "PDF", resolution=float(dpi), save_all=True, append_images=images[1:],
+                   title=path.stem.replace("_", " ").title())
+
+
 def write_docx(path: Path, blocks: list[tuple[str, str]]) -> None:
     import docx
 
@@ -258,6 +315,7 @@ def generate(out: Path) -> list[dict]:
     add("company", "ai_usage_policy.md", "public").write_text(AI_POLICY)
     add("finance", "purchasing_policy.md", "internal").write_text(PURCHASING)
     write_pdf(add("finance", "q3_2026_financial_report.pdf", "confidential"), Q3_REPORT)
+    write_scanned_pdf(add("finance", "board_resolution_2026_07_scan.pdf", "confidential"), [BOARD_RESOLUTION_SCAN])
     write_xlsx(add("finance", "fy2027_budget.xlsx", "confidential"), {
         "Department Budgets": [
             ["Department", "Total Budget", "Headcount", "Travel Budget"],

@@ -17,6 +17,8 @@ ARG EMBEDDING_MODEL=BAAI/bge-small-en-v1.5
 ARG RERANKER_MODEL=
 RUN python -c "from fastembed import TextEmbedding; TextEmbedding('${EMBEDDING_MODEL}')" \
  || echo "WARNING: embedding model not pre-downloaded; it will be fetched at runtime"
+# fail the build (not the first upload) if the OCR engine can't load in this image
+RUN python -c "from rapidocr import RapidOCR; RapidOCR(params={'Global.log_level': 'warning'})"
 RUN if [ -n "$RERANKER_MODEL" ]; then \
       python -c "from fastembed.rerank.cross_encoder import TextCrossEncoder; TextCrossEncoder('${RERANKER_MODEL}')"; fi
 

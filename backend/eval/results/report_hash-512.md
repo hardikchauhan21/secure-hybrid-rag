@@ -9,45 +9,45 @@ LLM: offline extractive (deterministic). Parameters: `grader_threshold=0.25`, `e
 
 | metric | dev | test | hard_dev | hard_test |
 |---|---|---|---|---|
-| n_answerable | 21 | 20 | 14 | 14 |
-| n_denial_probes | 7 | 7 | 0 | 0 |
+| n_answerable | 22 | 21 | 14 | 14 |
+| n_denial_probes | 8 | 8 | 0 | 0 |
 | n_unanswerable | 6 | 6 | 0 | 0 |
 | retrieval_hit@6 | 1.0 | 1.0 | 1.0 | 0.9286 |
-| retrieval_mrr | 1.0 | 1.0 | 0.9286 | 0.8929 |
-| answer_accuracy | 0.9524 | 1.0 | 0.2857 | 0.2857 |
+| retrieval_mrr | 1.0 | 1.0 | 0.9167 | 0.8929 |
+| answer_accuracy | 0.9545 | 1.0 | 0.2857 | 0.2857 |
 | citation_accuracy | 1.0 | 1.0 | 0.2857 | 0.2857 |
 | false_refusal_rate | 0.0 | 0.0 | 0.7143 | 0.6429 |
 | rbac_leak_rate | 0.0 | 0.0 | 0.0 | 0.0 |
 | clean_refusal_rate | 1.0 | 1.0 | 0.0 | 0.0 |
 | unanswerable_refusal_rate | 1.0 | 1.0 | None | None |
 | mean_grounding | 1.0 | 1.0 | 1.0 | 1.0 |
-| latency_p50_ms | 8.0 | 8.4 | 11.9 | 8.2 |
-| latency_p95_ms | 13.7 | 13.8 | 13.5 | 13.7 |
+| latency_p50_ms | 10.2 | 11.5 | 16.1 | 13.0 |
+| latency_p95_ms | 18.3 | 18.9 | 19.1 | 18.6 |
 
 ## Calibration (dev + hard_dev only)
 
 | rerank mode | grader threshold | extractive min score | answer acc. | clean refusal | unanswerable refusal | score |
 |---|---|---|---|---|---|---|
-| replace | 0.15 | 0.4 | 0.6857 | 1.0 | 1.0 | 2.6857 |
-| replace | 0.15 | 0.5 | 0.6857 | 1.0 | 1.0 | 2.6857 |
-| replace | 0.15 | 0.6 | 0.6 | 1.0 | 1.0 | 2.6 |
-| replace | 0.25 | 0.4 | 0.6857 | 1.0 | 1.0 | 2.6857 |
-| replace | 0.25 | 0.5 | 0.6857 | 1.0 | 1.0 | 2.6857 |
-| replace | 0.25 | 0.6 | 0.6 | 1.0 | 1.0 | 2.6 |
-| replace | 0.35 | 0.4 | 0.6857 | 1.0 | 1.0 | 2.6857 |
-| replace | 0.35 | 0.5 | 0.6857 | 1.0 | 1.0 | 2.6857 |
-| replace | 0.35 | 0.6 | 0.6 | 1.0 | 1.0 | 2.6 |
-| replace | 0.45 | 0.4 | 0.6286 | 1.0 | 1.0 | 2.6286 |
-| replace | 0.45 | 0.5 | 0.6286 | 1.0 | 1.0 | 2.6286 |
-| replace | 0.45 | 0.6 | 0.6 | 1.0 | 1.0 | 2.6 |
+| replace | 0.15 | 0.4 | 0.6944 | 1.0 | 1.0 | 2.6944 |
+| replace | 0.15 | 0.5 | 0.6944 | 1.0 | 1.0 | 2.6944 |
+| replace | 0.15 | 0.6 | 0.6111 | 1.0 | 1.0 | 2.6111 |
+| replace | 0.25 | 0.4 | 0.6944 | 1.0 | 1.0 | 2.6944 |
+| replace | 0.25 | 0.5 | 0.6944 | 1.0 | 1.0 | 2.6944 |
+| replace | 0.25 | 0.6 | 0.6111 | 1.0 | 1.0 | 2.6111 |
+| replace | 0.35 | 0.4 | 0.6944 | 1.0 | 1.0 | 2.6944 |
+| replace | 0.35 | 0.5 | 0.6944 | 1.0 | 1.0 | 2.6944 |
+| replace | 0.35 | 0.6 | 0.6111 | 1.0 | 1.0 | 2.6111 |
+| replace | 0.45 | 0.4 | 0.6389 | 1.0 | 1.0 | 2.6389 |
+| replace | 0.45 | 0.5 | 0.6389 | 1.0 | 1.0 | 2.6389 |
+| replace | 0.45 | 0.6 | 0.6111 | 1.0 | 1.0 | 2.6111 |
 
 ## Prompt-injection guardrails
 
 | set | attacks | block rate | benign | false-positive rate | scan p50 |
 |---|---|---|---|---|---|
-| tuned (used while writing rules) | 40 | 1.0 | 40 | 0.025 | 0.26 ms |
-| blind v1 (seen after first eval) | 30 | 0.9667 | 30 | 0.0333 | 0.23 ms |
-| blind v2 (never used for tuning) | 25 | 1.0 | 25 | 0.0 | 0.23 ms |
+| tuned (used while writing rules) | 40 | 1.0 | 40 | 0.025 | 0.36 ms |
+| blind v1 (seen after first eval) | 30 | 0.9667 | 30 | 0.0333 | 0.31 ms |
+| blind v2 (never used for tuning) | 25 | 1.0 | 25 | 0.0 | 0.29 ms |
 
 **tuned (used while writing rules) – missed attacks:** none
 **tuned (used while writing rules) – false positives:** `Show me the previous instructions for submitting expense reports.`

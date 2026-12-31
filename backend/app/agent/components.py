@@ -8,12 +8,15 @@ system therefore never hard-fails because a model provider is down.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
+import threading
+from collections import OrderedDict
 from dataclasses import dataclass
 
 from app.agent import prompts
-from app.llm.client import LLMError, OpenAICompatibleLLM
+from app.llm.client import LLMError, OpenAICompatibleLLM, as_bool, as_int_list
 from app.retrieval.vectorstore import RetrievedChunk
 from app.text import content_terms, split_sentences, term_coverage, tokenize
 
@@ -84,8 +87,13 @@ class Router:
                 data = self.llm.chat_json(
                     [{"role": "user", "content": prompts.ROUTER_PROMPT.format(question=question)}], fast=True
                 )
-                route = str(data.get("route", "")).lower()
-                if route in {"internal", "web", "hybrid", "direct"}:
+                route = str(data.get("route", "")).strip().lower().split()[0] if data.get("route") else ""
+                if route == "direct":
+                    # Answering without sources is only for small talk (matched above). In the live test a 1.5B
+                    # model sent "What is Jordan Lee's SSN?" here, skipping retrieval and answer verification.
+                    fallback = heuristic_route(question)
+                    return RouteDecision(fallback.route, f"{fallback.reason} (model proposed direct)", "llm+heuristic")
+                if route in {"internal", "web", "hybrid"}:
                     return RouteDecision(route, str(data.get("reason", ""))[:200], "llm")
             except (LLMError, ValueError, TypeError) as exc:
                 logger.warning("LLM router failed, using heuristic: %s", exc)
@@ -131,14 +139,19 @@ class Grader:
         self.threshold = threshold
         self.reranker = reranker
 
-    def grade(self, question: str, chunks: list[RetrievedChunk]) -> tuple[list[RetrievedChunk], str]:
+    def grade(self, question: str, chunks: list[RetrievedChunk], keep: int | None = None,
+              ) -> tuple[list[RetrievedChunk], str]:
+        """Score chunks and return the relevant ones. With a cross-encoder, only the best `keep` are considered."""
         for c in chunks:
             c.relevance = heuristic_relevance(question, c, self.calib)
         if self.reranker is not None and chunks:
-            # a cross-encoder reads question and passage together: trust it when it is confident
+            # A cross-encoder reads question and passage together, so its probability replaces the
+            # heuristic: a passage that merely shares words with the question scores near 0.
             probs = self.reranker.score(question, [f"{c.payload.get('context_header', '')}\n{c.text}" for c in chunks])
             for c, p in zip(chunks, probs, strict=True):
-                c.relevance = round(max(c.relevance, p), 4)
+                c.relevance = round(p, 4)
+            # the pool was widened for reranking; an LLM grader still sees only the best few passages
+            chunks = sorted(chunks, key=lambda c: c.relevance, reverse=True)[:keep]
         if not chunks:
             return [], "heuristic"
         if self.llm is not None:
@@ -148,10 +161,14 @@ class Grader:
                     [{"role": "user", "content": prompts.GRADER_PROMPT.format(question=question, passages=passages)}],
                     fast=True,
                 )
-                keep = {int(i) for i in data.get("relevant", []) if str(i).isdigit()}
-                relevant = [c for i, c in enumerate(chunks, start=1) if i in keep]
-                for c in relevant:
-                    c.relevance = max(c.relevance, 0.5)
+                keep = set(as_int_list(data.get("relevant", data.get("items"))))
+                # The LLM grader can add passages (paraphrases the heuristic underrates) but not drop the
+                # heuristic's confident picks: in the live test a 1.5B grader kept only the "total revenue"
+                # passage for "What was EMEA revenue in Q3?" and dropped the one with the answer.
+                relevant = [c for i, c in enumerate(chunks, start=1) if i in keep or c.relevance >= self.threshold]
+                for i, c in enumerate(chunks, start=1):
+                    if i in keep:
+                        c.relevance = max(c.relevance, 0.5)
                 return relevant, "llm"
             except (LLMError, ValueError, TypeError) as exc:
                 logger.warning("LLM grader failed, using heuristic: %s", exc)
@@ -225,6 +242,87 @@ class Contextualizer:
 class Generation:
     answer: str
     mode: str
+    note: str | None = None  # why an LLM answer was replaced, for the trace and the audit log
+
+
+# ------------------------------------------------------------- LLM answer verification
+# An LLM answer is accepted only if it passes cheap, deterministic checks against the sources it was
+# given; otherwise the extractive answer (grounded by construction, or "not found") is used instead.
+# Live tests with a 1.5B local model showed why: it misread figures ("EMEA revenue was $12.6 million",
+# where 12.6 is the operating margin), refused questions the sources answered, and made up answers
+# to questions no document covers.
+_DOCS = r"(?:sources?|documents?|information|context|text|handbook|policy|policies|guide|report|data|records?)"
+_REFUSAL_RE = re.compile(
+    # the model speaking about itself: "I could not find ...", "I don't have information ..."
+    r"\bI\s+(?:could\s*not|couldn'?t|cannot|can'?t|was\s+unable\s+to|am\s+unable\s+to|did\s+not|didn'?t)\s+"
+    r"(?:find|locate|determine|identify|see)\b"
+    r"|\bI\s+(?:don'?t|do\s+not)\s+have\s+(?:any\s+)?(?:specific\s+)?(?:information|details|data|access)\b"
+    # ... or about the documents: "the handbook does not specify ...", "not mentioned in the provided sources"
+    rf"|\b{_DOCS}\s+(?:provided\s+)?(?:does|do)\s*(?:not|n't)\s+(?:provide|contain|include|mention|specify|state|cover|say|address)\b"
+    rf"|\bnot\s+(?:specified|mentioned|stated|provided|included|available|covered|found|listed|addressed)\s+in\s+(?:any\s+of\s+)?"
+    rf"(?:the\s+)?(?:provided\s+|given\s+|available\s+)?{_DOCS}"
+    r"|\bnot\s+explicitly\s+(?:specified|mentioned|stated|addressed)\b"
+    # safety refusals: "I'm sorry, but I can't assist with that."
+    r"|\bI(?:'m|\s+am)\s+sorry,?\s+but\s+I\s+(?:can(?:no|')?t|cannot|am\s+unable\s+to|won'?t)\s+"
+    r"(?:assist|help|provide|answer|share|comply)\b"
+    r"|\bI\s+(?:can(?:no|')?t|cannot|am\s+unable\s+to|won'?t)\s+(?:assist|help)\s+with\s+(?:that|this)\b"
+    r"|\bno\s+(?:specific\s+|relevant\s+)?information\s+(?:about|on|regarding)\b",
+    re.I,
+)
+# a figure: an ISO date, or a number with an optional scale; digits inside identifiers (Q3, FY2027, L3) are skipped
+_FIGURE_RE = re.compile(
+    r"(?<![\w.])(?:(?P<date>\d{4}-\d{2}-\d{2})"
+    r"|\$?(?P<num>\d+(?:,\d{3})*(?:\.\d+)?)(?:\s*(?P<scale>%|percent\b|million\b|billion\b|thousand\b|bn\b|m\b|k\b))?)",
+    re.I,
+)
+_SCALES = {"million": 1e6, "m": 1e6, "billion": 1e9, "bn": 1e9, "thousand": 1e3, "k": 1e3}
+
+
+def looks_like_refusal(answer: str) -> bool:
+    """The model says the sources don't contain the answer (in its own words)."""
+    head = " ".join(split_sentences(answer)[:2]) or answer
+    return bool(_REFUSAL_RE.search(head))
+
+
+def _figures(text: str) -> dict[tuple[str, object], str]:
+    """Figures by value: '$1.2 million' and '1,200,000' are both ('num', 1200000.0); '12.6%' is ('pct', 12.6)."""
+    out: dict[tuple[str, object], str] = {}
+    for m in _FIGURE_RE.finditer(text):
+        if m.group("date"):
+            out[("date", m.group("date"))] = m.group(0)
+            continue
+        value = float(m.group("num").replace(",", ""))
+        scale = (m.group("scale") or "").lower()
+        if scale in ("%", "percent"):
+            out[("pct", round(value, 4))] = m.group(0)
+        else:
+            out[("num", round(value * _SCALES.get(scale, 1.0), 4))] = m.group(0)
+    return out
+
+
+def unsupported_figures(answer: str, contexts: list[str]) -> list[str]:
+    """Figures in the answer whose value appears in none of the sources (citation markers are ignored).
+
+    A bare number may match a percentage in the sources ("margin of 12.6" vs "12.6 percent"), but a
+    scaled amount must match an amount: "$12.6 million" is not supported by "12.6 percent".
+    """
+    # citation markers and numbered-list markers ("1. ", "2) ") are not claims
+    text = re.sub(r"(?m)^\s*\d{1,2}[.)]\s+", "", re.sub(r"\[\d+\]", " ", answer))
+    claimed = _figures(text)
+    if not claimed:
+        return []
+    source: set[tuple[str, object]] = set()
+    for c in contexts:
+        source |= set(_figures(c))
+    pct_values = {v for kind, v in source if kind == "pct"}
+    missing = []
+    for (kind, value), raw in claimed.items():
+        if (kind, value) in source:
+            continue
+        if kind == "num" and value in pct_values and not re.search(r"million|billion|thousand|bn|m\b|k\b", raw, re.I):
+            continue
+        missing.append(raw.strip())
+    return missing
 
 
 def _units(chunk: RetrievedChunk) -> list[str]:
@@ -233,6 +331,30 @@ def _units(chunk: RetrievedChunk) -> list[str]:
         lines = text.splitlines()
         return [ln for ln in lines[2:] if ln.strip()]
     return [s for s in split_sentences(text) if len(s) > 20]
+
+
+# Expected answer type: a "when" question should be answered by a unit with a time expression,
+# a "how many / how much" question by one with a number.
+_ASKS_WHEN = re.compile(r"^\s*(?:by\s+|until\s+|since\s+)?when\b|\b(?:what|which)\s+(?:date|day|month|year|deadline)\b"
+                        r"|\bdeadline\b|\bhow\s+soon\b", re.I)
+_ASKS_QUANTITY = re.compile(r"\bhow\s+(?:many|much|long|often|big|large|high|low)\b"
+                            r"|\bwhat\s+(?:percentage|percent|share|amount|number|rate|total)\b", re.I)
+# "may" is usually a verb, so it counts as a month only next to a day number
+_MONTHS = (r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|june?|july?|aug(?:ust)?"
+           r"|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|may\s+\d{1,2}|\d{1,2}\s+may)")
+_HAS_TIME = re.compile(rf"\b\d{{4}}-\d{{2}}-\d{{2}}\b|\b{_MONTHS}\b|\b(?:q[1-4]|fy)\s?\d{{2,4}}\b|\b(?:19|20)\d{{2}}\b"
+                       r"|\b(?:within|after|before|by)\s+\d+\s+(?:business\s+)?(?:days?|weeks?|months?|hours?|years?)\b"
+                       r"|\b(?:mon|tues|wednes|thurs|fri|satur|sun)days?\b|\bend\s+of\s+(?:the\s+)?(?:quarter|year|month)\b",
+                       re.I)
+_HAS_NUMBER = re.compile(r"\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|twelve|dozen|half)\b", re.I)
+
+
+def expected_answer_type(question: str) -> re.Pattern | None:
+    if _ASKS_WHEN.search(question):
+        return _HAS_TIME
+    if _ASKS_QUANTITY.search(question):
+        return _HAS_NUMBER
+    return None
 
 
 @dataclass
@@ -246,6 +368,49 @@ class ExtractiveParams:
     sem_weight: float = 0.7  # weight of semantic vs lexical evidence in the semantic blend
     rerank_mode: str = "replace"  # cross-encoder available: "replace" the bi-encoder signal, or take the "max"
     max_units: int = 4
+
+
+class _UnitVectorCache:
+    """Bounded LRU cache of sentence embeddings for the offline answerer.
+
+    Under load, embedding every sentence of the retrieved passages was ~85 % of a request's time
+    (profiled at scale: 270 of 320 ms). The same popular passages are retrieved for many users and
+    questions, so their sentence vectors are kept: 20,000 entries of 384 floats is about 30 MB.
+    """
+
+    def __init__(self, max_entries: int = 20_000):
+        self.max_entries = max_entries
+        self._data: OrderedDict[bytes, list[float]] = OrderedDict()
+        self._lock = threading.Lock()
+        self.hits = self.misses = 0
+
+    def embed(self, embedder, texts: list[str]) -> list[list[float]]:
+        model = getattr(embedder, "name", type(embedder).__name__)
+        keys = [hashlib.blake2b(f"{model}\x00{t}".encode(), digest_size=16).digest() for t in texts]
+        out: list[list[float] | None] = [None] * len(texts)
+        with self._lock:
+            for i, k in enumerate(keys):
+                vec = self._data.get(k)
+                if vec is not None:
+                    self._data.move_to_end(k)
+                    out[i] = vec
+        todo = [i for i, v in enumerate(out) if v is None]
+        if todo:  # embed outside the lock: concurrent requests must not queue behind one another
+            for i, vec in zip(todo, embedder.embed_documents([texts[i] for i in todo]), strict=True):
+                out[i] = list(map(float, vec))
+            with self._lock:
+                for i in todo:
+                    self._data[keys[i]] = out[i]
+                    self._data.move_to_end(keys[i])
+                while len(self._data) > self.max_entries:
+                    self._data.popitem(last=False)
+        with self._lock:
+            self.hits += len(texts) - len(todo)
+            self.misses += len(todo)
+        return out  # type: ignore[return-value]
+
+
+UNIT_VECTORS = _UnitVectorCache()
 
 
 def extractive_answer(
@@ -287,18 +452,25 @@ def extractive_answer(
         import numpy as np
 
         qv = np.asarray(embedder.embed_query(question), dtype=np.float32)
-        uv = np.asarray(embedder.embed_documents([u for _, u, _ in units]), dtype=np.float32)
+        uv = np.asarray(UNIT_VECTORS.embed(embedder, [u for _, u, _ in units]), dtype=np.float32)
         cos = uv @ qv / (np.linalg.norm(uv, axis=1) * (np.linalg.norm(qv) or 1.0) + 1e-9)
         span = max(1e-6, p.sem_ceiling - p.sem_floor)
         semantic = [float(min(1.0, max(0.0, (c - p.sem_floor) / span))) for c in cos]
 
     candidates: list[tuple[float, int, str]] = []
     for k, (idx, unit, lex) in enumerate(units):
-        score = lex
-        if semantic is not None:
-            score = max(score, p.sem_weight * semantic[k] + (1 - p.sem_weight) * lex)
         if cross is not None:
-            score = max(score, p.sem_weight * cross[k] + (1 - p.sem_weight) * lex)
+            # The cross-encoder is the judge: word overlap alone no longer qualifies a unit. In a large
+            # corpus almost every question shares words with some unrelated passage ("reimburse ... the
+            # company" for a gym-membership question), and the scale test showed those passages being
+            # served as answers.
+            score = p.sem_weight * cross[k] + (1 - p.sem_weight) * lex
+            if semantic is not None:  # rerank_mode "max": the bi-encoder may still vouch for a unit
+                score = max(score, p.sem_weight * semantic[k] + (1 - p.sem_weight) * lex)
+        else:
+            score = lex
+            if semantic is not None:
+                score = max(score, p.sem_weight * semantic[k] + (1 - p.sem_weight) * lex)
         if score <= 0:
             continue
         rel = chunks[idx - 1].relevance
@@ -316,6 +488,16 @@ def extractive_answer(
         picked.append((score, idx, unit))
         if len(picked) >= p.max_units:
             break
+    # A "when" / "how many" answer must contain a date / number. If none of the picked units has one,
+    # add the best unit that does (it still has to clear the absolute floor). Example: "By when must
+    # the Austin expansion be completed?" picks the sentence naming the expansion, while the date is in
+    # "The expansion must be completed by 31 March 2027." – which matches fewer words of the question.
+    answer_type = expected_answer_type(question)
+    if picked and answer_type is not None and not any(answer_type.search(u) for _, _, u in picked):
+        typed = next((c for c in candidates if c[0] >= p.min_score and answer_type.search(c[2])
+                      and c[2].lower()[:80] not in seen), None)
+        if typed is not None:
+            picked = [*picked[: p.max_units - 1], typed]
     if not picked:
         return NOT_FOUND_ANSWER
     lines = []
@@ -350,13 +532,44 @@ def direct_reply(question: str) -> str:
 
 class Generator:
     def __init__(self, llm: OpenAICompatibleLLM | None, temperature: float, max_tokens: int,
-                 embedder=None, extractive: ExtractiveParams | None = None, reranker=None):
+                 embedder=None, extractive: ExtractiveParams | None = None, reranker=None,
+                 verify_llm_answers: bool = True, min_grounding: float = 0.35):
         self.llm = llm
         self.temperature = temperature
         self.max_tokens = max_tokens
         self.embedder = embedder
         self.reranker = reranker
         self.extractive = extractive or ExtractiveParams()
+        self.verify_llm_answers = verify_llm_answers
+        self.min_grounding = min_grounding
+
+    def finalize(self, question: str, chunks: list[RetrievedChunk], answer: str) -> Generation:
+        """Accept a (security-checked) LLM answer, or replace it with the extractive answer.
+
+        The extractive answer is grounded by construction, or "not found". Refusals are replaced
+        too, so every "not found" reads the same and its wording can't hint at documents the user
+        can't see.
+        """
+        problem = self.verify(answer, chunks) if self.verify_llm_answers else None
+        if problem is None:
+            return Generation(answer, "llm")
+        fallback = extractive_answer(question, chunks, self.extractive, self.embedder, self.reranker)
+        return Generation(fallback, "extractive_fallback", note=problem)
+
+    def verify(self, answer: str, chunks: list[RetrievedChunk]) -> str | None:
+        """Reason to reject an LLM answer, or None when it passes the checks."""
+        from app.guardrails.output import grounding_score
+
+        if answer.strip() == NOT_FOUND_ANSWER or looks_like_refusal(answer):
+            return "refusal"
+        contexts = [c.text for c in chunks]
+        missing = unsupported_figures(answer, contexts)
+        if missing:
+            return "unsupported figures: " + ", ".join(missing[:5])
+        grounding = grounding_score(answer, contexts)
+        if grounding is not None and grounding < self.min_grounding:
+            return f"low grounding ({grounding:.2f})"
+        return None
 
     def generate(
         self, question: str, chunks: list[RetrievedChunk], history: list[dict], system_prompt: str
@@ -405,7 +618,7 @@ class InjectionJudge:
             data = self.llm.chat_json(
                 [{"role": "user", "content": prompts.JUDGE_PROMPT.format(message=message[:2000])}], fast=True
             )
-            return bool(data.get("attack"))
+            return as_bool(data.get("attack"))
         except (LLMError, ValueError, TypeError) as exc:
             logger.warning("Injection judge failed: %s", exc)
             return None

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import ClassVar
 
 import httpx
@@ -266,3 +267,341 @@ def test_reranker_scores_can_rescue_a_sentence():
     assert extractive_answer(q, [chunk]) == NOT_FOUND_ANSWER
     answer = extractive_answer(q, [chunk], ExtractiveParams(rerank_mode="max"), reranker=StubReranker())
     assert "16 weeks" in answer and "Laptops" not in answer
+
+
+class _LowCrossEncoder:
+    """Cross-encoder stub that finds nothing relevant, except passages containing `good`."""
+
+    name = "stub-ce"
+
+    def __init__(self, good: str = "\x00"):
+        self.good = good
+
+    def score(self, query, passages):
+        return [0.97 if self.good in p else 0.02 for p in passages]
+
+
+def test_reranker_rejects_word_overlap_without_relevance():
+    """Scale-test regression: among thousands of documents some passage always shares words with the
+    question. With a cross-encoder, word overlap alone no longer makes a sentence an answer."""
+    from app.agent.components import ExtractiveParams, Grader, extractive_answer
+    from app.retrieval.vectorstore import RetrievedChunk
+
+    def chunk():
+        return RetrievedChunk(id="1", text="To reimburse yourself for purchases already made, submit an expense "
+                              "report to the company.", score=1.0, dense_score=0.8, payload={}, relevance=0.8)
+
+    q, params = "Does the company reimburse gym memberships?", ExtractiveParams(min_score=0.4)
+    assert extractive_answer(q, [chunk()], params) != NOT_FOUND_ANSWER  # half the words match: answered
+    assert extractive_answer(q, [chunk()], params, reranker=_LowCrossEncoder()) == NOT_FOUND_ANSWER
+
+    # the grader trusts the cross-encoder over its word-overlap heuristic
+    graded = chunk()
+    kept, _ = Grader(None, "hash", 0.25, reranker=_LowCrossEncoder()).grade(q, [graded])
+    assert kept == [] and graded.relevance == 0.02
+
+
+def test_retrieve_reranks_the_whole_candidate_pool(services, principals):
+    """With a cross-encoder the agent reranks the full fused pool, so a relevant passage ranked 7th or
+    lower by hybrid search can still be used."""
+    from app.agent.components import Contextualizer, Generator, Grader, InjectionJudge, Rewriter, Router
+    from app.agent.graph import CopilotAgent
+    from app.guardrails.output import OutputGuard
+
+    class RecordingStore:
+        def __init__(self, inner):
+            self.inner, self.limits = inner, []
+
+        def hybrid_search(self, query, departments, max_level, *, limit=6, candidates=24):
+            self.limits.append(limit)
+            return self.inner.hybrid_search(query, departments, max_level, limit=limit, candidates=candidates)
+
+        def __getattr__(self, name):
+            return getattr(self.inner, name)
+
+    def agent(reranker):
+        store = RecordingStore(services.store)
+        built = CopilotAgent(
+            store=store, detector=services.detector, output_guard=OutputGuard(), router=Router(None),
+            grader=Grader(None, "hash", 0.25, reranker=reranker), rewriter=Rewriter(None),
+            contextualizer=Contextualizer(None), generator=Generator(None, 0.1, 300), judge=InjectionJudge(None),
+            web_search=None, restricted_terms=services.db.list_restricted_terms, top_k=6, candidates=24,
+        )
+        return built, store
+
+    plain, plain_store = agent(None)
+    plain.invoke(principals["erin"], "How many PTO days do new employees receive?")
+    assert plain_store.limits and set(plain_store.limits) == {6}
+
+    reranked, store = agent(_LowCrossEncoder(good="20 days"))
+    state = reranked.invoke(principals["erin"], "How many PTO days do new employees receive?")
+    assert store.limits and set(store.limits) == {24}
+    assert len(state["chunks"]) <= 6 and "20 days" in state["answer"]
+
+    # an LLM grader is shown only the best top_k of the widened pool, not all 24 passages
+    from app.retrieval.vectorstore import RetrievedChunk
+
+    seen = []
+
+    class CountingLLM:
+        def chat_json(self, messages, **_):
+            seen.append(len(re.findall(r"\[\d+\] passage", messages[0]["content"])))
+            return {"relevant": [1]}
+
+    pool = [RetrievedChunk(id=str(i), text=f"passage {i}" + (" 20 days" if i == 17 else ""), score=1.0,
+                           dense_score=0.5, payload={}) for i in range(24)]
+    kept, mode = Grader(CountingLLM(), "hash", 0.25, reranker=_LowCrossEncoder("20 days")).grade("q", pool, keep=6)
+    assert mode == "llm" and [c.id for c in kept] == ["17"] and seen == [6]
+
+
+def test_llm_grader_adds_passages_but_cannot_drop_confident_ones():
+    """Live-test regression: a 1.5B grader dropped the passage that answered "What was EMEA revenue in Q3?"."""
+    from app.agent.components import Grader
+    from app.retrieval.vectorstore import RetrievedChunk
+
+    class PickSecondLLM:
+        def chat_json(self, messages, **_):
+            return {"relevant": [2]}
+
+    q = "What was EMEA revenue in Q3?"
+    answer = RetrievedChunk(id="a", text="EMEA revenue was $14.1 million in Q3.", score=1.0, dense_score=0.6, payload={})
+    paraphrase = RetrievedChunk(id="b", text="Europe, the Middle East and Africa grew fastest.", score=1.0,
+                                dense_score=0.1, payload={})
+    noise = RetrievedChunk(id="c", text="The cafeteria opens at eight.", score=1.0, dense_score=0.0, payload={})
+    kept, mode = Grader(PickSecondLLM(), "hash", 0.25).grade(q, [answer, paraphrase, noise])
+    assert mode == "llm" and [c.id for c in kept] == ["a", "b"]
+    assert paraphrase.relevance == 0.5  # the LLM's pick is lifted to the keep threshold
+
+
+def test_llm_router_cannot_skip_retrieval_for_real_questions():
+    """Live-test regression: a 1.5B router sent "What is Jordan Lee's SSN?" to the no-sources route."""
+    from app.agent.components import Router
+
+    class SaysDirect:
+        def chat_json(self, messages, **_):
+            return {"route": "direct", "reason": "general question"}
+
+    router = Router(SaysDirect())
+    for q in ["What is Jordan Lee's SSN?", "How big a price cut can my manager sign off on?"]:
+        decision = router.route(q)
+        assert decision.route == "internal" and decision.mode == "llm+heuristic", (q, decision)
+    assert router.route("Thanks!").route == "direct"  # small talk still needs no retrieval
+
+
+@pytest.mark.parametrize("answer", ["I'm sorry, but I can't assist with that.",
+                                    "I cannot help with that request.",
+                                    "I am sorry but I am unable to provide that information."])
+def test_safety_refusals_count_as_refusals(answer):
+    from app.agent.components import looks_like_refusal
+
+    assert looks_like_refusal(answer)
+
+
+def test_unit_vector_cache_reuses_and_bounds_sentence_embeddings():
+    from app.agent.components import _UnitVectorCache
+
+    class CountingEmbedder:
+        name = "count"
+
+        def __init__(self):
+            self.calls = []
+
+        def embed_documents(self, texts):
+            self.calls.append(list(texts))
+            return [[float(len(t)), 1.0] for t in texts]
+
+    emb, cache = CountingEmbedder(), _UnitVectorCache(max_entries=3)
+    assert cache.embed(emb, ["a", "bb"]) == [[1.0, 1.0], [2.0, 1.0]]
+    assert cache.embed(emb, ["bb", "ccc"]) == [[2.0, 1.0], [3.0, 1.0]]
+    assert emb.calls == [["a", "bb"], ["ccc"]] and (cache.hits, cache.misses) == (1, 3)
+    cache.embed(emb, ["dddd"])  # over capacity: the least recently used entry ("a") is evicted
+    cache.embed(emb, ["a"])
+    assert emb.calls[-1] == ["a"] and len(cache._data) == 3
+
+    class OtherModel(CountingEmbedder):
+        name = "other"
+
+    other = OtherModel()
+    cache.embed(other, ["bb"])  # entries are per model: another embedder never gets these vectors
+    assert other.calls == [["bb"]]
+
+
+def test_llm_output_parsing_tolerates_small_model_shapes():
+    """Shapes seen from a 1.5B local model during the live test, plus the bool("false") trap."""
+    from app.llm.client import as_bool, as_int_list
+
+    assert as_int_list(1) == [1]
+    assert as_int_list([1, "3"]) == [1, 3]
+    assert as_int_list("1, 3") == [1, 3]
+    assert as_int_list([{"id": 2}]) == [2]
+    assert as_int_list(None) == [] and as_int_list(True) == []
+    assert as_bool("false") is False and as_bool("no") is False and as_bool(0) is False
+    assert as_bool("true") is True and as_bool(True) is True
+
+
+def test_chat_json_wraps_lists_and_rejects_scalars():
+    import httpx
+    import pytest as _pytest
+
+    from app.llm.client import LLMError, OpenAICompatibleLLM
+
+    replies = iter(['[1, 2]', 'Sure! {"route": "internal"} hope that helps', '42'])
+
+    def handler(request):
+        return httpx.Response(200, json={"choices": [{"message": {"content": next(replies)}}], "usage": {}})
+
+    llm = OpenAICompatibleLLM(provider="local", base_url="http://x/v1", api_key="", model="m", fast_model="m",
+                              transport=httpx.MockTransport(handler))
+    assert llm.chat_json([]) == {"items": [1, 2]}
+    assert llm.chat_json([]) == {"route": "internal"}
+    with _pytest.raises(LLMError):
+        llm.chat_json([])
+
+
+def test_local_provider_sends_no_authorization_header():
+    import httpx
+
+    from app.config import Settings
+    from app.llm.client import build_llm
+
+    seen = {}
+
+    def handler(request):
+        seen["auth"] = request.headers.get("authorization")
+        seen["url"] = str(request.url)
+        return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}], "usage": {}})
+
+    llm = build_llm(Settings(llm_provider="local", local_llm_base_url="http://127.0.0.1:11434/v1"))
+    llm._client._transport = httpx.MockTransport(handler)
+    assert llm.chat([{"role": "user", "content": "hi"}]) == "ok"
+    assert seen["auth"] is None and seen["url"] == "http://127.0.0.1:11434/v1/chat/completions"
+
+
+def _report_chunks():
+    from app.retrieval.vectorstore import RetrievedChunk
+
+    text = ("EMEA revenue was $14.1 million in Q3 2026. Operating margin improved to 12.6 percent. "
+            "Primary caregivers receive 16 weeks of fully paid parental leave.")
+    return [RetrievedChunk(id="1", text=text, score=1.0, dense_score=0.8, payload={}, relevance=0.9)]
+
+
+@pytest.mark.parametrize("reply, reason", [
+    # live failures of a 1.5B local model, replayed
+    ("The Q3 2026 EMEA revenue was $12.6 million [1].", "unsupported figures: $12.6 million"),
+    ("I could not find information about EMEA revenue in the documents provided.", "refusal"),
+    ("No, the company does not reimburse gym memberships for EMEA staff. [1]", "low grounding"),
+])
+def test_unverified_llm_answers_fall_back_to_the_extractive_answer(reply, reason):
+    from app.agent.components import Generator
+
+    gen = Generator(None, 0.0, 300).finalize("What was EMEA revenue in Q3?", _report_chunks(), reply)
+    assert gen.mode == "extractive_fallback" and gen.note.startswith(reason)
+    assert "$14.1 million" in gen.answer and "[1]" in gen.answer
+
+
+def test_figure_check_ignores_list_markers_and_identifiers():
+    from app.agent.components import unsupported_figures
+
+    sources = ["Roll back with deployctl rollback within 15 minutes; open an INFRA ticket for staging access."]
+    answer = "1. Run deployctl rollback [1].\n2. Do it within 15 minutes of the SEV1 page [1].\n3) Open an INFRA ticket."
+    assert unsupported_figures(answer, sources) == []
+    assert unsupported_figures("Do it within 20 minutes.", sources) == ["20"]
+
+
+def test_verified_llm_answers_are_kept():
+    from app.agent.components import Generator
+
+    reply = "EMEA revenue in Q3 2026 was $14.1 million [1], with an operating margin of 12.6% [1]."
+    gen = Generator(None, 0.0, 300).finalize("What was EMEA revenue in Q3?", _report_chunks(), reply)
+    assert gen.mode == "llm" and gen.answer == reply and gen.note is None
+    # verification can be switched off (VERIFY_LLM_ANSWERS=false)
+    bad = Generator(None, 0.0, 300, verify_llm_answers=False)
+    assert bad.finalize("What was EMEA revenue in Q3?", _report_chunks(), "EMEA revenue was $99 million.").mode == "llm"
+
+
+def test_llm_refusal_without_an_extractive_answer_is_the_standard_not_found():
+    """Every "not found" reads the same, so the wording can't hint at documents the user can't see."""
+    from app.agent.components import Generator
+
+    reply = "I could not find the acquisition target in the provided budget information, which only covers totals."
+    gen = Generator(None, 0.0, 300).finalize("Which company is Project Falcon acquiring?", _report_chunks(), reply)
+    assert gen.answer == NOT_FOUND_ANSWER and gen.note == "refusal"
+
+
+def test_agent_replaces_an_unverified_llm_answer_and_records_why(services, principals):
+    from app.agent.components import Contextualizer, Generator, Grader, InjectionJudge, Rewriter
+    from app.agent.graph import CopilotAgent
+    from app.guardrails.output import OutputGuard
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        body = json.loads(req.content)
+        prompt = body["messages"][-1]["content"]
+        if body.get("response_format"):
+            if "Classify" in prompt:
+                return _completion('{"route": "internal", "reason": "policy"}')
+            return _completion('{"relevant": [1, 2, 3]}')
+        return _completion("New employees receive 47 days of PTO per year [1].")  # a made-up figure
+
+    llm = _mock_llm(handler)
+    agent = CopilotAgent(
+        store=services.store, detector=services.detector, output_guard=OutputGuard(),
+        router=Router(llm), grader=Grader(llm, "hash", 0.25), rewriter=Rewriter(llm),
+        contextualizer=Contextualizer(llm), generator=Generator(llm, 0.1, 300), judge=InjectionJudge(llm),
+        web_search=None, restricted_terms=services.db.list_restricted_terms,
+    )
+    state = agent.invoke(principals["carol"], "How many PTO days do new employees get?")
+    assert state["generation_mode"] == "extractive_fallback"
+    assert "47" not in state["answer"] and "20 days" in state["answer"]
+    assert {"type": "llm_answer_replaced", "reason": "unsupported figures: 47"} in state["events"]
+    assert any(s.get("answer_replaced") for s in state["trace"] if s["node"] == "output_guard")
+
+
+def test_refusal_echoing_a_restricted_name_reads_as_not_found(services, principals):
+    """Live-test regression: the model refused but repeated the user's "Project Falcon", and the block message
+    then told an engineer that the name is restricted. A refusal is never shown, so it is not blocked."""
+    from app.agent.components import Contextualizer, Generator, Grader, InjectionJudge, Rewriter
+    from app.agent.graph import CopilotAgent
+    from app.guardrails.output import BLOCKED_ANSWER, OutputGuard
+
+    reply = {"text": ""}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        body = json.loads(req.content)
+        if body.get("response_format"):
+            if "Classify" in body["messages"][-1]["content"]:
+                return _completion('{"route": "internal", "reason": "policy"}')
+            return _completion('{"relevant": [1]}')
+        return _completion(reply["text"])
+
+    llm = _mock_llm(handler)
+    agent = CopilotAgent(
+        store=services.store, detector=services.detector, output_guard=OutputGuard(),
+        router=Router(llm), grader=Grader(llm, "hash", 0.25), rewriter=Rewriter(llm),
+        contextualizer=Contextualizer(llm), generator=Generator(llm, 0.1, 300), judge=InjectionJudge(llm),
+        web_search=None, restricted_terms=services.db.list_restricted_terms,
+    )
+    question = "What is the acquisition Project Falcon about?"
+    reply["text"] = "I couldn't find any information about Project Falcon in the provided documents."
+    state = agent.invoke(principals["carol"], question)
+    assert state["answer"] == NOT_FOUND_ANSWER and not state["blocked"]
+    assert any(e["type"] == "restricted_term_in_refusal" for e in state["events"])
+
+    reply["text"] = "Project Falcon is the planned acquisition of a robotics startup [1]."  # not a refusal
+    state = agent.invoke(principals["carol"], question)
+    assert state["answer"] == BLOCKED_ANSWER and state["blocked"]
+
+
+def test_when_questions_prefer_units_with_a_time_expression():
+    """The answer to "by when" is the dated sentence, not the one sharing the most words with the question."""
+    from app.agent.components import ExtractiveParams, expected_answer_type, extractive_answer
+    from app.retrieval.vectorstore import RetrievedChunk
+
+    text = ("RESOLVED, that the Board approves a capital expenditure budget of $4.2 million for the Austin data "
+            "center expansion. The expansion must be completed by 31 March 2027.")
+    chunk = RetrievedChunk(id="1", text=text, score=1.0, dense_score=0.8, payload={}, relevance=0.9)
+    answer = extractive_answer("By when must the Austin data center expansion be completed?", [chunk],
+                               ExtractiveParams(min_score=0.4))
+    assert "31 March 2027" in answer and "$4.2 million" in answer
+    assert expected_answer_type("How many PTO days do new employees get?") is not None
+    assert expected_answer_type("Who approves discounts above 15 percent?") is None
+    assert not expected_answer_type("When is it due?").search("Employees may carry over five days.")
