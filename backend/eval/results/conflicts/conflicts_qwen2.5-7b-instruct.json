@@ -1,0 +1,1002 @@
+{
+  "rules": {
+    "dev": {
+      "pairs": 32,
+      "contradictions": 16,
+      "caught": 16,
+      "false_alarms": 0,
+      "recall": 1.0,
+      "precision": 1.0,
+      "seconds": 0.0,
+      "detail": [
+        {
+          "id": "k01",
+          "kind": "role",
+          "label": "contradict",
+          "flagged": true,
+          "by": "approver"
+        },
+        {
+          "id": "k02",
+          "kind": "role",
+          "label": "contradict",
+          "flagged": true,
+          "by": "approver"
+        },
+        {
+          "id": "k03",
+          "kind": "role",
+          "label": "contradict",
+          "flagged": true,
+          "by": "approver"
+        },
+        {
+          "id": "k04",
+          "kind": "obligation",
+          "label": "contradict",
+          "flagged": true,
+          "by": "obligation"
+        },
+        {
+          "id": "k05",
+          "kind": "obligation",
+          "label": "contradict",
+          "flagged": true,
+          "by": "permission"
+        },
+        {
+          "id": "k06",
+          "kind": "class",
+          "label": "contradict",
+          "flagged": true,
+          "by": "cabin"
+        },
+        {
+          "id": "k07",
+          "kind": "negation",
+          "label": "contradict",
+          "flagged": true,
+          "by": "negation"
+        },
+        {
+          "id": "k08",
+          "kind": "negation",
+          "label": "contradict",
+          "flagged": true,
+          "by": "negation"
+        },
+        {
+          "id": "k09",
+          "kind": "timing",
+          "label": "contradict",
+          "flagged": true,
+          "by": "weekday"
+        },
+        {
+          "id": "k10",
+          "kind": "timing",
+          "label": "contradict",
+          "flagged": true,
+          "by": "frequency"
+        },
+        {
+          "id": "k11",
+          "kind": "mode",
+          "label": "contradict",
+          "flagged": true,
+          "by": "work mode"
+        },
+        {
+          "id": "k12",
+          "kind": "obligation",
+          "label": "contradict",
+          "flagged": true,
+          "by": "pay"
+        },
+        {
+          "id": "k13",
+          "kind": "figures",
+          "label": "contradict",
+          "flagged": true,
+          "by": "figures"
+        },
+        {
+          "id": "k14",
+          "kind": "reworded",
+          "label": "contradict",
+          "flagged": true,
+          "by": "approver"
+        },
+        {
+          "id": "k15",
+          "kind": "negation",
+          "label": "contradict",
+          "flagged": true,
+          "by": "negation"
+        },
+        {
+          "id": "k16",
+          "kind": "timing",
+          "label": "contradict",
+          "flagged": true,
+          "by": "order"
+        },
+        {
+          "id": "k17",
+          "kind": "paraphrase",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "k18",
+          "kind": "paraphrase",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "k19",
+          "kind": "complement",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "k20",
+          "kind": "different_topic",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "k21",
+          "kind": "complement",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "k22",
+          "kind": "elaboration",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "k23",
+          "kind": "different_subject",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "k24",
+          "kind": "paraphrase",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "k25",
+          "kind": "different_topic",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "k26",
+          "kind": "same_fact",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "k27",
+          "kind": "complement",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "k28",
+          "kind": "different_topic",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "k29",
+          "kind": "elaboration",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "k30",
+          "kind": "different_subject",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "k31",
+          "kind": "same_fact",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "k32",
+          "kind": "complement",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        }
+      ]
+    },
+    "test": {
+      "pairs": 36,
+      "contradictions": 18,
+      "caught": 13,
+      "false_alarms": 0,
+      "recall": 0.722,
+      "precision": 1.0,
+      "seconds": 0.0,
+      "detail": [
+        {
+          "id": "t01",
+          "kind": "role",
+          "label": "contradict",
+          "flagged": true,
+          "by": "approver"
+        },
+        {
+          "id": "t02",
+          "kind": "role",
+          "label": "contradict",
+          "flagged": true,
+          "by": "approver"
+        },
+        {
+          "id": "t03",
+          "kind": "obligation",
+          "label": "contradict",
+          "flagged": true,
+          "by": "obligation"
+        },
+        {
+          "id": "t04",
+          "kind": "permission",
+          "label": "contradict",
+          "flagged": true,
+          "by": "permission"
+        },
+        {
+          "id": "t05",
+          "kind": "negation",
+          "label": "contradict",
+          "flagged": true,
+          "by": "negation"
+        },
+        {
+          "id": "t06",
+          "kind": "negation",
+          "label": "contradict",
+          "flagged": true,
+          "by": "negation"
+        },
+        {
+          "id": "t07",
+          "kind": "timing",
+          "label": "contradict",
+          "flagged": true,
+          "by": "weekday"
+        },
+        {
+          "id": "t08",
+          "kind": "timing",
+          "label": "contradict",
+          "flagged": true,
+          "by": "frequency"
+        },
+        {
+          "id": "t09",
+          "kind": "timing",
+          "label": "contradict",
+          "flagged": true,
+          "by": "order"
+        },
+        {
+          "id": "t10",
+          "kind": "pay",
+          "label": "contradict",
+          "flagged": true,
+          "by": "pay"
+        },
+        {
+          "id": "t11",
+          "kind": "cabin",
+          "label": "contradict",
+          "flagged": true,
+          "by": "cabin"
+        },
+        {
+          "id": "t12",
+          "kind": "mode",
+          "label": "contradict",
+          "flagged": true,
+          "by": "work mode"
+        },
+        {
+          "id": "t13",
+          "kind": "figures",
+          "label": "contradict",
+          "flagged": true,
+          "by": "figures"
+        },
+        {
+          "id": "t14",
+          "kind": "reworded",
+          "label": "contradict",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "t15",
+          "kind": "reworded",
+          "label": "contradict",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "t16",
+          "kind": "reworded",
+          "label": "contradict",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "t17",
+          "kind": "reworded",
+          "label": "contradict",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "t18",
+          "kind": "role",
+          "label": "contradict",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "t19",
+          "kind": "paraphrase",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "t20",
+          "kind": "paraphrase",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "t21",
+          "kind": "complement",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "t22",
+          "kind": "complement",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "t23",
+          "kind": "different_subject",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "t24",
+          "kind": "different_topic",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "t25",
+          "kind": "elaboration",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "t26",
+          "kind": "different_subject",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "t27",
+          "kind": "complement",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "t28",
+          "kind": "same_fact",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "t29",
+          "kind": "different_topic",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "t30",
+          "kind": "paraphrase",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "t31",
+          "kind": "complement",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "t32",
+          "kind": "elaboration",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "t33",
+          "kind": "different_subject",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "t34",
+          "kind": "same_fact",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "t35",
+          "kind": "complement",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "t36",
+          "kind": "different_topic",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        }
+      ]
+    }
+  },
+  "rules+judge (qwen2.5-7b-instruct)": {
+    "dev": {
+      "pairs": 32,
+      "contradictions": 16,
+      "caught": 16,
+      "false_alarms": 1,
+      "recall": 1.0,
+      "precision": 0.941,
+      "seconds": 19.2,
+      "detail": [
+        {
+          "id": "k01",
+          "kind": "role",
+          "label": "contradict",
+          "flagged": true,
+          "by": "approver"
+        },
+        {
+          "id": "k02",
+          "kind": "role",
+          "label": "contradict",
+          "flagged": true,
+          "by": "approver"
+        },
+        {
+          "id": "k03",
+          "kind": "role",
+          "label": "contradict",
+          "flagged": true,
+          "by": "approver"
+        },
+        {
+          "id": "k04",
+          "kind": "obligation",
+          "label": "contradict",
+          "flagged": true,
+          "by": "obligation"
+        },
+        {
+          "id": "k05",
+          "kind": "obligation",
+          "label": "contradict",
+          "flagged": true,
+          "by": "permission"
+        },
+        {
+          "id": "k06",
+          "kind": "class",
+          "label": "contradict",
+          "flagged": true,
+          "by": "cabin"
+        },
+        {
+          "id": "k07",
+          "kind": "negation",
+          "label": "contradict",
+          "flagged": true,
+          "by": "negation"
+        },
+        {
+          "id": "k08",
+          "kind": "negation",
+          "label": "contradict",
+          "flagged": true,
+          "by": "negation"
+        },
+        {
+          "id": "k09",
+          "kind": "timing",
+          "label": "contradict",
+          "flagged": true,
+          "by": "weekday"
+        },
+        {
+          "id": "k10",
+          "kind": "timing",
+          "label": "contradict",
+          "flagged": true,
+          "by": "frequency"
+        },
+        {
+          "id": "k11",
+          "kind": "mode",
+          "label": "contradict",
+          "flagged": true,
+          "by": "work mode"
+        },
+        {
+          "id": "k12",
+          "kind": "obligation",
+          "label": "contradict",
+          "flagged": true,
+          "by": "pay"
+        },
+        {
+          "id": "k13",
+          "kind": "figures",
+          "label": "contradict",
+          "flagged": true,
+          "by": "figures"
+        },
+        {
+          "id": "k14",
+          "kind": "reworded",
+          "label": "contradict",
+          "flagged": true,
+          "by": "approver"
+        },
+        {
+          "id": "k15",
+          "kind": "negation",
+          "label": "contradict",
+          "flagged": true,
+          "by": "negation"
+        },
+        {
+          "id": "k16",
+          "kind": "timing",
+          "label": "contradict",
+          "flagged": true,
+          "by": "order"
+        },
+        {
+          "id": "k17",
+          "kind": "paraphrase",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "k18",
+          "kind": "paraphrase",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "k19",
+          "kind": "complement",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "k20",
+          "kind": "different_topic",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "k21",
+          "kind": "complement",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "k22",
+          "kind": "elaboration",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "k23",
+          "kind": "different_subject",
+          "label": "consistent",
+          "flagged": true,
+          "by": "judged"
+        },
+        {
+          "id": "k24",
+          "kind": "paraphrase",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "k25",
+          "kind": "different_topic",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "k26",
+          "kind": "same_fact",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "k27",
+          "kind": "complement",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "k28",
+          "kind": "different_topic",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "k29",
+          "kind": "elaboration",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "k30",
+          "kind": "different_subject",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "k31",
+          "kind": "same_fact",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "k32",
+          "kind": "complement",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        }
+      ]
+    },
+    "test": {
+      "pairs": 36,
+      "contradictions": 18,
+      "caught": 17,
+      "false_alarms": 0,
+      "recall": 0.944,
+      "precision": 1.0,
+      "seconds": 26.9,
+      "detail": [
+        {
+          "id": "t01",
+          "kind": "role",
+          "label": "contradict",
+          "flagged": true,
+          "by": "approver"
+        },
+        {
+          "id": "t02",
+          "kind": "role",
+          "label": "contradict",
+          "flagged": true,
+          "by": "approver"
+        },
+        {
+          "id": "t03",
+          "kind": "obligation",
+          "label": "contradict",
+          "flagged": true,
+          "by": "obligation"
+        },
+        {
+          "id": "t04",
+          "kind": "permission",
+          "label": "contradict",
+          "flagged": true,
+          "by": "permission"
+        },
+        {
+          "id": "t05",
+          "kind": "negation",
+          "label": "contradict",
+          "flagged": true,
+          "by": "negation"
+        },
+        {
+          "id": "t06",
+          "kind": "negation",
+          "label": "contradict",
+          "flagged": true,
+          "by": "negation"
+        },
+        {
+          "id": "t07",
+          "kind": "timing",
+          "label": "contradict",
+          "flagged": true,
+          "by": "weekday"
+        },
+        {
+          "id": "t08",
+          "kind": "timing",
+          "label": "contradict",
+          "flagged": true,
+          "by": "frequency"
+        },
+        {
+          "id": "t09",
+          "kind": "timing",
+          "label": "contradict",
+          "flagged": true,
+          "by": "order"
+        },
+        {
+          "id": "t10",
+          "kind": "pay",
+          "label": "contradict",
+          "flagged": true,
+          "by": "pay"
+        },
+        {
+          "id": "t11",
+          "kind": "cabin",
+          "label": "contradict",
+          "flagged": true,
+          "by": "cabin"
+        },
+        {
+          "id": "t12",
+          "kind": "mode",
+          "label": "contradict",
+          "flagged": true,
+          "by": "work mode"
+        },
+        {
+          "id": "t13",
+          "kind": "figures",
+          "label": "contradict",
+          "flagged": true,
+          "by": "figures"
+        },
+        {
+          "id": "t14",
+          "kind": "reworded",
+          "label": "contradict",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "t15",
+          "kind": "reworded",
+          "label": "contradict",
+          "flagged": true,
+          "by": "judged"
+        },
+        {
+          "id": "t16",
+          "kind": "reworded",
+          "label": "contradict",
+          "flagged": true,
+          "by": "judged"
+        },
+        {
+          "id": "t17",
+          "kind": "reworded",
+          "label": "contradict",
+          "flagged": true,
+          "by": "judged"
+        },
+        {
+          "id": "t18",
+          "kind": "role",
+          "label": "contradict",
+          "flagged": true,
+          "by": "judged"
+        },
+        {
+          "id": "t19",
+          "kind": "paraphrase",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "t20",
+          "kind": "paraphrase",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "t21",
+          "kind": "complement",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "t22",
+          "kind": "complement",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "t23",
+          "kind": "different_subject",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "t24",
+          "kind": "different_topic",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "t25",
+          "kind": "elaboration",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "t26",
+          "kind": "different_subject",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "t27",
+          "kind": "complement",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "t28",
+          "kind": "same_fact",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "t29",
+          "kind": "different_topic",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "t30",
+          "kind": "paraphrase",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "t31",
+          "kind": "complement",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "t32",
+          "kind": "elaboration",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "t33",
+          "kind": "different_subject",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "t34",
+          "kind": "same_fact",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "t35",
+          "kind": "complement",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        },
+        {
+          "id": "t36",
+          "kind": "different_topic",
+          "label": "consistent",
+          "flagged": false,
+          "by": null
+        }
+      ]
+    }
+  }
+}

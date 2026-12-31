@@ -45,7 +45,7 @@ interface Side {
 /** Notices about the sources themselves: two of them disagree, or one may be out of date. */
 export function SourceNotices({ events }: { events: GuardEvent[] }) {
   const conflicts = events.filter((e) => e.type === "sources_disagree") as unknown as
-    { a: Side; b: Side; newer?: "a" | "b" }[];
+    { a: Side; b: Side; newer?: "a" | "b"; kind?: string }[];
   const stale = events.find((e) => e.type === "stale_source") as unknown as
     { sources: { doc_id: string; title: string; reason: string }[] } | undefined;
   if (!conflicts.length && !stale) return null;
@@ -62,6 +62,7 @@ export function SourceNotices({ events }: { events: GuardEvent[] }) {
             </div>
           ))}
           <span className="muted small">
+            {c.kind === "judged" ? "Flagged by the language model, so it may be wrong. " : ""}
             {c.newer ? "The newer document is more likely to be right; " : ""}check with the owner of the documents.
           </span>
         </div>

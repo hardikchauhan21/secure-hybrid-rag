@@ -344,6 +344,16 @@ The Docker image couldn't be rebuilt in this sandbox (no access to Debian's pack
 Keycloak in Docker and the backend on the host with the same settings; CI runs the same script against the full
 Docker stack.
 
+## Iteration 26: sources that disagree without figures
+
+| Found by | Problem | Fix |
+|---|---|---|
+| open item | "managers approve" / "directors approve" was never flagged: only different figures were | contrast rules: one mutually exclusive term swapped (approver, mandatory/optional, permitted/prohibited, paid/unpaid, cabin, weekday, frequency, before/after, remote/on-site) or one negation flipped, with exactly one difference and the same scope |
+| open item | reworded contradictions have no shared term to swap | LLM judge for same-topic pairs the rules leave open, at most 4 calls per answer, choosing a relation (same / detail / other / conflict) |
+| measurement | a 1.5B model answered "contradicts" for all 32 dev pairs | relation prompt instead of yes/no; measured with Qwen2.5-7B; the notice says when the LLM flagged it |
+| false-alarm scan | a warning on a correct answer erodes trust | 0 rule notices over all 120 document pairs of the demo corpus; table descriptions and short fragments never reach the judge (13 candidates → 4); the 7B judge flags none |
+| held-out test (36 pairs, run once) | – | rules 13 / 18 caught, rules + 7B judge 17 / 18, 0 false alarms either way (figures only: 1 / 18) |
+
 ## Open items (not yet addressed)
 
 
@@ -360,8 +370,9 @@ Docker stack.
   public ones.
 - Single sign-on: live tests with Okta and Entra ID (SCIM and back-channel logout were tested only with Keycloak and
   requests shaped like theirs); SCIM Groups, so group changes apply without a new sign-in; SAML.
-- Disagreements without figures ("managers approve" vs "directors approve") need an LLM judge; versions are only
-  compared within a series, so a new memo doesn't supersede the old policy automatically.
+- Sources that disagree: contradictions with little shared wording ("work from home any day" / "in the office every
+  day") don't reach the judge; the judge was measured only with a local 7B model; versions are only compared within
+  a series, so a new memo doesn't supersede the old policy automatically.
 - Other languages: a larger translation model (NLLB-200) or LLM translation for the remaining Hindi misses
   ("leave" → "shops"), native-speaker question sets, and translating answers into Hindi reliably.
 - Answer cache: a learned paraphrase model could raise reuse above 16 of 20 rewordings, but only if it keeps 0 false

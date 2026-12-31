@@ -60,15 +60,48 @@ review was due in March 2025, so the flag can be seen straight away.
 ![Sources disagree](screenshots/sources_disagree.png)
 
 After an answer is generated, the sentences of the sources it used are compared pairwise across **different internal
-documents**. Two sentences are reported as a disagreement when both contain figures, they share at least three
-content words, their wording overlaps strongly (Jaccard ≥ 0.5) and each has a figure the other doesn't. The notice
-shows both sentences with their documents' dates and marks the newer one; it never picks a winner in the answer itself.
+documents**. The notice shows both sentences with their documents' dates and marks the newer one; it never picks a
+winner in the answer itself. Three checks, cheapest first:
 
-This rule is deliberately narrow. Across all 117 golden-set questions on the demo corpus it fires **0 times**: one
-document listing several figures, the same figure in two documents, an extra figure, sentences on another topic
-and web results are all ignored, and each has a unit test. It catches the case that matters most: an old policy and a
-newer memo still both indexed, giving different numbers for the same rule. It cannot judge reworded
-contradictions without figures ("managers approve" vs "directors approve"). That needs an LLM.
+1. **Different figures** (`figures`): both sentences contain figures, share at least three content words, their
+   wording overlaps strongly (Jaccard ≥ 0.5) and each has a figure the other doesn't ("20 days" / "25 days").
+2. **Swapped terms or a flipped negation** (the class name, e.g. `approver`, or `negation`): the same statement with
+   exactly one difference, either one value of a mutually exclusive class swapped for another (approver: manager /
+   director / CFO / legal…; mandatory / optional; permitted / prohibited; paid / unpaid; cabin class; weekday;
+   frequency; before / after; remote / on-site) or a negation on one side only. Two differences at once ("remote
+   staff don't badge in" / "on-site staff badge in"), different scope words ("under 2,000" / "2,000 or more"), and
+   one side only adding detail are two cases of a rule, not a disagreement.
+3. **An LLM judge** (`judged`, only with an LLM configured and `CONFLICT_JUDGE=true`, the default): pairs of claims
+   the rules didn't decide but that share most of their topic words ("Gifts may be accepted if worth less than 50
+   dollars" / "Employees must decline all gifts from vendors") go to the LLM, one short call each, **at most 4 per
+   answer**. It chooses one relation, *same*, *detail*, *other* or *conflict*, and only *conflict* raises a notice; a
+   plain "do these contradict?" made the small model say yes to everything. The quoted sentences are data in the user
+   turn, the prompt tells it to ignore instructions inside them, and an LLM error skips the judge, never the answer.
+   The notice says it was flagged by the language model and may be wrong.
+
+![A disagreement found by the LLM judge](screenshots/sources_disagree_judged.png)
+
+**Measured** (`python -m scripts.evaluate_conflicts`, [results](../backend/eval/results/conflicts/conflicts_qwen2.5-7b-instruct.md)):
+68 labelled pairs in `eval/conflict_pairs.jsonl`. Half of them are consistent pairs chosen to be hard (paraphrases,
+added detail, two halves of one rule, other groups, other topics). `dev` was used to write the rules and the prompt;
+`test` was written afterwards and run once.
+
+| | dev: caught | dev: false alarms | test: caught | test: false alarms |
+|---|---|---|---|---|
+| figures only (before) | 1 / 16 | 0 / 16 | 1 / 18 | 0 / 18 |
+| rules | 16 / 16 | 0 / 16 | 13 / 18 | 0 / 18 |
+| rules + judge, Qwen2.5-7B-Instruct (free, local, llama.cpp on 4 CPUs) | 16 / 16 | 1 / 16 | **17 / 18** | **0 / 18** |
+
+The pairs were written by the project's author (an AI assistant), so treat them as regression tests. The test miss
+is "work from home on any day" / "in the office every day", which shares too few words to reach the judge; the dev
+false alarm is "contractors cannot" / "employees can access" (different groups). **Qwen2.5-1.5B is too small to
+judge**: asked "do these contradict?" it said yes to all 32 dev pairs, and with the relation prompt it still
+raised 4 false alarms and missed 6.
+
+On the demo corpus the rules raise **0 notices** over all 120 pairs of documents (every sentence against every
+sentence), and over the golden-set questions. Only 4 sentence pairs in the whole corpus are similar enough to reach
+the judge, and the 7B judge flags none of them. Live, with the 7B model as the copilot's LLM, a 2025 gifts policy
+and a 2026 ethics memo that disagree in words only produced the notice above.
 
 ## API
 

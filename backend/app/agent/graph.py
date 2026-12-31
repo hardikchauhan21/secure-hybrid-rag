@@ -139,6 +139,7 @@ class CopilotAgent:
         calculator: TableCalculator | None = None,
         answer_cache: AnswerCache | None = None,
         multilingual: Multilingual | None = None,
+        conflict_llm=None,
     ):
         self.store = store
         self.detector = detector
@@ -154,6 +155,7 @@ class CopilotAgent:
         self.calculator = calculator
         self.answer_cache = answer_cache
         self.multilingual = multilingual
+        self.conflict_llm = conflict_llm  # LLM judge for disagreements the rules can't decide (None: rules only)
         self.top_k = top_k
         self.candidates = candidates
         self.max_rewrites = max_rewrites
@@ -459,10 +461,11 @@ class CopilotAgent:
         else:
             used = set(verdict.cited) or set(range(1, len(chunks) + 1))
             citations = [c.citation() | {"n": i} for i, c in enumerate(chunks, start=1) if i in used]
-            # Two cited documents giving different figures for the same thing: tell the reader (with dates,
-            # added later) rather than silently picking one.
+            # Two cited documents disagreeing about the same thing: tell the reader (with dates, added later)
+            # rather than silently picking one.
             if mode != "table":
-                for conflict in find_conflicts([c for i, c in enumerate(chunks, start=1) if i in used]):
+                for conflict in find_conflicts([c for i, c in enumerate(chunks, start=1) if i in used],
+                                               llm=self.conflict_llm):
                     events.append({"type": "sources_disagree", **conflict})
         return {"answer": verdict.answer, "output_verdict": verdict.to_dict(), "citations": citations,
                 "generation_mode": mode,

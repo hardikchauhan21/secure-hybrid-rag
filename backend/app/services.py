@@ -139,6 +139,7 @@ def build_services(settings: Settings, *, embedder=None, llm=None, web_search=No
                                   answer_languages=settings.answer_translation_languages,
                                   beams=settings.translation_beams, local_only=settings.translation_offline)
         if settings.translation else None,
+        conflict_llm=llm if settings.conflict_judge else None,
     )
     ingestion = IngestionService(
         db, store, detector, upload_dir=settings.upload_dir, chunk_size=settings.chunk_size_words,

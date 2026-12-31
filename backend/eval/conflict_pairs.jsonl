@@ -1,0 +1,68 @@
+{"id": "k01", "split": "dev", "label": "contradict", "kind": "role", "a": "Expense reports over 500 dollars are approved by the employee's manager.", "b": "Expense reports over 500 dollars are approved by the department director."}
+{"id": "k02", "split": "dev", "label": "contradict", "kind": "role", "a": "Managers approve all international travel requests.", "b": "Directors approve all international travel requests."}
+{"id": "k03", "split": "dev", "label": "contradict", "kind": "role", "a": "New vendor contracts must be signed by the CFO.", "b": "New vendor contracts must be signed by the head of legal."}
+{"id": "k04", "split": "dev", "label": "contradict", "kind": "obligation", "a": "Security awareness training is mandatory for all employees.", "b": "Security awareness training is optional for all employees."}
+{"id": "k05", "split": "dev", "label": "contradict", "kind": "obligation", "a": "Personal devices are permitted on the corporate network.", "b": "Personal devices are prohibited on the corporate network."}
+{"id": "k06", "split": "dev", "label": "contradict", "kind": "class", "a": "Flights longer than six hours may be booked in business class.", "b": "Flights longer than six hours must be booked in economy class."}
+{"id": "k07", "split": "dev", "label": "contradict", "kind": "negation", "a": "Contractors can access the internal wiki.", "b": "Contractors cannot access the internal wiki."}
+{"id": "k08", "split": "dev", "label": "contradict", "kind": "negation", "a": "Unused vacation days roll over to the next year.", "b": "Unused vacation days do not roll over to the next year."}
+{"id": "k09", "split": "dev", "label": "contradict", "kind": "timing", "a": "Timesheets are submitted every Friday.", "b": "Timesheets are submitted every Monday."}
+{"id": "k10", "split": "dev", "label": "contradict", "kind": "timing", "a": "Performance reviews take place quarterly.", "b": "Performance reviews take place annually."}
+{"id": "k11", "split": "dev", "label": "contradict", "kind": "mode", "a": "Engineering staff work remotely by default.", "b": "Engineering staff work on-site by default."}
+{"id": "k12", "split": "dev", "label": "contradict", "kind": "obligation", "a": "Parental leave is paid at full salary.", "b": "Parental leave is unpaid."}
+{"id": "k13", "split": "dev", "label": "contradict", "kind": "figures", "a": "New employees receive 20 days of paid time off per year.", "b": "New employees receive 25 days of paid time off per year."}
+{"id": "k14", "split": "dev", "label": "contradict", "kind": "reworded", "a": "Only directors may approve hiring requests.", "b": "Hiring requests are approved by the hiring manager."}
+{"id": "k15", "split": "dev", "label": "contradict", "kind": "negation", "a": "Visitors must be escorted at all times in the data center.", "b": "Visitors do not need an escort in the data center."}
+{"id": "k16", "split": "dev", "label": "contradict", "kind": "timing", "a": "Purchase orders must be approved before the invoice is paid.", "b": "Purchase orders may be approved after the invoice is paid."}
+{"id": "k17", "split": "dev", "label": "consistent", "kind": "paraphrase", "a": "Managers approve all international travel requests.", "b": "All international travel requests need a manager's approval."}
+{"id": "k18", "split": "dev", "label": "consistent", "kind": "paraphrase", "a": "Security awareness training is mandatory for all employees.", "b": "Every employee is required to complete security awareness training."}
+{"id": "k19", "split": "dev", "label": "consistent", "kind": "complement", "a": "Managers approve travel requests under 2,000 dollars.", "b": "Directors approve travel requests of 2,000 dollars or more."}
+{"id": "k20", "split": "dev", "label": "consistent", "kind": "different_topic", "a": "Managers approve all international travel requests.", "b": "Directors approve all new hiring requests."}
+{"id": "k21", "split": "dev", "label": "consistent", "kind": "complement", "a": "Flights longer than six hours may be booked in business class.", "b": "Flights shorter than six hours must be booked in economy class."}
+{"id": "k22", "split": "dev", "label": "consistent", "kind": "elaboration", "a": "Contractors can access the internal wiki.", "b": "Contractors can access the internal wiki after signing the confidentiality agreement."}
+{"id": "k23", "split": "dev", "label": "consistent", "kind": "different_subject", "a": "Contractors cannot access the finance share.", "b": "Employees can access the finance share with manager approval."}
+{"id": "k24", "split": "dev", "label": "consistent", "kind": "paraphrase", "a": "Unused vacation days do not roll over to the next year.", "b": "Vacation days that are not used by December 31 are forfeited."}
+{"id": "k25", "split": "dev", "label": "consistent", "kind": "different_topic", "a": "Timesheets are submitted every Friday.", "b": "Payroll is processed every Monday."}
+{"id": "k26", "split": "dev", "label": "consistent", "kind": "same_fact", "a": "Engineering staff work remotely by default.", "b": "By default, engineers work remotely and visit the office once a month."}
+{"id": "k27", "split": "dev", "label": "consistent", "kind": "complement", "a": "Personal devices are permitted on the guest network.", "b": "Personal devices are prohibited on the corporate network."}
+{"id": "k28", "split": "dev", "label": "consistent", "kind": "different_topic", "a": "The CFO signs vendor contracts above 100,000 dollars.", "b": "The CFO presents the quarterly results to the board."}
+{"id": "k29", "split": "dev", "label": "consistent", "kind": "elaboration", "a": "Parental leave is paid at full salary.", "b": "Parental leave is paid at full salary for the first 12 weeks."}
+{"id": "k30", "split": "dev", "label": "consistent", "kind": "different_subject", "a": "Performance reviews take place annually.", "b": "Pipeline reviews take place weekly."}
+{"id": "k31", "split": "dev", "label": "consistent", "kind": "same_fact", "a": "Visitors must be escorted at all times in the data center.", "b": "In the data center, visitors are escorted at all times by a staff member."}
+{"id": "k32", "split": "dev", "label": "consistent", "kind": "complement", "a": "Remote employees do not need to badge in.", "b": "On-site employees need to badge in."}
+{"id": "t01", "split": "test", "label": "contradict", "kind": "role", "a": "Software licence purchases are approved by the CTO.", "b": "Software licence purchases are approved by procurement."}
+{"id": "t02", "split": "test", "label": "contradict", "kind": "role", "a": "The VP of Sales approves discounts above the standard price list.", "b": "The CFO approves discounts above the standard price list."}
+{"id": "t03", "split": "test", "label": "contradict", "kind": "obligation", "a": "Two-factor authentication is required for the VPN.", "b": "Two-factor authentication is optional for the VPN."}
+{"id": "t04", "split": "test", "label": "contradict", "kind": "permission", "a": "Recording customer calls is allowed with verbal consent.", "b": "Recording customer calls is forbidden, even with verbal consent."}
+{"id": "t05", "split": "test", "label": "contradict", "kind": "negation", "a": "Interns are eligible for the annual bonus.", "b": "Interns are not eligible for the annual bonus."}
+{"id": "t06", "split": "test", "label": "contradict", "kind": "negation", "a": "Badges must be worn visibly inside the building.", "b": "Badges never need to be worn visibly inside the building."}
+{"id": "t07", "split": "test", "label": "contradict", "kind": "timing", "a": "The office is closed on Fridays during August.", "b": "The office is closed on Mondays during August."}
+{"id": "t08", "split": "test", "label": "contradict", "kind": "timing", "a": "Access reviews for production systems run monthly.", "b": "Access reviews for production systems run quarterly."}
+{"id": "t09", "split": "test", "label": "contradict", "kind": "timing", "a": "Managers must approve overtime before it is worked.", "b": "Managers approve overtime after it is worked."}
+{"id": "t10", "split": "test", "label": "contradict", "kind": "pay", "a": "Jury duty leave is unpaid.", "b": "Jury duty leave is paid in full."}
+{"id": "t11", "split": "test", "label": "contradict", "kind": "cabin", "a": "Rail travel between offices is booked in first class.", "b": "Rail travel between offices is booked in economy."}
+{"id": "t12", "split": "test", "label": "contradict", "kind": "mode", "a": "Customer support agents work in the office.", "b": "Customer support agents work remotely."}
+{"id": "t13", "split": "test", "label": "contradict", "kind": "figures", "a": "The company matches 401(k) contributions up to 4 percent of salary.", "b": "The company matches 401(k) contributions up to 6 percent of salary."}
+{"id": "t14", "split": "test", "label": "contradict", "kind": "reworded", "a": "Employees may work from home on any day.", "b": "Employees are expected to be in the office every day."}
+{"id": "t15", "split": "test", "label": "contradict", "kind": "reworded", "a": "Gifts from vendors may be accepted if they are worth less than 50 dollars.", "b": "Employees must decline all gifts from vendors."}
+{"id": "t16", "split": "test", "label": "contradict", "kind": "reworded", "a": "Laptops are replaced every three years.", "b": "Laptops are only replaced when they fail."}
+{"id": "t17", "split": "test", "label": "contradict", "kind": "reworded", "a": "The hiring manager makes the final hiring decision.", "b": "Final hiring decisions are made by an HR committee, not the hiring manager."}
+{"id": "t18", "split": "test", "label": "contradict", "kind": "role", "a": "Exceptions to the password policy are granted by the security team.", "b": "Exceptions to the password policy are granted by the employee's director."}
+{"id": "t19", "split": "test", "label": "consistent", "kind": "paraphrase", "a": "Two-factor authentication is required for the VPN.", "b": "You need two-factor authentication to use the VPN."}
+{"id": "t20", "split": "test", "label": "consistent", "kind": "paraphrase", "a": "Interns are not eligible for the annual bonus.", "b": "The annual bonus does not apply to interns."}
+{"id": "t21", "split": "test", "label": "consistent", "kind": "complement", "a": "Discounts below 10 percent are approved by the sales manager.", "b": "Discounts above 10 percent are approved by the VP of Sales."}
+{"id": "t22", "split": "test", "label": "consistent", "kind": "complement", "a": "The office is closed on Fridays during August.", "b": "The office is open on Fridays from September to July."}
+{"id": "t23", "split": "test", "label": "consistent", "kind": "different_subject", "a": "Customer support agents work in the office.", "b": "Software engineers work remotely."}
+{"id": "t24", "split": "test", "label": "consistent", "kind": "different_topic", "a": "Access reviews for production systems run monthly.", "b": "Backups of production systems run daily."}
+{"id": "t25", "split": "test", "label": "consistent", "kind": "elaboration", "a": "Recording customer calls is allowed with verbal consent.", "b": "Recording customer calls is allowed with verbal consent, which must be noted in the CRM."}
+{"id": "t26", "split": "test", "label": "consistent", "kind": "different_subject", "a": "Jury duty leave is paid in full.", "b": "Sabbatical leave is unpaid."}
+{"id": "t27", "split": "test", "label": "consistent", "kind": "complement", "a": "Contractors are not eligible for the annual bonus.", "b": "Full-time employees are eligible for the annual bonus."}
+{"id": "t28", "split": "test", "label": "consistent", "kind": "same_fact", "a": "Software licence purchases are approved by the CTO.", "b": "The CTO approves software licence purchases and keeps the licence register."}
+{"id": "t29", "split": "test", "label": "consistent", "kind": "different_topic", "a": "The CFO approves discounts above the standard price list.", "b": "The CFO approves the annual budget."}
+{"id": "t30", "split": "test", "label": "consistent", "kind": "paraphrase", "a": "Badges must be worn visibly inside the building.", "b": "Inside the building, everyone wears their badge where it can be seen."}
+{"id": "t31", "split": "test", "label": "consistent", "kind": "complement", "a": "Rail travel under four hours is booked in economy.", "b": "Rail travel over four hours may be booked in first class."}
+{"id": "t32", "split": "test", "label": "consistent", "kind": "elaboration", "a": "Laptops are replaced every three years.", "b": "Laptops are replaced every three years, or sooner if they fail."}
+{"id": "t33", "split": "test", "label": "consistent", "kind": "different_subject", "a": "Managers must approve overtime before it is worked.", "b": "Managers must approve holiday requests before they are booked."}
+{"id": "t34", "split": "test", "label": "consistent", "kind": "same_fact", "a": "Employees must decline all gifts from vendors.", "b": "No vendor gifts may be accepted by employees."}
+{"id": "t35", "split": "test", "label": "consistent", "kind": "complement", "a": "Weekend on-call shifts are paid.", "b": "Weekday on-call shifts are unpaid because they are part of the normal role."}
+{"id": "t36", "split": "test", "label": "consistent", "kind": "different_topic", "a": "The security team grants exceptions to the password policy.", "b": "The security team runs phishing simulations every quarter."}

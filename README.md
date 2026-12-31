@@ -83,8 +83,11 @@ live web search.
 - **Document versions and freshness.** Uploading a new version takes the old one out of the index, keeps it
   restorable and records **what changed** ("20 days" → "25 days"), shown only to people who can read both versions.
   Every source in an answer shows its version and date. A source past its review date or over a year old is flagged
-  **may be out of date**, and when two cited documents give different figures for the same rule the answer warns
-  **these sources disagree** and marks the newer one (0 false alarms over the 117 golden questions).
+  **may be out of date**, and when two cited documents disagree about the same rule the answer warns **these sources
+  disagree** and marks the newer one: different figures, swapped terms ("managers" / "directors approve",
+  "mandatory" / "optional") or a flipped negation by rule, and reworded contradictions by an **LLM judge** when an
+  LLM is configured (held-out pairs: 13 / 18 caught by the rules, 17 / 18 with a free local 7B judge, 0 false
+  alarms; none across the demo corpus).
   [docs/DOCUMENT_VERSIONS.md](docs/DOCUMENT_VERSIONS.md)
 - **Feedback review that closes the loop.** After 👎 the user says what went wrong. Admins get a review queue with
   the question, what the agent actually searched for, the answer, its sources and route, and a **Diagnose** button that
@@ -246,7 +249,7 @@ refused. Setup for your own identity provider: [docs/SSO.md](docs/SSO.md).
 make install        # venv + backend deps + frontend deps
 make dev-backend    # API on :8000 with the sample corpus (embedded Qdrant)
 make dev-frontend   # UI on :5173
-make test           # 498 tests, no network needed
+make test           # 519 tests, no network needed
 make eval           # evaluation report -> backend/eval/results/
 make bench          # prompt-injection detector on 4 public benchmarks
 ```
