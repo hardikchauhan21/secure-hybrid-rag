@@ -6,7 +6,7 @@ import json
 import logging
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile, status
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 
 from app import freshness
 from app.api.deps import client_ip, get_principal, get_services, require, session_cookie_name, sso_cookie_name
@@ -185,13 +185,40 @@ def sso_callback(request: Request, services: Services = Depends(get_services)) -
     if result.previous is not None:
         services.db.audit("sso_access_changed", user_id=user["id"], user_email=user["email"], request_id=rid,
                           details={"before": result.previous, "after": result.access.as_dict()})
-    token = services.auth.issue_token(user, source="sso")
+    token = services.auth.issue_token(user, source="sso", idp_session=result.idp_session)
     resp = _sso_redirect(services)
     resp.set_cookie(session_cookie_name(settings), token.access_token, max_age=token.expires_in, path="/",
                     secure=bool(settings.cookie_secure), httponly=True, samesite="strict")
     resp.delete_cookie(sso_cookie_name(settings), path="/", secure=bool(settings.cookie_secure), httponly=True,
                        samesite="lax")
     return resp
+
+
+@auth_router.post("/oidc/backchannel-logout")
+def sso_backchannel_logout(request: Request, logout_token: str = Form("", max_length=16384),
+                           services: Services = Depends(get_services)) -> JSONResponse:
+    """OpenID Connect Back-Channel Logout: the IdP calls this, server to server, when a session ends there."""
+    if services.sso is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Single sign-on is not configured")
+    ip = client_ip(request)
+    headers = {"Cache-Control": "no-store"}
+    if not request.app.state.sso_limiter.check(ip)[0]:
+        return JSONResponse({"error": "temporarily_unavailable"}, status_code=429, headers=headers)
+    rid = getattr(request.state, "request_id", None)
+    try:
+        if not logout_token:
+            raise SSOError("failed", "no logout_token")
+        outcome = services.sso.backchannel_logout(logout_token)
+    except SSOError as exc:
+        services.db.audit("sso_backchannel_logout_rejected", severity="warning", request_id=rid,
+                          details={"ip": ip, "reason": exc.reason[:300]})
+        return JSONResponse({"error": "invalid_request", "error_description": exc.reason[:200]}, status_code=400,
+                            headers=headers)
+    user = services.db.get_user(outcome["user_id"]) if outcome["user_id"] else None
+    services.db.audit("sso_backchannel_logout", severity="info", request_id=rid,
+                      user_id=user["id"] if user else None, user_email=user["email"] if user else None,
+                      details={"ip": ip, "ended": outcome["scope"], "idp_session": bool(outcome["sid"])})
+    return JSONResponse({}, status_code=200, headers=headers)
 
 
 # ------------------------------------------------------------------- documents

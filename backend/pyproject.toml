@@ -29,3 +29,4 @@ ignore = [
 "app/agent/prompts.py" = ["E501"]  # prompt text is kept on one line per rule
 "app/guardrails/injection.py" = ["E501"]  # regexes read better unwrapped
 "app/text.py" = ["E501"]  # stopword list
+"tests/test_sso_lifecycle.py" = ["S", "B", "E501", "F811"]  # reuses the sso fixture from test_sso

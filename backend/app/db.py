@@ -201,6 +201,27 @@ CREATE TABLE IF NOT EXISTS legal_holds (
     released_at REAL
 );
 CREATE INDEX IF NOT EXISTS idx_holds_user ON legal_holds(user_id, released_at);
+-- Back-channel logout: logout tokens already used (replay), and IdP sessions that ended. Copilot sessions started
+-- from an ended IdP session ("sid" in the session token) are refused until they expire.
+CREATE TABLE IF NOT EXISTS sso_logout_jti (
+    issuer TEXT NOT NULL,
+    jti TEXT NOT NULL,
+    expires_at REAL NOT NULL,
+    PRIMARY KEY (issuer, jti)
+);
+CREATE TABLE IF NOT EXISTS sso_revoked_sessions (
+    issuer TEXT NOT NULL,
+    sid TEXT NOT NULL,
+    expires_at REAL NOT NULL,
+    PRIMARY KEY (issuer, sid)
+);
+-- SCIM: accounts the identity provider provisions, and its id for them.
+CREATE TABLE IF NOT EXISTS scim_users (
+    user_id TEXT PRIMARY KEY,
+    external_id TEXT,
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL
+);
 -- Holds on documents: a whole department's, or one document series (every version), kept from retention.
 CREATE TABLE IF NOT EXISTS document_holds (
     id TEXT PRIMARY KEY,
@@ -464,6 +485,51 @@ class Database:
                 c.execute("UPDATE users SET email=? WHERE id=?", (email.lower(), user_id))
 
     # ----------------------------------------------------- single sign-on
+    # ------------------------------------------------------------------ back-channel logout and SCIM
+    def remember_logout_jti(self, issuer: str, jti: str, ttl: float) -> bool:
+        """False if this logout token was seen before (a replay)."""
+        now = time.time()
+        with self.connect() as c:
+            c.execute("DELETE FROM sso_logout_jti WHERE expires_at < ?", (now,))
+            cur = c.execute("INSERT OR IGNORE INTO sso_logout_jti(issuer, jti, expires_at) VALUES (?,?,?)",
+                            (issuer, jti, now + ttl))
+            return cur.rowcount == 1
+
+    def revoke_idp_session(self, issuer: str, sid: str, ttl: float) -> None:
+        now = time.time()
+        with self.connect() as c:
+            c.execute("DELETE FROM sso_revoked_sessions WHERE expires_at < ?", (now,))
+            c.execute("INSERT OR REPLACE INTO sso_revoked_sessions(issuer, sid, expires_at) VALUES (?,?,?)",
+                      (issuer, sid, now + ttl))
+
+    def idp_session_revoked(self, issuer: str, sid: str) -> bool:
+        with self.connect() as c:
+            return c.execute("SELECT 1 FROM sso_revoked_sessions WHERE issuer=? AND sid=? AND expires_at >= ?",
+                             (issuer, sid, time.time())).fetchone() is not None
+
+    def set_user_active(self, user_id: str, active: bool) -> bool:
+        """Enable or disable an account; disabling ends every session. True if it changed."""
+        with self.connect() as c:
+            cur = c.execute("UPDATE users SET is_active=?, token_version = token_version + ?"
+                            " WHERE id=? AND is_active<>?", (int(active), 0 if active else 1, user_id, int(active)))
+            return cur.rowcount == 1
+
+    def scim_link(self, user_id: str) -> dict | None:
+        with self.connect() as c:
+            row = c.execute("SELECT * FROM scim_users WHERE user_id=?", (user_id,)).fetchone()
+        return dict(row) if row else None
+
+    def scim_links(self) -> dict[str, dict]:
+        with self.connect() as c:
+            return {r["user_id"]: dict(r) for r in c.execute("SELECT * FROM scim_users")}
+
+    def put_scim_link(self, user_id: str, external_id: str | None) -> None:
+        now = time.time()
+        with self.connect() as c:
+            c.execute("INSERT INTO scim_users(user_id, external_id, created_at, updated_at) VALUES (?,?,?,?)"
+                      " ON CONFLICT(user_id) DO UPDATE SET external_id=excluded.external_id,"
+                      " updated_at=excluded.updated_at", (user_id, external_id, now, now))
+
     def get_identity(self, issuer: str, subject: str) -> dict | None:
         with self.connect() as c:
             row = c.execute("SELECT * FROM user_identities WHERE issuer=? AND subject=?",

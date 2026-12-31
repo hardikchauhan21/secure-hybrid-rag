@@ -154,7 +154,7 @@
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": false,
-      "frontchannelLogout": true,
+      "frontchannelLogout": false,
       "redirectUris": [
         "http://localhost:8080/api/auth/oidc/callback",
         "http://localhost:5173/api/auth/oidc/callback"
@@ -162,6 +162,9 @@
       "webOrigins": [],
       "attributes": {
         "pkce.code.challenge.method": "S256",
+        "backchannel.logout.url": "http://backend:8000/api/auth/oidc/backchannel-logout",
+        "backchannel.logout.session.required": "true",
+        "backchannel.logout.revoke.offline.tokens": "false",
         "post.logout.redirect.uris": "http://localhost:8080/##http://localhost:5173/"
       },
       "protocolMappers": [

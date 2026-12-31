@@ -48,6 +48,8 @@ logger = logging.getLogger(__name__)
 # Asymmetric signatures only. "none" is never accepted, and HS* would let anyone who holds the client
 # secret mint ID tokens (and invites the RS256/HS256 key-confusion attack).
 SIGNING_ALGORITHMS = ("RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "EdDSA")
+BACKCHANNEL_EVENT = "http://schemas.openid.net/event/backchannel-logout"
+LOGOUT_TOKEN_MAX_AGE = 600  # seconds: older logout tokens are refused, and their jti is remembered this long
 SSO_PASSWORD_HASH = "!sso"  # not a valid scrypt hash: accounts created by SSO can never use a password
 TRANSACTION_SECONDS = 600
 CLOCK_SKEW_SECONDS = 60
@@ -105,6 +107,7 @@ class SsoResult:
     access: SsoAccess
     previous: dict | None = None  # role/departments/clearance before this sign-in, if they changed
     events: list[dict] = field(default_factory=list)
+    idp_session: str | None = None  # the IdP's "sid": a back-channel logout for it ends this copilot session
 
 
 # ------------------------------------------------------------------ helpers
@@ -418,6 +421,44 @@ class OIDCClient:
             raise SSOError("failed", "ID token has no usable subject")
         return claims
 
+    def validate_logout_token(self, token: str) -> dict:
+        """OpenID Connect Back-Channel Logout 1.0, section 2.6: a signed JWT from the IdP, not an ID token."""
+        meta = self.metadata()
+        try:
+            header = jwt.get_unverified_header(token)
+        except jwt.PyJWTError as exc:
+            raise SSOError("failed", "malformed logout token") from exc
+        alg = header.get("alg")
+        if alg not in SIGNING_ALGORITHMS or alg not in meta.signing_algorithms:
+            raise SSOError("failed", f"logout token algorithm {str(alg)[:20]!r} is not allowed")
+        claims: dict | None = None
+        for key in self._candidate_keys(header.get("kid"), alg):
+            try:
+                claims = jwt.decode(token, key=key, algorithms=[alg], audience=self.client_id, issuer=self.issuer,
+                                    leeway=CLOCK_SKEW_SECONDS, options={"require": ["iss", "aud", "iat", "jti"]})
+                break
+            except jwt.InvalidSignatureError:
+                continue
+            except jwt.PyJWTError as exc:
+                raise SSOError("failed", f"logout token rejected: {exc}") from exc
+        if claims is None:
+            raise SSOError("failed", "logout token signature does not verify with the IdP's keys")
+        if not isinstance(claims.get("events"), dict) or not isinstance(claims["events"].get(BACKCHANNEL_EVENT), dict):
+            raise SSOError("failed", "not a logout token (no back-channel logout event)")
+        if "nonce" in claims:  # an ID token must never be accepted as a logout token
+            raise SSOError("failed", "logout token must not contain a nonce")
+        sub, sid = claims.get("sub"), claims.get("sid")
+        if not (isinstance(sub, str) and sub) and not (isinstance(sid, str) and sid):
+            raise SSOError("failed", "logout token names neither a subject nor a session")
+        if not isinstance(claims["iat"], int | float) or claims["iat"] < time.time() - LOGOUT_TOKEN_MAX_AGE:
+            raise SSOError("failed", "logout token is too old")
+        audiences = claims["aud"] if isinstance(claims["aud"], list) else [claims["aud"]]
+        if len(audiences) > 1 and claims.get("azp") not in (None, self.client_id):
+            raise SSOError("failed", "logout token was issued to another client (azp)")
+        if not isinstance(claims["jti"], str) or not 0 < len(claims["jti"]) <= 255:
+            raise SSOError("failed", "logout token has no usable jti")
+        return claims
+
     def userinfo(self, access_token: str, subject: str) -> dict | None:
         meta = self.metadata()
         if not meta.userinfo_endpoint or not access_token:
@@ -503,7 +544,32 @@ class SsoService:
         if access is None:
             self._revoke_if_known(meta.issuer, claims["sub"])
             raise SSOError("no_access", reason)
-        return self._sign_in(meta.issuer, claims["sub"], profile, access)
+        result = self._sign_in(meta.issuer, claims["sub"], profile, access)
+        sid = claims.get("sid")
+        result.idp_session = sid if isinstance(sid, str) and 0 < len(sid) <= 255 else None
+        return result
+
+    def backchannel_logout(self, logout_token: str) -> dict:
+        """The IdP ended a session: end the copilot sessions it covers.
+
+        With ``sid``, only sessions started from that IdP session end (the person stays signed in elsewhere);
+        with only ``sub``, every session of the account ends. A token is accepted once (``jti``).
+        """
+        claims = self.client.validate_logout_token(logout_token)
+        issuer = self.client.issuer
+        if not self.db.remember_logout_jti(issuer, claims["jti"], LOGOUT_TOKEN_MAX_AGE + CLOCK_SKEW_SECONDS):
+            raise SSOError("failed", "logout token replayed (jti already used)")
+        identity = self.db.get_identity(issuer, claims["sub"]) if isinstance(claims.get("sub"), str) else None
+        sid = claims.get("sid") if isinstance(claims.get("sid"), str) else None
+        if sid:
+            self.db.revoke_idp_session(issuer, sid, self.settings.access_token_minutes * 60 + CLOCK_SKEW_SECONDS)
+            scope = "session"
+        elif identity:
+            self.db.bump_token_version(identity["user_id"])
+            scope = "all_sessions"
+        else:
+            scope = "unknown_subject"  # nobody here: still a valid request, answered 200 as the spec asks
+        return {"scope": scope, "user_id": identity["user_id"] if identity else None, "sid": sid}
 
     def _revoke_if_known(self, issuer: str, subject: str) -> None:
         """Removed from every mapped group at the IdP: end the account's sessions and remove its access."""

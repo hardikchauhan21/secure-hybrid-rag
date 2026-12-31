@@ -76,7 +76,7 @@ class AuthService:
         self.db.record_login_success(user["id"])
         return user
 
-    def issue_token(self, user: dict, source: str = "password") -> TokenPair:
+    def issue_token(self, user: dict, source: str = "password", idp_session: str | None = None) -> TokenPair:
         """``source`` ("password" or "sso") is kept in the token, so logout knows to end the IdP session too."""
         now = int(time.time())
         ttl = self.settings.access_token_minutes * 60
@@ -90,6 +90,8 @@ class AuthService:
             "iss": "enterprise-rag-copilot",
             "src": source,
         }
+        if idp_session and self.settings.oidc_issuer:
+            payload["isid"] = idp_session  # the IdP's session id: a back-channel logout for it ends this one
         token = jwt.encode(payload, self.settings.jwt_secret, algorithm=self.settings.jwt_algorithm)
         return TokenPair(access_token=token, expires_in=ttl)
 
@@ -115,6 +117,9 @@ class AuthService:
             raise AuthError("Invalid token")
         if user["token_version"] != payload["ver"]:
             raise AuthError("Token revoked")
+        if payload.get("isid") and self.settings.oidc_issuer and \
+                self.db.idp_session_revoked(self.settings.oidc_issuer, str(payload["isid"])):
+            raise AuthError("Signed out at the identity provider")
         # grants are read on every request, so an approval, revocation or expiry applies to the next one
         return principal_from_user(user, self.db.active_grants(user["id"]), self.settings), payload
 

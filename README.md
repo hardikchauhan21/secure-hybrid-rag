@@ -39,9 +39,12 @@ live web search.
 - **Single sign-on with access from IdP groups.** OpenID Connect (authorization code + PKCE) with Keycloak, Okta,
   Entra ID or any compliant identity provider. **IdP groups map to departments, role and clearance**, re-applied at
   every sign-in; someone in no mapped group gets no account (fail closed). Accounts are bound to the IdP's subject,
-  never to an email address, so a reused address can't take over an account. Tested live against **Keycloak** in
-  the Docker stack on every CI run (33 checks: sign-in, what each user can read, sign-out at both ends, audit) and by
-  56 tests against a fake IdP that forges tokens, replays callbacks and mixes up issuers. [docs/SSO.md](docs/SSO.md)
+  never to an email address, so a reused address can't take over an account. **Back-channel logout** ends a
+  copilot session the moment its IdP session ends (only that device, or all of them), and **SCIM 2.0** lets the IdP
+  provision and deactivate accounts, ending open sessions at once. Tested live against **Keycloak** on every CI run
+  (50 checks: sign-in, what each user can read, sign-out at both ends, IdP-ended sessions, SCIM deactivation,
+  audit) and by 75 tests against a fake IdP that forges tokens, replays callbacks and logout tokens, and mixes up
+  issuers. [docs/SSO.md](docs/SSO.md)
 - **Temporary access requests.** Someone who gets "not found" can ask for one department, up to one classification,
   for a few days; a manager of that department (only up to their own clearance) or an admin approves. The grant is
   added to the **vector-store filter itself** as an OR clause, applies to the next question without signing in again,
@@ -231,7 +234,7 @@ open http://localhost:8080
 
 ```bash
 make up-sso         # the Docker stack plus Keycloak; then "Sign in with Keycloak" at http://localhost:8080
-make sso-test       # live check: each demo user signs in through Keycloak and gets their groups' access
+make sso-test       # live check: Keycloak sign-ins and access, IdP-ended sessions, SCIM deactivation
 ```
 
 Users `alice`, `carol`, `frank`, `ada` and `mallory` (password `demo1234`); `mallory` is in no mapped group and is
@@ -243,7 +246,7 @@ refused. Setup for your own identity provider: [docs/SSO.md](docs/SSO.md).
 make install        # venv + backend deps + frontend deps
 make dev-backend    # API on :8000 with the sample corpus (embedded Qdrant)
 make dev-frontend   # UI on :5173
-make test           # 479 tests, no network needed
+make test           # 498 tests, no network needed
 make eval           # evaluation report -> backend/eval/results/
 make bench          # prompt-injection detector on 4 public benchmarks
 ```

@@ -4,8 +4,8 @@ Employees can sign in with the company's identity provider (IdP) instead of a co
 the IdP decide what they can read.** Each mapped group grants departments, a role or a clearance, and the grants are
 applied again at every sign-in. Someone in no mapped group gets no account.
 
-**Tested live against Keycloak 26.4**, in the Docker stack (`make up-sso`, then `make sso-test`: 33 / 33 checks) and
-in Chromium. CI repeats the Docker check on every push. The flow is standard OpenID Connect, so Okta, Microsoft Entra ID and other providers should work, but
+**Tested live against Keycloak 26.4**, in the Docker stack (`make up-sso`, then `make sso-test`: 50 / 50 checks,
+including back-channel logout and SCIM deactivation) and in Chromium. CI repeats the Docker check on every push. The flow is standard OpenID Connect, so Okta, Microsoft Entra ID and other providers should work, but
 they have **not been tested**; see [other identity providers](#other-identity-providers).
 
 <img src="screenshots/sso_login.png" alt="Login page with a Sign in with Keycloak button" width="480">
@@ -160,6 +160,46 @@ sent to the IdP's `end_session_endpoint` with `client_id` and `post_logout_redir
 too and the next sign-in asks for the password again. Keycloak asks the user to confirm, because the copilot doesn't
 keep the ID token to send as `id_token_hint`.
 
+## When the IdP ends a session: back-channel logout
+
+Ending a session at the IdP (an admin signs someone out, the user signs out of another app, "sign out everywhere")
+ends the matching copilot sessions at once, without waiting for them to expire. The IdP posts a signed **logout
+token** to `/api/auth/oidc/backchannel-logout` (OpenID Connect Back-Channel Logout 1.0); register that URL at the IdP
+(in Keycloak: the client's *Backchannel logout URL*, with *session required* on, as in the demo realm).
+
+- **One session or all.** A copilot session started through SSO remembers the IdP's session id (`sid`). A logout
+  token with a `sid` ends only the copilot sessions from that IdP session (the laptop, not the phone); one with only
+  a `sub` ends every session of the account.
+- **Checked like an ID token, and more:** signature against the IdP's keys (no `none` or HMAC), `iss`, `aud`, `azp`,
+  `iat` at most 10 minutes old, `exp` if present, the back-channel logout event, `sub` or `sid`, **no `nonce`** (so an
+  ID token can never be replayed as a logout token), and a `jti` that is accepted once (replay). Refusals answer 400
+  and are audited (`sso_backchannel_logout_rejected`); logouts are audited (`sso_backchannel_logout`).
+- An unknown subject is answered 200, as the spec asks, and changes nothing.
+
+## SCIM: the IdP creates and deactivates accounts
+
+With `SCIM_TOKEN` set (a long random secret, given to the IdP as its bearer token), the IdP manages the account
+lifecycle at `/scim/v2` (SCIM 2.0, RFC 7643/7644): Okta's and Entra ID's provisioning connectors, or any other SCIM
+client. **Deactivating someone at the IdP disables the account and ends all its open sessions on the next request**,
+instead of leaving them working until they expire.
+
+| | |
+|---|---|
+| `GET /scim/v2/Users?filter=userName eq "…"` / `externalId eq "…"` | the lookups IdPs make before creating someone; paging with `startIndex`, `count` |
+| `POST /scim/v2/Users` | provision: a new account, or **link** the existing one with that email |
+| `GET`, `PUT`, `PATCH /scim/v2/Users/{id}` | read and update name, email, `externalId`, `active`; both PATCH styles: Okta's `{"op": "replace", "value": {"active": false}}` and Entra ID's `{"op": "Replace", "path": "active", "value": "False"}` |
+| `DELETE /scim/v2/Users/{id}` | deprovision: disabled, sessions ended, and no longer visible to the IdP. Data is kept: erasing it is the [privacy officer's](PRIVACY.md) decision |
+| `GET /scim/v2/ServiceProviderConfig`, `/ResourceTypes` | discovery |
+
+- **Lifecycle, not access.** SCIM decides who exists and who is active. What someone can read still comes from their
+  groups at sign-in. A provisioned account starts as employee · no departments · public and can't use a password.
+- **The IdP sees only its own accounts.** Accounts SCIM didn't provision or link are invisible to it (404), even by
+  id. It **can't take over an existing admin** (409), so a compromised or misconfigured IdP can't lock out the
+  break-glass admin; `SCIM_MANAGE_ADMINS=true` allows it.
+- Emails must be in `OIDC_ALLOWED_EMAIL_DOMAINS` when that is set, and never another account's. Bodies are limited to
+  64 KB. A wrong token answers 401 and is audited (`scim_auth_failed`); every change is audited (`scim_user_*`).
+- nginx forwards `/scim/` to the backend, so the IdP uses the same public URL as the browser.
+
 ## What is checked
 
 - **The ID token's signature** against the IdP's published keys (JWKS), with an asymmetric algorithm (RS, PS, ES or
@@ -177,9 +217,12 @@ keep the ID token to send as `id_token_hint`.
   15 s instead of each waiting out the timeout on one of the API's worker threads. Password sign-in (for example
   the break-glass admin login) and open sessions keep working.
 
-`backend/tests/test_sso.py` has 54 tests against a fake IdP with real RSA and EC keys, including forged tokens
+`backend/tests/test_sso.py` and `test_sso_lifecycle.py` have 75 tests against a fake IdP with real RSA and EC keys, including forged tokens
 (`alg: none`, HS256 signed with the public key, an attacker's key under the IdP's key ID), replayed callbacks, IdP
-mix-up, login CSRF, expired transactions, key rotation, account takeover attempts and half-finished sign-ins.
+mix-up, login CSRF, expired transactions, key rotation, account takeover attempts and half-finished sign-ins; logout
+tokens that are forged, unsigned, too old, for another client, ID tokens in disguise or replayed; and SCIM flows shaped
+like Okta's and Entra ID's, wrong tokens, unsupported filters, oversized bodies, and attempts to reach accounts the
+IdP didn't provision.
 
 ## Other identity providers
 
@@ -200,11 +243,13 @@ Not tested. These notes describe each provider's documented behaviour.
 
 ## Limitations
 
-- **Changes at the IdP apply at the next sign-in.** There is no back-channel logout and no SCIM provisioning yet. A
-  session that is already open keeps its access until the user signs out or the session expires
-  (`ACCESS_TOKEN_MINUTES`, 60 by default). Signing in again anywhere applies the new access to all of the user's
-  sessions at once, because the user is re-read from the database on every request.
+- **Group changes at the IdP apply at the next sign-in.** Ending a session or deactivating someone at the IdP applies
+  at once (back-channel logout, SCIM), but moving someone to another group doesn't: an open session keeps its access
+  until it is signed in again or expires (`ACCESS_TOKEN_MINUTES`, 60 by default). SCIM Groups aren't implemented.
+- **SCIM covers users, not groups,** and only the filters IdPs send before creating someone.
 - **OpenID Connect only, one IdP at a time.** No SAML.
 - **The IdP's sign-in page is outside the copilot's rate limits.** Brute-force protection there belongs to the IdP
   (it is on in the demo realm).
-- **Only Keycloak has been tested live.**
+- **Only Keycloak has been tested live.** Back-channel logout was tested live with Keycloak. Keycloak doesn't send
+  SCIM, so the SCIM endpoints were tested with requests shaped like Okta's and Entra ID's documented ones, and
+  live against the running stack with sessions from real Keycloak sign-ins.

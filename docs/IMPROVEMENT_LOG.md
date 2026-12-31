@@ -330,6 +330,20 @@ xTRam1 recall 0.672 → 0.831 on its held-out test split, with no new false posi
 | live check | the hold picker's long document titles widened the page past the window, and policy inputs spilled over their neighbours | grid columns and inputs may shrink; checked at 1400 px with page width = viewport |
 | live check | – | a run deleted an aged HR document; the same question went from a cited answer to "couldn't find" (no stale cache), the chain verified |
 
+## Iteration 25: the IdP can end sessions and deactivate accounts
+
+| Found by | Problem | Fix |
+|---|---|---|
+| open item | someone signed out or removed at the IdP kept a working copilot session for up to an hour | OpenID Connect Back-Channel Logout: the session token remembers the IdP's `sid`; a logout token ends that session, or every session for a `sub` |
+| threat model | a logout endpoint is a way to sign other people out | logout tokens verified like ID tokens plus the logout event, no `nonce`, at most 10 minutes old, each `jti` once; refusals audited |
+| open item | leavers stayed active until someone disabled them by hand | SCIM 2.0 Users: provision or link, update, deactivate (sessions end on the next request), reactivate, deprovision; both Okta's and Entra ID's PATCH styles |
+| threat model | a compromised IdP token could lock out every admin, or reach local accounts | the IdP sees only accounts it provisioned or linked, can't take over an existing admin (`SCIM_MANAGE_ADMINS`), never hard-deletes |
+| live test (Keycloak 26.4) | – | 50 / 50: an IdP admin ends one of carol's two sessions, that copilot session ends 44 ms later and the other stays; "sign out everywhere" ends both; SCIM deactivates frank's open Keycloak session and blocks sign-in, then reactivates |
+
+The Docker image couldn't be rebuilt in this sandbox (no access to Debian's package mirrors), so the live run used
+Keycloak in Docker and the backend on the host with the same settings; CI runs the same script against the full
+Docker stack.
+
 ## Open items (not yet addressed)
 
 
@@ -344,8 +358,8 @@ xTRam1 recall 0.672 → 0.831 on its held-out test split, with no new false posi
 - Offline refusals at scale: without the cross-encoder judge (a 1.5B LLM doesn't help), large on-topic corpora
   produce loosely related answers. Generic questions ("What is the 401(k) match?") can lose the company's passage among hundreds of similar
   public ones.
-- Single sign-on: back-channel logout and SCIM, so that removing someone at the IdP ends their open sessions at once;
-  live tests with Okta and Entra ID; SAML.
+- Single sign-on: live tests with Okta and Entra ID (SCIM and back-channel logout were tested only with Keycloak and
+  requests shaped like theirs); SCIM Groups, so group changes apply without a new sign-in; SAML.
 - Disagreements without figures ("managers approve" vs "directors approve") need an LLM judge; versions are only
   compared within a series, so a new memo doesn't supersede the old policy automatically.
 - Other languages: a larger translation model (NLLB-200) or LLM translation for the remaining Hindi misses

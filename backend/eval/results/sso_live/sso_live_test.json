@@ -1,13 +1,14 @@
 {
+  "backchannel_ms": 44,
   "app": "http://localhost:8080",
   "question": "What was total revenue in Q3 2026?",
-  "passed": 33,
-  "total": 33,
+  "passed": 50,
+  "total": 50,
   "checks": [
     {
       "check": "alice: signed in through the IdP",
       "ok": true,
-      "detail": "ok, 156 ms"
+      "detail": "ok, 1108 ms"
     },
     {
       "check": "alice: callback carried code, state and iss",
@@ -42,7 +43,7 @@
     {
       "check": "carol: signed in through the IdP",
       "ok": true,
-      "detail": "ok, 110 ms"
+      "detail": "ok, 146 ms"
     },
     {
       "check": "carol: callback carried code, state and iss",
@@ -77,7 +78,7 @@
     {
       "check": "frank: signed in through the IdP",
       "ok": true,
-      "detail": "ok, 111 ms"
+      "detail": "ok, 141 ms"
     },
     {
       "check": "frank: callback carried code, state and iss",
@@ -112,7 +113,7 @@
     {
       "check": "ada: signed in through the IdP",
       "ok": true,
-      "detail": "ok, 115 ms"
+      "detail": "ok, 158 ms"
     },
     {
       "check": "ada: callback carried code, state and iss",
@@ -155,6 +156,81 @@
       "detail": ""
     },
     {
+      "check": "IdP admin API reachable",
+      "ok": true,
+      "detail": "http://localhost:8180"
+    },
+    {
+      "check": "carol signed in on two browsers",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "IdP shows two sessions for carol",
+      "ok": true,
+      "detail": "2"
+    },
+    {
+      "check": "IdP admin ended one session",
+      "ok": true,
+      "detail": "HTTP 204"
+    },
+    {
+      "check": "that browser's copilot session ended with it",
+      "ok": true,
+      "detail": "44 ms after the IdP call"
+    },
+    {
+      "check": "the other browser stays signed in",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "IdP signed carol out everywhere",
+      "ok": true,
+      "detail": "HTTP 204"
+    },
+    {
+      "check": "every copilot session of carol ended",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "SCIM endpoint answers",
+      "ok": true,
+      "detail": "HTTP 200"
+    },
+    {
+      "check": "frank provisioned (linked) over SCIM",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "frank signs in through the IdP",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "SCIM PATCH active=false accepted",
+      "ok": true,
+      "detail": "HTTP 200"
+    },
+    {
+      "check": "frank's open session ended at once",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "frank can't sign in while deactivated",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "reactivated over SCIM, frank signs in again",
+      "ok": true,
+      "detail": ""
+    },
+    {
       "check": "audit: every SSO sign-in recorded",
       "ok": true,
       "detail": ""
@@ -162,7 +238,17 @@
     {
       "check": "audit: refusal recorded with its reason",
       "ok": true,
-      "detail": "none of the user's 1 groups is mapped: ['contractors']"
+      "detail": "the account is disabled in the copilot"
+    },
+    {
+      "check": "audit: back-channel logouts recorded",
+      "ok": true,
+      "detail": "[\"session\", \"session\", \"session\"]"
+    },
+    {
+      "check": "audit: SCIM deactivation recorded",
+      "ok": true,
+      "detail": ""
     },
     {
       "check": "admin users list marks SSO accounts",
@@ -182,7 +268,7 @@
         ],
         "idp_prompted": true
       },
-      "sign_in_ms": 156,
+      "sign_in_ms": 1108,
       "access": {
         "role": "manager",
         "departments": [
@@ -208,7 +294,7 @@
         ],
         "idp_prompted": true
       },
-      "sign_in_ms": 110,
+      "sign_in_ms": 146,
       "access": {
         "role": "employee",
         "departments": [
@@ -234,7 +320,7 @@
         ],
         "idp_prompted": true
       },
-      "sign_in_ms": 111,
+      "sign_in_ms": 141,
       "access": {
         "role": "employee",
         "departments": [
@@ -260,7 +346,7 @@
         ],
         "idp_prompted": true
       },
-      "sign_in_ms": 115,
+      "sign_in_ms": 158,
       "access": {
         "role": "admin",
         "departments": [],
@@ -284,8 +370,8 @@
         ],
         "idp_prompted": true
       },
-      "sign_in_ms": 110
+      "sign_in_ms": 179
     }
   },
-  "ts": "2026-12-31 11:50:32 UTC"
+  "ts": "2026-12-31 17:00:32 UTC"
 }

@@ -27,6 +27,7 @@ from app.api.routes_feedback import router as feedback_router
 from app.api.routes_other import admin_router, auth_router, docs_router
 from app.api.routes_privacy import me_router as privacy_me_router
 from app.api.routes_privacy import router as privacy_router
+from app.api.routes_scim import router as scim_router
 from app.api.routes_sync import router as sync_router
 from app.config import Settings, get_settings
 from app.observability.logging import configure_logging, request_id_var
@@ -177,6 +178,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
     app.include_router(privacy_router)
     app.include_router(privacy_me_router)
     app.include_router(cache_router)
+    app.include_router(scim_router)
 
     @app.get("/health", tags=["ops"])
     def health() -> dict:

@@ -94,6 +94,10 @@ class Settings(BaseSettings):
     oidc_post_login_redirect: str = "/"
     oidc_post_logout_redirect_uri: str | None = None  # defaults to the origin of oidc_redirect_uri
     oidc_allow_http: bool = False  # development only: an IdP or redirect URI without TLS
+    # SCIM 2.0 provisioning (docs/SSO.md#scim): the IdP creates, updates and deactivates accounts at /scim/v2.
+    # Unset = off. A long random secret, given to the IdP as its bearer token.
+    scim_token: str | None = Field(None, min_length=32)
+    scim_manage_admins: bool = False  # may SCIM link (and so deactivate) an existing admin account?
 
     # --- LLM ---------------------------------------------------------------
     # "local" = any keyless OpenAI-compatible server on your own hardware (Ollama, llama.cpp, vLLM, LM Studio):

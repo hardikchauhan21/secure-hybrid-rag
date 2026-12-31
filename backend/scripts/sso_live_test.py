@@ -2,7 +2,8 @@
 
 Runs the whole flow over plain HTTP (no browser needed): the copilot's /api/auth/oidc/login, the IdP's
 login form (Keycloak's), the callback; then checks each user's access, a question only some of them may
-see answered, the audit trail, and logout at the IdP. Defaults match the demo realm in deploy/keycloak:
+see answered, the audit trail, and logout at the IdP. Then the account lifecycle: the IdP's admin ends one
+session and then all of them (back-channel logout), and SCIM deactivates and reactivates a signed-in user. Defaults match the demo realm in deploy/keycloak:
 
     docker compose -f docker-compose.yml -f docker-compose.sso.yml up -d --build
     python scripts/sso_live_test.py --app http://localhost:8080          # or: make sso-test
@@ -126,6 +127,83 @@ def check(results: list, name: str, ok: bool, detail: str = "") -> bool:
     return bool(ok)
 
 
+def keycloak_admin(args) -> httpx.Client | None:
+    """An admin client for the IdP's REST API (the demo realm's master admin)."""
+    kc = httpx.Client(base_url=args.idp_admin.rstrip("/"), timeout=args.timeout)
+    r = kc.post("/realms/master/protocol/openid-connect/token",
+                data={"grant_type": "password", "client_id": "admin-cli", "username": args.idp_admin_user,
+                      "password": args.idp_admin_password})
+    if r.status_code != 200:
+        return None
+    kc.headers["Authorization"] = f"Bearer {r.json()['access_token']}"
+    return kc
+
+
+def signed_in(b: Browser) -> bool:
+    return bool(b.http.get(f"{b.app}/api/auth/session").json()["authenticated"])
+
+
+def lifecycle(args, results: list, report: dict) -> None:
+    """Back-channel logout from the real IdP, and SCIM deactivation of a real IdP-signed session."""
+    print("\nback-channel logout (the IdP ends sessions server to server):")
+    kc = keycloak_admin(args)
+    if not check(results, "IdP admin API reachable", kc is not None, args.idp_admin):
+        return
+    laptop, phone = Browser(args.app, args.timeout), Browser(args.app, args.timeout)
+    ok = laptop.sign_in("carol", args.password).get("error") is None
+    ok = ok and phone.sign_in("carol", args.password).get("error") is None
+    if not check(results, "carol signed in on two browsers", ok and signed_in(laptop) and signed_in(phone)):
+        return
+    realm = f"/admin/realms/{args.realm}"
+    carol = kc.get(f"{realm}/users", params={"username": "carol", "exact": "true"}).json()[0]["id"]
+    sessions = sorted(kc.get(f"{realm}/users/{carol}/sessions").json(), key=lambda s: s["start"])
+    check(results, "IdP shows two sessions for carol", len(sessions) == 2, str(len(sessions)))
+    started = time.perf_counter()
+    r = kc.delete(f"{realm}/sessions/{sessions[0]['id']}")  # an admin ends the laptop's session at the IdP
+    check(results, "IdP admin ended one session", r.status_code == 204, f"HTTP {r.status_code}")
+    laptop_out = not signed_in(laptop)
+    ms = round((time.perf_counter() - started) * 1000)
+    check(results, "that browser's copilot session ended with it", laptop_out, f"{ms} ms after the IdP call")
+    check(results, "the other browser stays signed in", signed_in(phone))
+    r = kc.post(f"{realm}/users/{carol}/logout")  # "sign out everywhere"
+    check(results, "IdP signed carol out everywhere", r.status_code == 204, f"HTTP {r.status_code}")
+    check(results, "every copilot session of carol ended", not signed_in(phone))
+    report["backchannel_ms"] = ms
+
+    print("\nSCIM deprovisioning (the IdP deactivates an account):")
+    scim = httpx.Client(base_url=args.app.rstrip("/") + "/scim/v2", timeout=args.timeout,
+                        headers={"Authorization": f"Bearer {args.scim_token}"})
+    r = scim.get("/ServiceProviderConfig")
+    if not check(results, "SCIM endpoint answers", r.status_code == 200, f"HTTP {r.status_code}"):
+        return
+    r = scim.get("/Users", params={"filter": 'userName eq "frank@helix.example"'})
+    found = r.json().get("Resources", []) if r.status_code == 200 else []
+    if found:
+        frank = found[0]["id"]
+    else:
+        r = scim.post("/Users", json={"schemas": ["urn:ietf:params:scim:schemas:core:2.0:User"],
+                                      "userName": "frank@helix.example", "active": True, "externalId": "kc-frank"})
+        frank = r.json().get("id") if r.status_code == 201 else None
+    if not check(results, "frank provisioned (linked) over SCIM", bool(frank)):
+        return
+    scim.patch(f"/Users/{frank}", json={"Operations": [{"op": "replace", "path": "active", "value": True}]})
+    b = Browser(args.app, args.timeout)
+    check(results, "frank signs in through the IdP", b.sign_in("frank", args.password).get("error") is None
+          and signed_in(b))
+    r = scim.patch(f"/Users/{frank}", json={"schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+                                            "Operations": [{"op": "Replace", "path": "active", "value": "False"}]})
+    check(results, "SCIM PATCH active=false accepted", r.status_code == 200 and r.json().get("active") is False,
+          f"HTTP {r.status_code}")
+    check(results, "frank's open session ended at once", not signed_in(b))
+    again = Browser(args.app, args.timeout)
+    check(results, "frank can't sign in while deactivated", again.sign_in("frank", args.password).get("error")
+          == "disabled")
+    r = scim.patch(f"/Users/{frank}", json={"Operations": [{"op": "replace", "value": {"active": True}}]})
+    back = Browser(args.app, args.timeout)
+    check(results, "reactivated over SCIM, frank signs in again", r.status_code == 200 and
+          back.sign_in("frank", args.password).get("error") is None and signed_in(back))
+
+
 def run(args) -> dict:
     results: list[dict] = []
     users: dict[str, dict] = {}
@@ -174,13 +252,18 @@ def run(args) -> dict:
         check(results, f"{user}: next sign-in asks for the password again", r.status_code == 200 and
               "kc-form-login" in r.text, f"answered {r.status_code}")
 
+    extra: dict = {}
+    if not args.skip_lifecycle:
+        lifecycle(args, results, extra)
+
     print("\naudit trail (as the admin, with a password):")
     admin = httpx.Client(timeout=args.timeout)
     r = admin.post(f"{args.app}/api/auth/login", json={"email": "admin@helix.example", "password": args.password})
     if r.status_code == 200:
         h = {"Authorization": f"Bearer {r.json()['access_token']}"}
         events = {}
-        for kind in ("sso_login", "sso_login_failed", "sso_access_changed"):
+        for kind in ("sso_login", "sso_login_failed", "sso_access_changed", "sso_backchannel_logout",
+                     "scim_user_deactivated"):
             events[kind] = admin.get(f"{args.app}/api/admin/audit", params={"event_type": kind, "limit": 500},
                                      headers=h).json()
         logins = {e["user_email"] for e in events["sso_login"]}
@@ -189,6 +272,12 @@ def run(args) -> dict:
         reasons = [e["details"].get("reason", "") for e in events["sso_login_failed"]]
         check(results, "audit: refusal recorded with its reason",
               any("contractors" in r for r in reasons), reasons[0][:90] if reasons else "none")
+        if not args.skip_lifecycle:
+            ended = [e for e in events["sso_backchannel_logout"] if e["user_email"] == "carol@helix.example"]
+            check(results, "audit: back-channel logouts recorded", {e["details"].get("ended") for e in ended}
+                  >= {"session"}, json.dumps([e["details"].get("ended") for e in ended][:4]))
+            check(results, "audit: SCIM deactivation recorded", any(
+                e["user_email"] == "frank@helix.example" for e in events["scim_user_deactivated"]))
         listing = {u["email"]: u for u in admin.get(f"{args.app}/api/admin/users", headers=h).json()}
         check(results, "admin users list marks SSO accounts", listing.get("frank@helix.example", {}).get("sso") is True,
               json.dumps(listing.get("frank@helix.example", {}).get("sso_groups")))
@@ -197,7 +286,7 @@ def run(args) -> dict:
 
     passed = sum(r["ok"] for r in results)
     print(f"\n{passed}/{len(results)} checks passed")
-    return {"app": args.app, "question": QUESTION, "passed": passed, "total": len(results), "checks": results,
+    return {**extra, "app": args.app, "question": QUESTION, "passed": passed, "total": len(results), "checks": results,
             "users": users, "ts": time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime())}
 
 
@@ -231,6 +320,13 @@ def main() -> int:
     ap.add_argument("--timeout", type=float, default=60.0)
     ap.add_argument("--idp", default="Keycloak", help="name for the report")
     ap.add_argument("--out", type=Path, default=None, help="write sso_live_test.{json,md} here")
+    ap.add_argument("--idp-admin", default="http://localhost:8180", help="Keycloak, for its admin REST API")
+    ap.add_argument("--idp-admin-user", default="admin")
+    ap.add_argument("--idp-admin-password", default="admin")
+    ap.add_argument("--realm", default="helix")
+    ap.add_argument("--scim-token", default="helix-demo-scim-token-0123456789abcdef",
+                    help="SCIM_TOKEN of the stack (docker-compose.sso.yml's demo value)")
+    ap.add_argument("--skip-lifecycle", action="store_true", help="skip back-channel logout and SCIM checks")
     args = ap.parse_args()
     report = run(args)
     if args.out:

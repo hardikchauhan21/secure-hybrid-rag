@@ -53,6 +53,12 @@ can't grant access to anything.
     no mapped group gets no account, and an existing account loses its access and sessions (fail closed).
   - IdP error text is never shown to the user, only fixed messages; the details go to the audit log.
     `PASSWORD_LOGIN=admins_only` keeps a break-glass admin login when the IdP is down.
+  - **Back-channel logout:** a session ended at the IdP ends the copilot session started from it (by `sid`) or all
+    of the account's sessions (by `sub`). Logout tokens are verified like ID tokens, must carry the logout event and
+    no `nonce` (an ID token can't be replayed as one), may be at most 10 minutes old, and each `jti` works once.
+  - **SCIM** (`SCIM_TOKEN`, constant-time bearer check): deactivation disables the account and ends its sessions on
+    the next request. The IdP sees and changes only accounts it provisioned or linked, can't take over an existing
+    admin (break-glass), and never hard-deletes.
 
 ### 2. Authorization: RBAC + ABAC
 - `Principal = (role, departments, clearance)`. A document has `(department, classification)`.

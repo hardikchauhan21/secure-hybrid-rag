@@ -1,14 +1,14 @@
 # Live single sign-on test (Keycloak)
 
-33 of 33 checks passed, 2026-12-31 11:50:32 UTC.
+50 of 50 checks passed, 2026-12-31 17:00:32 UTC.
 
 | user | result | role · departments · clearance | sign-in | Q3 revenue answer |
 |---|---|---|---|---|
-| alice | signed in | manager · finance · confidential | 156 ms | Here is what I found in the sources available to you: - Helix Dynamics … |
-| carol | signed in | employee · engineering · internal | 110 ms | I couldn't find information about that in the documents you have access to. … |
-| frank | signed in | employee · legal · confidential | 111 ms | I couldn't find information about that in the documents you have access to. … |
-| ada | signed in | admin · all (admin) · restricted | 115 ms | Here is what I found in the sources available to you: - Helix Dynamics … |
-| mallory | no_access | – | 110 ms | – |
+| alice | signed in | manager · finance · confidential | 1108 ms | Here is what I found in the sources available to you: - Helix Dynamics … |
+| carol | signed in | employee · engineering · internal | 146 ms | I couldn't find information about that in the documents you have access to. … |
+| frank | signed in | employee · legal · confidential | 141 ms | I couldn't find information about that in the documents you have access to. … |
+| ada | signed in | admin · all (admin) · restricted | 158 ms | Here is what I found in the sources available to you: - Helix Dynamics … |
+| mallory | no_access | – | 179 ms | – |
 
 | check | result |
 |---|---|
@@ -42,6 +42,23 @@
 | ada: next sign-in asks for the password again | pass |
 | mallory: refused with no_access | pass |
 | mallory: no session | pass |
+| IdP admin API reachable | pass |
+| carol signed in on two browsers | pass |
+| IdP shows two sessions for carol | pass |
+| IdP admin ended one session | pass |
+| that browser's copilot session ended with it | pass |
+| the other browser stays signed in | pass |
+| IdP signed carol out everywhere | pass |
+| every copilot session of carol ended | pass |
+| SCIM endpoint answers | pass |
+| frank provisioned (linked) over SCIM | pass |
+| frank signs in through the IdP | pass |
+| SCIM PATCH active=false accepted | pass |
+| frank's open session ended at once | pass |
+| frank can't sign in while deactivated | pass |
+| reactivated over SCIM, frank signs in again | pass |
 | audit: every SSO sign-in recorded | pass |
 | audit: refusal recorded with its reason | pass |
+| audit: back-channel logouts recorded | pass |
+| audit: SCIM deactivation recorded | pass |
 | admin users list marks SSO accounts | pass |

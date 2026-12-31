@@ -36,6 +36,7 @@ services:
       OIDC_ALLOW_HTTP: "true"  # demo only: Keycloak without TLS
       OIDC_LINK_BY_EMAIL: "true"  # the demo users also exist with passwords; their IdP emails are verified
       OIDC_ALLOWED_EMAIL_DOMAINS: '["helix.example"]'
+      SCIM_TOKEN: helix-demo-scim-token-0123456789abcdef  # demo only: the IdP's SCIM bearer token
       OIDC_GROUP_MAPPING: '{"finance": {"departments": ["finance"]}, "hr": {"departments": ["hr"]}, "engineering": {"departments": ["engineering"]}, "sales": {"departments": ["sales"]}, "legal": {"departments": ["legal"]}, "managers": {"role": "manager"}, "clearance-confidential": {"clearance": "confidential"}, "clearance-restricted": {"clearance": "restricted"}, "copilot-admins": {"role": "admin", "clearance": "restricted"}}'
     depends_on:
       keycloak: {condition: service_healthy}
