@@ -14,6 +14,7 @@ Exit code 0 only if every check passes. Reports: --out (JSON and Markdown).
 from __future__ import annotations
 
 import argparse
+import base64
 import html
 import json
 import re
@@ -143,6 +144,21 @@ def signed_in(b: Browser) -> bool:
     return bool(b.http.get(f"{b.app}/api/auth/session").json()["authenticated"])
 
 
+def idp_session_of(b: Browser) -> str | None:
+    """The IdP session a browser's copilot session came from (the ``isid`` claim of its session cookie)."""
+    for cookie in b.http.cookies.jar:
+        parts = (cookie.value or "").split(".")
+        if len(parts) != 3:
+            continue
+        try:
+            claims = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
+        except ValueError:
+            continue
+        if isinstance(claims, dict) and claims.get("isid"):
+            return str(claims["isid"])
+    return None
+
+
 def lifecycle(args, results: list, report: dict) -> None:
     """Back-channel logout from the real IdP, and SCIM deactivation of a real IdP-signed session."""
     print("\nback-channel logout (the IdP ends sessions server to server):")
@@ -156,10 +172,15 @@ def lifecycle(args, results: list, report: dict) -> None:
         return
     realm = f"/admin/realms/{args.realm}"
     carol = kc.get(f"{realm}/users", params={"username": "carol", "exact": "true"}).json()[0]["id"]
-    sessions = sorted(kc.get(f"{realm}/users/{carol}/sessions").json(), key=lambda s: s["start"])
+    sessions = [s["id"] for s in kc.get(f"{realm}/users/{carol}/sessions").json()]
     check(results, "IdP shows two sessions for carol", len(sessions) == 2, str(len(sessions)))
+    # Which IdP session is the laptop's: from its own session token, not the start time (both start in one second)
+    laptop_sid = idp_session_of(laptop)
+    if not check(results, "the laptop's session names its IdP session", laptop_sid in sessions,
+                 str(laptop_sid)[:8]):
+        return
     started = time.perf_counter()
-    r = kc.delete(f"{realm}/sessions/{sessions[0]['id']}")  # an admin ends the laptop's session at the IdP
+    r = kc.delete(f"{realm}/sessions/{laptop_sid}")  # an admin ends the laptop's session at the IdP
     check(results, "IdP admin ended one session", r.status_code == 204, f"HTTP {r.status_code}")
     laptop_out = not signed_in(laptop)
     ms = round((time.perf_counter() - started) * 1000)

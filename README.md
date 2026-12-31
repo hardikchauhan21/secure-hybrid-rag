@@ -42,7 +42,7 @@ live web search.
   never to an email address, so a reused address can't take over an account. **Back-channel logout** ends a
   copilot session the moment its IdP session ends (only that device, or all of them), and **SCIM 2.0** lets the IdP
   provision and deactivate accounts, ending open sessions at once. Tested live against **Keycloak** on every CI run
-  (50 checks: sign-in, what each user can read, sign-out at both ends, IdP-ended sessions, SCIM deactivation,
+  (51 checks: sign-in, what each user can read, sign-out at both ends, IdP-ended sessions, SCIM deactivation,
   audit) and by 75 tests against a fake IdP that forges tokens, replays callbacks and logout tokens, and mixes up
   issuers. [docs/SSO.md](docs/SSO.md)
 - **Temporary access requests.** Someone who gets "not found" can ask for one department, up to one classification,

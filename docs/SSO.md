@@ -4,7 +4,7 @@ Employees can sign in with the company's identity provider (IdP) instead of a co
 the IdP decide what they can read.** Each mapped group grants departments, a role or a clearance, and the grants are
 applied again at every sign-in. Someone in no mapped group gets no account.
 
-**Tested live against Keycloak 26.4**, in the Docker stack (`make up-sso`, then `make sso-test`: 50 / 50 checks,
+**Tested live against Keycloak 26.4**, in the Docker stack (`make up-sso`, then `make sso-test`: 51 / 51 checks,
 including back-channel logout and SCIM deactivation) and in Chromium. CI repeats the Docker check on every push. The flow is standard OpenID Connect, so Okta, Microsoft Entra ID and other providers should work, but
 they have **not been tested**; see [other identity providers](#other-identity-providers).
 

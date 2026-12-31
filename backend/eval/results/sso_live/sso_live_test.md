@@ -1,14 +1,14 @@
 # Live single sign-on test (Keycloak)
 
-50 of 50 checks passed, 2026-12-31 17:00:32 UTC.
+51 of 51 checks passed, 2026-12-31 17:28:54 UTC.
 
 | user | result | role · departments · clearance | sign-in | Q3 revenue answer |
 |---|---|---|---|---|
-| alice | signed in | manager · finance · confidential | 1108 ms | Here is what I found in the sources available to you: - Helix Dynamics … |
-| carol | signed in | employee · engineering · internal | 146 ms | I couldn't find information about that in the documents you have access to. … |
-| frank | signed in | employee · legal · confidential | 141 ms | I couldn't find information about that in the documents you have access to. … |
-| ada | signed in | admin · all (admin) · restricted | 158 ms | Here is what I found in the sources available to you: - Helix Dynamics … |
-| mallory | no_access | – | 179 ms | – |
+| alice | signed in | manager · finance · confidential | 152 ms | Here is what I found in the sources available to you: - Helix Dynamics … |
+| carol | signed in | employee · engineering · internal | 159 ms | I couldn't find information about that in the documents you have access to. … |
+| frank | signed in | employee · legal · confidential | 138 ms | I couldn't find information about that in the documents you have access to. … |
+| ada | signed in | admin · all (admin) · restricted | 177 ms | Here is what I found in the sources available to you: - Helix Dynamics … |
+| mallory | no_access | – | 127 ms | – |
 
 | check | result |
 |---|---|
@@ -45,6 +45,7 @@
 | IdP admin API reachable | pass |
 | carol signed in on two browsers | pass |
 | IdP shows two sessions for carol | pass |
+| the laptop's session names its IdP session | pass |
 | IdP admin ended one session | pass |
 | that browser's copilot session ended with it | pass |
 | the other browser stays signed in | pass |

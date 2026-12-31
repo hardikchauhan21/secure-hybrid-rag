@@ -338,7 +338,7 @@ xTRam1 recall 0.672 → 0.831 on its held-out test split, with no new false posi
 | threat model | a logout endpoint is a way to sign other people out | logout tokens verified like ID tokens plus the logout event, no `nonce`, at most 10 minutes old, each `jti` once; refusals audited |
 | open item | leavers stayed active until someone disabled them by hand | SCIM 2.0 Users: provision or link, update, deactivate (sessions end on the next request), reactivate, deprovision; both Okta's and Entra ID's PATCH styles |
 | threat model | a compromised IdP token could lock out every admin, or reach local accounts | the IdP sees only accounts it provisioned or linked, can't take over an existing admin (`SCIM_MANAGE_ADMINS`), never hard-deletes |
-| live test (Keycloak 26.4) | – | 50 / 50: an IdP admin ends one of carol's two sessions, that copilot session ends 44 ms later and the other stays; "sign out everywhere" ends both; SCIM deactivates frank's open Keycloak session and blocks sign-in, then reactivates |
+| live test (Keycloak 26.4) | – | 51 / 51: an IdP admin ends one of carol's two sessions, that copilot session ends 44 ms later and the other stays; "sign out everywhere" ends both; SCIM deactivates frank's open Keycloak session and blocks sign-in, then reactivates |
 
 The Docker image couldn't be rebuilt in this sandbox (no access to Debian's package mirrors), so the live run used
 Keycloak in Docker and the backend on the host with the same settings; CI runs the same script against the full
