@@ -101,6 +101,8 @@ class Settings(BaseSettings):
     # SCIM 2.0 provisioning (docs/SSO.md#scim): the IdP creates, updates and deactivates accounts at /scim/v2.
     # Unset = off. A long random secret, given to the IdP as its bearer token.
     scim_token: str | None = Field(None, min_length=32)
+    # SCIM Groups set access: membership maps through OIDC_GROUP_MAPPING at once, not at the next sign-in
+    scim_group_access: bool = False
     scim_manage_admins: bool = False  # may SCIM link (and so deactivate) an existing admin account?
 
     # --- LLM ---------------------------------------------------------------
@@ -223,6 +225,15 @@ class Settings(BaseSettings):
     sso_rate_limit_per_minute: int = 300
     redis_url: str | None = None  # e.g. redis://redis:6379/0 -> limits shared by all replicas
 
+    # --- audit anchors: the chain head written to an S3 bucket with Object Lock (write once) ------------
+    audit_anchor_bucket: str | None = None  # the bucket must have Object Lock enabled
+    audit_anchor_prefix: str = "audit-anchors/"
+    audit_anchor_endpoint_url: str | None = None  # MinIO and other S3-compatible stores
+    audit_anchor_region: str | None = None
+    audit_anchor_interval_minutes: int = Field(60, ge=1, le=7 * 24 * 60)
+    audit_anchor_retention_days: int = Field(2555, ge=1, le=36500)  # 7 years
+    audit_anchor_mode: Literal["COMPLIANCE", "GOVERNANCE"] = "COMPLIANCE"
+
     # --- observability -----------------------------------------------------
     langsmith_tracing: bool = False
 
@@ -264,6 +275,8 @@ class Settings(BaseSettings):
         return bool(self.oidc_issuer)
 
     def _validate_sso(self) -> None:
+        if self.scim_group_access and not (self.scim_token and self.oidc_group_mapping):
+            raise ValueError("SCIM_GROUP_ACCESS needs SCIM_TOKEN and OIDC_GROUP_MAPPING")
         if not self.oidc_issuer:
             if self.password_login != "enabled":
                 raise ValueError("PASSWORD_LOGIN=disabled/admins_only needs single sign-on (OIDC_ISSUER)")

@@ -411,6 +411,15 @@ on either, jackhhao / Lakera unchanged, and the same 2 enterprise false positive
 | live check, two servers | both created the Qdrant collection at once and the second crashed | an "already exists" collection is checked and used |
 | live check | token from A on B, conversation from B on A, upload on A answered on B, version on B, restore on A from the shared file, sign-out on A revokes on B, 60 concurrent chats: audit verifies on both | – |
 
+## Iteration 33: audit anchors in write-once storage, SCIM Groups
+
+| Found by | Problem | Fix |
+|---|---|---|
+| open item | someone with the database *and* the server secret could rewrite the audit log, re-compute the chain, and it would still verify | `AUDIT_ANCHOR_BUCKET`: the chain head goes hourly (one server at a time, under a lease) to an S3 bucket with Object Lock in compliance mode; `GET /api/admin/audit/anchors` and a dashboard card compare. A test re-forges the chain with the key: the chain check passes, the anchors catch it |
+| design review | an anchor without a lock retention proves nothing; anchors of pruned rows must not read as tampering | unlocked anchors count as invalid; rows removed by audit retention count as "pruned", and the pruning anchor is still compared |
+| open item | moving someone to another group at the IdP applied only at their next sign-in | SCIM `/Groups` (create, PUT, PATCH in Okta's and Entra ID's styles, delete). With `SCIM_GROUP_ACCESS`, membership maps through the same `OIDC_GROUP_MAPPING` at once; out of the last mapped group, sessions end |
+| design review | a group push must not reach accounts the IdP doesn't own | members must be accounts SCIM provisioned or linked (so not the break-glass admin); renames and deletes recompute every member; each change is audited before and after |
+
 ## Open items (not yet addressed)
 
 
@@ -428,7 +437,7 @@ on either, jackhhao / Lakera unchanged, and the same 2 enterprise false positive
   produce loosely related answers. Generic questions ("What is the 401(k) match?") can lose the company's passage among hundreds of similar
   public ones.
 - Single sign-on: live tests with Okta and Entra ID (SCIM and back-channel logout were tested only with Keycloak and
-  requests shaped like theirs); SCIM Groups, so group changes apply without a new sign-in; SAML.
+  requests shaped like theirs); SAML.
 - Sources that disagree: the judge was measured only with a local 7B model, on 104 self-written pairs; it misses
   some contradictions it calls unrelated ("pets welcome" / "animals other than service dogs may not enter").
 - Other languages: a larger translation model (NLLB-200) or LLM translation for the remaining Hindi misses
@@ -440,4 +449,5 @@ on either, jackhhao / Lakera unchanged, and the same 2 enterprise false positive
   replaced by redacted text.
 - Document sync: SharePoint, Google Drive and Confluence connectors (OAuth per tenant), and inheriting each file's own
   sharing permissions instead of path rules.
-- Anchoring the audit chain in an external write-once store; a SQLite → PostgreSQL migration script.
+- A SQLite → PostgreSQL migration script. Audit anchors were tested against moto's simulation of S3 Object Lock,
+  not a live Object Lock store.

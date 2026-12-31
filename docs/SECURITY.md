@@ -137,6 +137,18 @@ block, quarantine, upload, deletion, feedback review and feedback diagnosis is w
 in the UI. Audit rows are **hash-chained**: `row_hash = HMAC-SHA256(key, prev_hash ‖ row)`, where the key is derived
 from the server secret and never stored in the database. `GET /api/admin/audit/verify` (and a dashboard card)
 reports the first row that was edited, deleted or reordered. Prometheus counters track blocks, quarantines, redactions and routes. JSON logs carry request IDs.
+
+<a id="audit-anchors"></a>**Audit anchors in write-once storage.** The chain stops anyone with database access, but someone who has the
+database *and* the server secret could rewrite history and re-compute every hash, and the chain would still
+verify. With `AUDIT_ANCHOR_BUCKET` set, the newest row's id and hash are written every hour (one server at a time)
+to an S3 bucket with **Object Lock in compliance mode**: nobody, the bucket's owner included, can change or delete
+an anchor for 7 years (`AUDIT_ANCHOR_RETENTION_DAYS`). `GET /api/admin/audit/anchors` compares every anchor with
+the log. A re-forged chain shows up as **mismatched**, rows deleted outside retention as **missing**, and rows
+removed by audit retention as **pruned** (expected). An anchor without a lock retention counts as invalid, because
+it proves nothing. Works with AWS S3 and S3-compatible stores that implement Object Lock. Tested
+(`tests/test_audit_anchor.py`) against moto's simulation of S3 Object Lock, including a re-forged chain that
+passes the chain check and fails the anchors, and a delete of a locked anchor that is refused. It has not been run
+against a live Object Lock store.
 Security headers are set on the API, and nginx enforces a strict CSP.
 
 ### 9. Temporary access grants

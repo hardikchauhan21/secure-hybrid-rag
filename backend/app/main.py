@@ -50,6 +50,23 @@ def _retention_due(services: Services) -> dict | None:
         services.db.release_lease("retention")
 
 
+def _anchor_due(services: Services) -> dict | None:
+    """Write the audit chain head to write-once storage when it is due; one server at a time."""
+    anchors = services.anchors
+    if anchors is None or not anchors.due(services.settings.audit_anchor_interval_minutes):
+        return None
+    if not services.db.try_lease("audit-anchor", 300):
+        return None
+    try:
+        written = anchors.publish()
+    finally:
+        services.db.release_lease("audit-anchor")
+    if written:
+        services.db.audit(event_type="audit_anchor_written", details={"through_id": written["through_id"],
+                                                                     "key": written["key"]})
+    return written
+
+
 async def _maintenance(services: Services) -> None:
     """Background jobs: due document-sync sources, the daily retention run and expired cached answers.
 
@@ -71,6 +88,11 @@ async def _maintenance(services: Services) -> None:
                     logger.info("retention run: %s", result["counts"])
             except Exception:
                 logger.exception("retention run failed")
+        if services.anchors is not None:
+            try:
+                await asyncio.to_thread(_anchor_due, services)
+            except Exception:
+                logger.exception("audit anchor failed")
         if services.cache is not None:
             try:  # expired entries hold questions people asked: don't keep them past their time
                 await asyncio.to_thread(services.cache.purge)
@@ -109,7 +131,8 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
                     logger.info("seeded sample corpus: %s", ingest_manifest(svc, DEFAULT_OUT))
         INDEXED_CHUNKS.set(svc.store.count())
         scheduler = (asyncio.create_task(_maintenance(svc))
-                     if settings.sync_scheduler or settings.retention_scheduler or svc.cache else None)
+                     if settings.sync_scheduler or settings.retention_scheduler or svc.cache or svc.anchors
+                     else None)
         yield
         if scheduler:
             scheduler.cancel()

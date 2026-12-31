@@ -382,6 +382,19 @@ export interface Stats {
   documents: number;
 }
 
+export interface AuditAnchors {
+  configured: boolean;
+  bucket?: string;
+  valid?: boolean;
+  anchors?: number;
+  matched?: number;
+  pruned?: number;
+  mismatched?: { key: string; row_id: number }[];
+  missing?: { key: string; row_id: number }[];
+  unlocked?: string[];
+  latest?: { through_id: number; anchored_at: string } | null;
+}
+
 export interface AuditChain {
   valid: boolean;
   checked: number;
@@ -749,6 +762,7 @@ export const api = {
   stats: () => request<Stats>("/api/admin/stats"),
   users: () => request<AdminUser[]>("/api/admin/users"),
   verifyAudit: () => request<AuditChain>("/api/admin/audit/verify"),
+  auditAnchors: () => request<AuditAnchors>("/api/admin/audit/anchors"),
 };
 
 export interface StreamHandlers {

@@ -41,7 +41,8 @@ live web search.
   every sign-in; someone in no mapped group gets no account (fail closed). Accounts are bound to the IdP's subject,
   never to an email address, so a reused address can't take over an account. **Back-channel logout** ends a
   copilot session the moment its IdP session ends (only that device, or all of them), and **SCIM 2.0** lets the IdP
-  provision and deactivate accounts, ending open sessions at once. Tested live against **Keycloak** on every CI run
+  provision and deactivate accounts, ending open sessions at once. With SCIM Groups, moving someone between groups
+  at the IdP changes what they can read on their next request. Tested live against **Keycloak** on every CI run
   (51 checks: sign-in, what each user can read, sign-out at both ends, IdP-ended sessions, SCIM deactivation,
   audit) and by 75 tests against a fake IdP that forges tokens, replays callbacks and logout tokens, and mixes up
   issuers. [docs/SSO.md](docs/SSO.md)

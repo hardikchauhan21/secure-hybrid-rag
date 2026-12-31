@@ -222,6 +222,19 @@ CREATE TABLE IF NOT EXISTS scim_users (
     created_at REAL NOT NULL,
     updated_at REAL NOT NULL
 );
+-- SCIM Groups pushed by the IdP; their names map to access through OIDC_GROUP_MAPPING (SCIM_GROUP_ACCESS).
+CREATE TABLE IF NOT EXISTS scim_groups (
+    id TEXT PRIMARY KEY,
+    display_name TEXT NOT NULL UNIQUE,
+    external_id TEXT,
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS scim_group_members (
+    group_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    PRIMARY KEY (group_id, user_id)
+);
 -- Holds on documents: a whole department's, or one document series (every version), kept from retention.
 CREATE TABLE IF NOT EXISTS document_holds (
     id TEXT PRIMARY KEY,
@@ -587,6 +600,81 @@ class Database:
             c.execute("INSERT INTO scim_users(user_id, external_id, created_at, updated_at) VALUES (?,?,?,?)"
                       " ON CONFLICT(user_id) DO UPDATE SET external_id=excluded.external_id,"
                       " updated_at=excluded.updated_at", (user_id, external_id, now, now))
+
+    # SCIM groups
+    def scim_groups(self) -> list[dict]:
+        with self.connect() as c:
+            return [dict(r) for r in c.execute("SELECT * FROM scim_groups ORDER BY display_name")]
+
+    def scim_group(self, group_id: str) -> dict | None:
+        with self.connect() as c:
+            row = c.execute("SELECT * FROM scim_groups WHERE id=?", (group_id,)).fetchone()
+        return dict(row) if row else None
+
+    def scim_group_by_name(self, name: str) -> dict | None:
+        with self.connect() as c:
+            row = c.execute("SELECT * FROM scim_groups WHERE display_name=?", (name,)).fetchone()
+        return dict(row) if row else None
+
+    def create_scim_group(self, name: str, external_id: str | None) -> str:
+        gid, now = str(uuid.uuid4()), time.time()
+        with self.connect() as c:
+            c.execute("INSERT INTO scim_groups(id, display_name, external_id, created_at, updated_at)"
+                      " VALUES (?,?,?,?,?)", (gid, name, external_id, now, now))
+        return gid
+
+    def update_scim_group(self, group_id: str, *, name: str | None = None, external_id: str | None = None,
+                          set_external_id: bool = False) -> None:
+        with self.connect() as c:
+            if name:
+                c.execute("UPDATE scim_groups SET display_name=? WHERE id=?", (name, group_id))
+            if set_external_id:
+                c.execute("UPDATE scim_groups SET external_id=? WHERE id=?", (external_id, group_id))
+            c.execute("UPDATE scim_groups SET updated_at=? WHERE id=?", (time.time(), group_id))
+
+    def delete_scim_group(self, group_id: str) -> list[str]:
+        """Delete a group; returns its former members."""
+        with self.connect() as c:
+            members = [r["user_id"] for r in c.execute("SELECT user_id FROM scim_group_members WHERE group_id=?",
+                                                       (group_id,))]
+            c.execute("DELETE FROM scim_group_members WHERE group_id=?", (group_id,))
+            c.execute("DELETE FROM scim_groups WHERE id=?", (group_id,))
+        return members
+
+    def scim_group_members(self, group_id: str) -> list[str]:
+        with self.connect() as c:
+            return [r["user_id"] for r in c.execute(
+                "SELECT user_id FROM scim_group_members WHERE group_id=? ORDER BY user_id", (group_id,))]
+
+    def set_scim_group_members(self, group_id: str, *, add: list[str] = (), remove: list[str] = (),
+                               replace: list[str] | None = None) -> set[str]:
+        """Change membership; returns the users whose membership changed."""
+        changed: set[str] = set()
+        with self.connect() as c:
+            current = {r["user_id"] for r in c.execute("SELECT user_id FROM scim_group_members WHERE group_id=?",
+                                                       (group_id,))}
+            if replace is not None:
+                add, remove = [u for u in replace if u not in current], [u for u in current if u not in replace]
+            for uid in add:
+                if uid not in current:
+                    c.execute("INSERT OR IGNORE INTO scim_group_members(group_id, user_id) VALUES (?,?)",
+                              (group_id, uid))
+                    current.add(uid)
+                    changed.add(uid)
+            for uid in remove:
+                if uid in current:
+                    c.execute("DELETE FROM scim_group_members WHERE group_id=? AND user_id=?", (group_id, uid))
+                    current.discard(uid)
+                    changed.add(uid)
+            if changed:
+                c.execute("UPDATE scim_groups SET updated_at=? WHERE id=?", (time.time(), group_id))
+        return changed
+
+    def scim_user_groups(self, user_id: str) -> list[dict]:
+        with self.connect() as c:
+            return [dict(r) for r in c.execute(
+                "SELECT g.id, g.display_name FROM scim_groups g JOIN scim_group_members m ON m.group_id=g.id"
+                " WHERE m.user_id=? ORDER BY g.display_name", (user_id,))]
 
     def get_identity(self, issuer: str, subject: str) -> dict | None:
         with self.connect() as c:
@@ -1248,6 +1336,24 @@ class Database:
     def _audit_hash(self, prev: str, values: tuple) -> str:
         payload = json.dumps([prev, *values], separators=(",", ":"), default=str)
         return hmac.new(self.audit_key, payload.encode(), hashlib.sha256).hexdigest()
+
+    def audit_head(self) -> dict | None:
+        """The newest audit row's id, hash and time: what an external anchor records."""
+        with self.connect() as c:
+            row = c.execute("SELECT id, row_hash, ts FROM audit_log ORDER BY id DESC LIMIT 1").fetchone()
+        return None if row is None else {"id": row["id"], "row_hash": row["row_hash"], "ts": row["ts"]}
+
+    def audit_hashes(self, ids: list[int]) -> tuple[dict[int, str | None], dict | None]:
+        """Row hashes for these audit ids (missing ids are absent) and the pruning anchor, if any."""
+        found: dict[int, str | None] = {}
+        with self.connect() as c:
+            for start in range(0, len(ids), 500):
+                chunk = ids[start:start + 500]
+                marks = ",".join("?" * len(chunk))
+                for row in c.execute(f"SELECT id, row_hash FROM audit_log WHERE id IN ({marks})", chunk).fetchall():
+                    found[row["id"]] = row["row_hash"]
+            anchor = c.execute("SELECT through_id, last_hash FROM audit_anchor WHERE id=1").fetchone()
+        return found, (dict(anchor) if anchor else None)
 
     def verify_audit_chain(self) -> dict:
         """Recompute the chain; report the first broken link (edited, deleted or inserted row)."""

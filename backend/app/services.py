@@ -19,6 +19,7 @@ from app.agent.components import (
 )
 from app.agent.graph import CopilotAgent
 from app.answer_cache import AnswerCache
+from app.audit_anchor import AuditAnchors, build_anchors
 from app.config import Settings
 from app.db import Database
 from app.guardrails.injection import InjectionDetector
@@ -69,6 +70,7 @@ class Services:
     web_search_name: str
     sso: SsoService | None = None
     cache: AnswerCache | None = None
+    anchors: AuditAnchors | None = None
 
 
 def seed(db: Database, settings: Settings) -> None:
@@ -156,4 +158,4 @@ def build_services(settings: Settings, *, embedder=None, llm=None, web_search=No
                 getattr(web, "name", "?"))
     sso = SsoService(settings, db) if settings.sso_enabled else None
     return Services(settings, db, store, llm, detector, AuthService(db, settings), ingestion, agent,
-                    getattr(web, "name", "?"), sso=sso, cache=cache)
+                    getattr(web, "name", "?"), sso=sso, cache=cache, anchors=build_anchors(settings, db))

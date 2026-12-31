@@ -22,6 +22,7 @@ from app.api.schemas import (
     Supersede,
     UserOut,
 )
+from app.audit_anchor import AnchorError
 from app.ingestion.parsers import UnsupportedDocument
 from app.ingestion.pipeline import DuplicateDocument, VersionConflict
 from app.privacy import DOCUMENT_TYPES
@@ -468,6 +469,34 @@ def verify_audit(_: Principal = Depends(require(Permission.VIEW_AUDIT)),
                  services: Services = Depends(get_services)) -> dict:
     """Recompute the audit hash chain: detects edited, deleted or re-ordered audit rows."""
     return services.db.verify_audit_chain()
+
+
+@admin_router.get("/audit/anchors")
+def verify_anchors(_: Principal = Depends(require(Permission.VIEW_AUDIT)),
+                   services: Services = Depends(get_services)) -> dict:
+    """Compare the write-once anchors with the audit log: detects a rewritten (even re-forged) chain."""
+    if services.anchors is None:
+        return {"configured": False}
+    try:
+        return {"configured": True, "bucket": services.anchors.bucket} | services.anchors.verify()
+    except AnchorError as exc:
+        raise HTTPException(502, str(exc)) from exc
+
+
+@admin_router.post("/audit/anchors")
+def write_anchor(principal: Principal = Depends(require(Permission.VIEW_AUDIT)),
+                 services: Services = Depends(get_services)) -> dict:
+    """Write an anchor now (normally hourly)."""
+    if services.anchors is None:
+        raise HTTPException(409, "Audit anchors are not configured (AUDIT_ANCHOR_BUCKET)")
+    try:
+        written = services.anchors.publish()
+    except AnchorError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    if written:
+        services.db.audit(user_id=principal.user_id, user_email=principal.email, event_type="audit_anchor_written",
+                          details={"through_id": written["through_id"], "key": written["key"]})
+    return {"written": written}
 
 
 @admin_router.get("/stats")

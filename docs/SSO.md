@@ -189,10 +189,21 @@ instead of leaving them working until they expire.
 | `POST /scim/v2/Users` | provision: a new account, or **link** the existing one with that email |
 | `GET`, `PUT`, `PATCH /scim/v2/Users/{id}` | read and update name, email, `externalId`, `active`; both PATCH styles: Okta's `{"op": "replace", "value": {"active": false}}` and Entra ID's `{"op": "Replace", "path": "active", "value": "False"}` |
 | `DELETE /scim/v2/Users/{id}` | deprovision: disabled, sessions ended, and no longer visible to the IdP. Data is kept: erasing it is the [privacy officer's](PRIVACY.md) decision |
+| `GET /scim/v2/Groups?filter=displayName eq "…"` / `externalId eq "…"`, `GET /scim/v2/Groups/{id}` | groups and their members; `excludedAttributes=members` as Okta and Entra ID send it |
+| `POST`, `PUT`, `DELETE /scim/v2/Groups[/{id}]` | create, replace (name and the whole member list), delete |
+| `PATCH /scim/v2/Groups/{id}` | add, remove or replace members, both styles: Okta's `{"op": "remove", "path": "members[value eq \"id\"]"}` and Entra ID's `{"op": "Remove", "path": "members", "value": [{"value": "id"}]}`; rename |
 | `GET /scim/v2/ServiceProviderConfig`, `/ResourceTypes` | discovery |
 
-- **Lifecycle, not access.** SCIM decides who exists and who is active. What someone can read still comes from their
-  groups at sign-in. A provisioned account starts as employee · no departments · public and can't use a password.
+- **Lifecycle, and with `SCIM_GROUP_ACCESS=true` access too.** SCIM decides who exists and who is active. A
+  provisioned account starts as employee · no departments · public and can't use a password. Without
+  `SCIM_GROUP_ACCESS`, groups are stored, but access still comes from the groups in the ID token at sign-in.
+- **With `SCIM_GROUP_ACCESS=true`, a group change applies at once.** Group names go through the same
+  `OIDC_GROUP_MAPPING` as at sign-in, so the two always agree. Adding someone to `finance` gives them the department
+  on their next request. Removing them takes it away on the next request, and permissions are read from the
+  database on every request, so open sessions don't keep the old access. Taken out of their last mapped group,
+  they drop to employee · no departments · public and **every open session ends**, as at sign-in. Renaming or
+  deleting a group recomputes every member. Each change is audited (`scim_access_changed`, before and after).
+  Members must be accounts the IdP provisioned or linked, so an existing admin can't be pulled in.
 - **The IdP sees only its own accounts.** Accounts SCIM didn't provision or link are invisible to it (404), even by
   id. It **can't take over an existing admin** (409), so a compromised or misconfigured IdP can't lock out the
   break-glass admin; `SCIM_MANAGE_ADMINS=true` allows it.
@@ -243,10 +254,12 @@ Not tested. These notes describe each provider's documented behaviour.
 
 ## Limitations
 
-- **Group changes at the IdP apply at the next sign-in.** Ending a session or deactivating someone at the IdP applies
-  at once (back-channel logout, SCIM), but moving someone to another group doesn't: an open session keeps its access
-  until it is signed in again or expires (`ACCESS_TOKEN_MINUTES`, 60 by default). SCIM Groups aren't implemented.
-- **SCIM covers users, not groups,** and only the filters IdPs send before creating someone.
+- **Without `SCIM_GROUP_ACCESS`, group changes at the IdP apply at the next sign-in.** Ending a session or
+  deactivating someone applies at once (back-channel logout, SCIM). Moving someone to another group applies at once
+  only through SCIM Groups. Otherwise access changes when they next sign in or their session expires
+  (`ACCESS_TOKEN_MINUTES`, 60 by default).
+- **SCIM supports only the filters IdPs send before creating something** (`eq` on userName, displayName,
+  externalId); no bulk operations or sorting.
 - **OpenID Connect only, one IdP at a time.** No SAML.
 - **The IdP's sign-in page is outside the copilot's rate limits.** Brute-force protection there belongs to the IdP
   (it is on in the demo realm).

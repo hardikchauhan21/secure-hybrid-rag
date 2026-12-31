@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type AdminUser, type AuditChain, type AuditEntry, type Stats } from "../api";
+import { api, type AdminUser, type AuditAnchors, type AuditChain, type AuditEntry, type Stats } from "../api";
 import { DeptBadge, LevelBadge } from "../components/Badges";
 
 const EVENT_TYPES = [
@@ -26,11 +26,13 @@ export default function Admin() {
   const [blockedOnly, setBlockedOnly] = useState(false);
   const [open, setOpen] = useState<number | null>(null);
   const [chain, setChain] = useState<AuditChain | null>(null);
+  const [anchors, setAnchors] = useState<AuditAnchors | null>(null);
   const [users, setUsers] = useState<AdminUser[]>([]);
 
   useEffect(() => {
     api.stats().then(setStats).catch(() => setStats(null));
     api.verifyAudit().then(setChain).catch(() => setChain(null));
+    api.auditAnchors().then(setAnchors).catch(() => setAnchors(null));
     api.users().then(setUsers).catch(() => setUsers([]));
   }, []);
   useEffect(() => {
@@ -66,6 +68,20 @@ export default function Admin() {
               <strong className={chain.valid ? "ok" : "bad"}>{chain.valid ? "✓ Verified" : "✗ Tampered"}</strong>
               <span className="muted small">
                 {chain.valid ? `${chain.checked} chained rows` : `first broken row #${chain.first_invalid_id}`}
+              </span>
+            </div>
+          )}
+          {anchors?.configured && (
+            <div className="card stat"
+                 title="The chain head is written hourly to write-once (Object Lock) storage: a rewritten chain no longer matches.">
+              <span className="muted small">Write-once anchors</span>
+              <strong className={anchors.valid ? "ok" : "bad"}>{anchors.valid ? "✓ Match" : "✗ Mismatch"}</strong>
+              <span className="muted small">
+                {anchors.valid
+                  ? `${anchors.matched} matched${anchors.pruned ? `, ${anchors.pruned} pruned` : ""}${
+                      anchors.latest ? ` · through row #${anchors.latest.through_id}` : ""}`
+                  : `${anchors.mismatched?.length ?? 0} rewritten, ${anchors.missing?.length ?? 0} missing, ${
+                      anchors.unlocked?.length ?? 0} unlocked`}
               </span>
             </div>
           )}
