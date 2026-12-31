@@ -1,8 +1,9 @@
 # Privacy: data retention and the right to be forgotten
 
 A copilot collects personal data: what people asked, what they were told, what they rated, what access they asked
-for. Keeping it forever is a liability. The **Privacy** page (admins) sets how long each kind of record is kept,
-places legal holds, exports one person's data, and erases it on request. Every run and every erasure leaves a
+for. Keeping it forever is a liability. The **Privacy** page (the data protection officer, and admins unless
+separation of duties is on) sets how long each kind of record and document is kept, places legal holds, exports
+one person's data, and erases it on request. Every run and every erasure leaves a
 **deletion report** and an audit entry.
 
 ![Retention policy, a run, the deletion reports, a legal hold and an erasure](screenshots/privacy_retention.png)
@@ -15,14 +16,42 @@ places legal holds, exports one person's data, and erases it on request. Every r
 | … per department | none | e.g. HR 60 days, Legal 0 (kept); someone in several departments gets the **shortest** |
 | Closed access requests | 730 days | denied, cancelled, revoked or expired; open requests and active grants are never deleted |
 | Audit log | 0 (kept) | oldest entries first, at least 30 days; see below |
+| Documents | 0 (kept) | deleted with every version once not re-uploaded for the period: index, rows, tables and stored files |
+| … per department | none | e.g. HR 2555 days (7 years), Finance 0 (kept) |
+| Old versions | 0 (kept) | a superseded version, counted from when it was replaced; the current version stays |
 
-0 keeps a record forever. The defaults come from `RETENTION_CHAT_DAYS`, `RETENTION_ACCESS_REQUEST_DAYS` and
-`RETENTION_AUDIT_DAYS`; changes made on the page are stored in the database and audited
+0 keeps a record forever. The defaults come from `RETENTION_CHAT_DAYS`, `RETENTION_ACCESS_REQUEST_DAYS`,
+`RETENTION_AUDIT_DAYS`, `RETENTION_DOCUMENT_DAYS` and `RETENTION_SUPERSEDED_DAYS`; changes made on the page are stored in the database and audited
 (`retention_policy_changed`, before and after).
 
 The policy is applied **once a day** in the background (`RETENTION_SCHEDULER=true`). A lease in the database lets
 only one replica run it. Admins can also **Preview** a run (counts only, nothing deleted) or **Run now**. The
-report lists what was deleted per owner department and period, and how many conversations a legal hold kept.
+report lists what was deleted per owner department and period, how many conversations a legal hold kept, and
+each deleted document or version with the reason ("not updated for 2555 days", "version 1 replaced over 30 days
+ago").
+
+**Documents.** A document's age is the time since its current version was uploaded. Deleting it uses the same path
+as the delete button (every version, the vector index, stored tables and files), bumps the corpus version so no
+cached answer quotes it again, and writes a `document_retention_delete` audit entry per document. **Synced
+documents are skipped** (the report counts them): their source decides, and the next sync would only bring them
+back. **Document holds** keep a whole department's documents, or one document with all its versions, out of
+retention until released (`document_hold_placed`, `document_hold_released`). The officer picks a document from
+`/api/admin/privacy/documents`, a record of titles, departments, dates and periods: no content.
+
+![The privacy officer's view: a 7-year HR document rule, 30-day old versions, and a department on hold](screenshots/privacy_officer.png)
+
+## The data protection officer
+
+The `dpo` role holds `manage_privacy`: retention, legal and document holds, exports and erasure. It is
+deliberately narrow: an officer **reads documents like any employee** (their own departments, up to their
+clearance), can't upload or delete documents, and doesn't see the audit log, user administration or analytics. The
+people picker uses `/api/admin/privacy/people` (name, email, role), not the admin user list. Demo:
+`dpo@helix.example`. With single sign-on, map a group to `{"role": "dpo"}`; a person in several groups gets the
+highest role (employee < manager < dpo < admin).
+
+Admins keep `manage_privacy` by default. **`PRIVACY_OFFICER_ONLY=true`** separates the duties: admins lose it (the
+tab disappears and the API answers 403), so the people who run the system can't erase records or change how long
+they are kept, and only the officer can.
 
 ## Legal holds
 
@@ -32,7 +61,8 @@ A hold on a person (with a reason such as litigation or an investigation) means:
 - they **can't be erased** (the API answers 409) until the hold is released;
 - audit pruning stops before their first audit entry.
 
-Placing and releasing a hold is audited (`legal_hold_placed`, `legal_hold_released`).
+Placing and releasing a hold is audited (`legal_hold_placed`, `legal_hold_released`). Holds on documents are
+separate; see [Documents](#retention-policy) above.
 
 ## Data export (access and portability)
 
@@ -87,7 +117,8 @@ pruned. Pruning:
 
 ## API
 
-Admin endpoints need `manage_all_departments`: they touch every department's data, so managers can't use them.
+These endpoints need `manage_privacy` (the `dpo` role; admins unless `PRIVACY_OFFICER_ONLY`). Managers can't use
+them.
 
 | Method | Path | |
 |---|---|---|
@@ -98,11 +129,19 @@ Admin endpoints need `manage_all_departments`: they touch every department's dat
 | DELETE | `/api/admin/privacy/holds/{id}` | release |
 | GET | `/api/admin/privacy/users/{id}/export` | a person's data as JSON |
 | POST | `/api/admin/privacy/users/{id}/erase` | `{"dry_run": true}` for the preview; otherwise `confirm_email` and optional `reference` |
+| GET | `/api/admin/privacy/people` | name, email and role of everyone, for the holds and erasure pickers |
+| GET | `/api/admin/privacy/documents` | the record of documents: titles, departments, dates, versions, period, synced |
+| GET, POST | `/api/admin/privacy/document-holds` | active document holds; place one (`department` or `doc_id`, `reason`) |
+| DELETE | `/api/admin/privacy/document-holds/{id}` | release |
 | GET | `/api/privacy/me/export` | your own data |
 
 ## Checked by
 
-- 7 tests (`backend/tests/test_privacy.py`):
+- 11 tests (`backend/tests/test_privacy.py`):
+  - document retention per department, old versions, preview, a document hold and a department hold;
+  - synced documents left to their source;
+  - the officer role: what it can and can't reach, document holds through the API, and `PRIVACY_OFFICER_ONLY`;
+  - the document record (metadata only);
   - the policy rules (strictest department, 0 keeps, validation);
   - retention per department with preview, report and audit;
   - legal holds against retention and erasure;
@@ -119,5 +158,9 @@ Admin endpoints need `manage_all_departments`: they touch every department's dat
   - an erasure with typed confirmation, after which the audit view has no trace of the email and the chain verifies;
   - "My data" for another user;
   - the erased person can't sign in.
+- Live, as `dpo@helix.example` in Chromium and over the API: the Privacy tab is the only extra one, a 7-year HR
+  document rule and 30-day old versions saved, a department hold placed, a preview; then an HR document aged past
+  the rule was deleted by a run, the same question went from a cited answer to "couldn't find" (no stale cached
+  answer), and the audit chain verified.
 - Audit pruning on a fresh 150-day log: 496 rows older than 30 days pruned, the chain still verifies, and new
   entries chain on.

@@ -58,7 +58,7 @@ MAX_RESPONSE_BYTES = 1_000_000
 # sign-in would hold one of the API's worker threads for the whole timeout, password sign-ins included.
 IDP_COOLDOWN_SECONDS = 15
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
-_ROLE_RANK = (Role.EMPLOYEE, Role.MANAGER, Role.ADMIN)
+_ROLE_RANK = (Role.EMPLOYEE, Role.MANAGER, Role.DPO, Role.ADMIN)
 _CANCEL_ERRORS = frozenset({"access_denied", "login_required", "consent_required", "interaction_required"})
 
 # What the user is told (the UI turns each code into a sentence). The reason goes to the audit log only.

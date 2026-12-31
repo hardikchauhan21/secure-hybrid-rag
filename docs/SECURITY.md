@@ -181,7 +181,8 @@ block it. The audit log is never edited, because its hash chain is the integrity
 recognised by user id and an HMAC of their email (not the email), masked in every audit view and excluded from
 analytics. Audit retention prunes only from the start of the chain, after verifying it (a tampered log is never
 pruned), stops at anyone under hold, and stores an anchor so verification continues. Privacy endpoints need
-`manage_all_departments`; every policy change, hold, export, run and erasure is audited. Details:
+`manage_privacy`, held by the narrow `dpo` role (and by admins unless `PRIVACY_OFFICER_ONLY` separates the duties);
+every policy change, hold, export, run and erasure is audited. Details:
 [PRIVACY.md](PRIVACY.md).
 
 ### 15. Answer cache

@@ -19,7 +19,7 @@ import jwt
 from app.config import Settings
 from app.db import Database
 from app.security.passwords import DUMMY_HASH, verify_password
-from app.security.rbac import Classification, Principal, Role
+from app.security.rbac import Classification, Permission, Principal, Role
 
 
 class AuthError(Exception):
@@ -33,7 +33,14 @@ class TokenPair:
     token_type: str = "bearer"
 
 
-def principal_from_user(user: dict, grants: list[tuple[str, int]] | None = None) -> Principal:
+def withheld_for(settings, role: str) -> frozenset[Permission]:
+    """Permissions a deployment takes away from a role (separation of duties)."""
+    if getattr(settings, "privacy_officer_only", False) and role == Role.ADMIN.value:
+        return frozenset({Permission.MANAGE_PRIVACY})
+    return frozenset()
+
+
+def principal_from_user(user: dict, grants: list[tuple[str, int]] | None = None, settings=None) -> Principal:
     """``grants``: the user's active temporary grants, as ``Database.active_grants`` returns them."""
     return Principal(
         user_id=user["id"],
@@ -43,6 +50,7 @@ def principal_from_user(user: dict, grants: list[tuple[str, int]] | None = None)
         departments=frozenset(user["departments"]),
         clearance=Classification.parse(user["clearance"]),
         grants=frozenset((dept, Classification(level)) for dept, level in grants or ()),
+        withheld_permissions=withheld_for(settings, user["role"]),
     )
 
 
@@ -108,7 +116,7 @@ class AuthService:
         if user["token_version"] != payload["ver"]:
             raise AuthError("Token revoked")
         # grants are read on every request, so an approval, revocation or expiry applies to the next one
-        return principal_from_user(user, self.db.active_grants(user["id"])), payload
+        return principal_from_user(user, self.db.active_grants(user["id"]), self.settings), payload
 
     def csrf_token(self, access_token: str) -> str:
         """CSRF token bound to one session token: HMAC(secret, token).

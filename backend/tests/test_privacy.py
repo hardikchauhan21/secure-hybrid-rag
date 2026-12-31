@@ -75,7 +75,7 @@ def test_retention_by_department_with_preview_and_report(svc):
 
     preview = privacy.run_retention(svc, dry_run=True, triggered_by="admin@helix.example")
     assert preview["counts"] | {} == {"conversations": 2, "messages": 4, "feedback": 2, "access_requests": 0,
-                                      "audit_rows": 0}
+                                      "audit_rows": 0, "documents": 0, "document_versions": 0}
     assert conversation_ids(svc) == {old_hr, kept_fin, old_fin, new}  # a preview deletes nothing
 
     result = privacy.run_retention(svc, triggered_by="admin@helix.example")
@@ -271,3 +271,135 @@ def test_privacy_api(api):
     assert {"retention_policy_changed", "legal_hold_placed", "legal_hold_released", "personal_data_exported",
             "user_erased"} <= events
     assert [r["kind"] for r in client.get("/api/admin/privacy/runs", headers=h).json()] == ["erasure", "retention"]
+
+
+# ------------------------------------------------------------------ documents
+def upload(svc, name, dept, days_old, *, replaces=None, text=None):
+    result = svc.ingestion.ingest(f"{name}.md", (text or f"# {name}\n\nThe {name} rule for {dept} staff.\n").encode(),
+                                  department=dept, classification="internal", uploaded_by="admin@helix.example",
+                                  replaces=replaces)
+    with svc.db.connect() as c:
+        ts = time.time() - days_old * DAY
+        c.execute("UPDATE documents SET created_at=? WHERE id=?", (ts, result.doc_id))
+        c.execute("UPDATE documents SET superseded_at=? WHERE superseded_by=?", (ts, result.doc_id))
+    return result.doc_id
+
+
+def doc_ids(svc):
+    with svc.db.connect() as c:
+        return {r[0] for r in c.execute("SELECT id FROM documents")}
+
+
+def test_document_retention_by_department_with_versions_and_holds(svc):
+    before = doc_ids(svc)
+    old_hr = upload(svc, "hr-handbook-2019", "hr", 800)
+    fresh_hr = upload(svc, "hr-handbook-2026", "hr", 10)
+    old_fin = upload(svc, "finance-close-2019", "finance", 800)  # finance keeps documents forever
+    v1 = upload(svc, "travel", "sales", 500)
+    v2 = upload(svc, "travel", "sales", 100, replaces=v1, text="# travel\n\nSales travel: economy class only.\n")
+    held = upload(svc, "hr-investigation", "hr", 900)
+    set_policy(svc, document_days=0, department_document_days={"hr": 365}, superseded_days=60)
+    hold = privacy.place_document_hold(svc.db, department=None, doc_id=held, reason="Litigation hold",
+                                       actor="dpo@helix.example")
+    with pytest.raises(privacy.PrivacyError):
+        privacy.place_document_hold(svc.db, department=None, doc_id=held, reason="again", actor="x")
+    with pytest.raises(privacy.PrivacyError):
+        privacy.place_document_hold(svc.db, department="hr", doc_id=held, reason="both", actor="x")
+
+    preview = privacy.run_retention(svc, dry_run=True, triggered_by="admin@helix.example")
+    assert preview["counts"]["documents"] == 1 and preview["counts"]["document_versions"] == 2
+    assert preview["details"]["kept_for_hold"] == 1
+    assert {d["title"] for d in preview["details"]["documents"]} == {"hr-handbook-2019", "travel"}
+    assert doc_ids(svc) >= {old_hr, v1, held}  # a preview deletes nothing
+
+    privacy.run_retention(svc, triggered_by="admin@helix.example")
+    left = doc_ids(svc)
+    assert old_hr not in left and v1 not in left                    # expired document; replaced version
+    assert {fresh_hr, old_fin, v2, held} <= left and before <= left  # seeded corpus untouched (kept forever)
+    assert [v["id"] for v in svc.db.document_versions(v2)] == [v2]
+    audit = [r for r in svc.db.list_audit(limit=50) if r["event_type"] == "document_retention_delete"]
+    assert len(audit) == 2
+
+    privacy.release_document_hold(svc.db, hold["id"], "dpo@helix.example")
+    privacy.place_document_hold(svc.db, department="hr", doc_id=None, reason="Department-wide hold",
+                                actor="dpo@helix.example")
+    assert privacy.run_retention(svc, triggered_by="schedule")["details"]["kept_for_hold"] == 1
+    assert held in doc_ids(svc)
+
+
+def test_synced_documents_are_left_to_their_source(svc, tmp_path):
+    from app.sync import SyncEngine
+    share = tmp_path / "sync" / "share"  # folder sources must be under DATA_DIR/sync
+    share.mkdir(parents=True)
+    (share / "old-policy.md").write_text("# Old policy\n\nThe synced HR rule.\n")
+    sid = svc.db.create_sync_source(name="Share", kind="folder", location=str(share), created_by="admin@helix.example",
+                                    rules=[{"match": "*.md", "department": "hr", "classification": "internal"}])
+    result = SyncEngine(svc).run(svc.db.get_sync_source(sid))
+    assert result["counts"] == {"added": 1}, result
+    with svc.db.connect() as c:
+        c.execute("UPDATE documents SET created_at=? WHERE department='hr'", (time.time() - 900 * DAY,))
+    set_policy(svc, department_document_days={"hr": 365})
+    report = privacy.run_retention(svc, triggered_by="schedule")
+    assert report["counts"]["documents"] == 0 and report["details"]["kept_synced"] >= 1
+
+
+def test_privacy_officer_role(tmp_path):
+    svc = build_services(make_settings(tmp_path), embedder=HashEmbedder())
+    with TestClient(create_app(svc.settings, services=svc)) as client:
+        def login(name):
+            return auth(client.post("/api/auth/login", json={"email": f"{name}@helix.example", "password": PASSWORD})
+                        .json()["access_token"])
+        dpo, admin, bob = login("dpo"), login("admin"), login("bob")
+        me = client.get("/api/auth/me", headers=dpo).json()
+        assert me["role"] == "dpo" and "manage_privacy" in me["permissions"]
+        assert "manage_all_departments" not in me["permissions"] and "upload" not in me["permissions"]
+        carol = uid(svc, "carol")
+        for path in ("/api/admin/privacy/policy", "/api/admin/privacy/people", "/api/admin/privacy/document-holds",
+                     f"/api/admin/privacy/users/{carol}/export"):
+            assert client.get(path, headers=dpo).status_code == 200, path
+            assert client.get(path, headers=bob).status_code == 403, path
+        people = client.get("/api/admin/privacy/people", headers=dpo).json()
+        assert {"user_id", "email", "name", "role"} == set(people[0]) and len(people) == 7
+        # the officer handles personal data, not other departments' documents or the audit log
+        assert client.get("/api/admin/audit", headers=dpo).status_code == 403
+        assert client.get("/api/admin/users", headers=dpo).status_code == 403
+        upload(svc, "payroll-run", "finance", 0)
+        upload(svc, "office-hours", "company", 0)
+        docs = client.get("/api/documents", headers=dpo).json()
+        assert {d["title"] for d in docs} == {"office-hours"}
+        hold = client.post("/api/admin/privacy/document-holds", json={"department": "hr", "reason": "Tribunal case"},
+                           headers=dpo)
+        assert hold.status_code == 201 and hold.json()["created_by"] == "dpo@helix.example"
+        assert client.post("/api/admin/privacy/document-holds", json={"reason": "neither given"},
+                           headers=dpo).status_code == 422
+        assert client.post("/api/admin/privacy/document-holds", json={"department": "nope", "reason": "unknown dept"},
+                           headers=dpo).status_code == 422
+        assert client.delete(f"/api/admin/privacy/document-holds/{hold.json()['id']}", headers=dpo).status_code == 204
+        preview = client.post(f"/api/admin/privacy/users/{carol}/erase", json={"dry_run": True}, headers=dpo)
+        assert preview.status_code == 200
+        # admins keep the permission by default
+        assert client.get("/api/admin/privacy/policy", headers=admin).status_code == 200
+
+    # separation of duties: only the officer
+    strict = build_services(make_settings(tmp_path / "strict", privacy_officer_only=True), embedder=HashEmbedder())
+    with TestClient(create_app(strict.settings, services=strict)) as client:
+        def login2(name):
+            return auth(client.post("/api/auth/login", json={"email": f"{name}@helix.example", "password": PASSWORD})
+                        .json()["access_token"])
+        admin = login2("admin")
+        assert "manage_privacy" not in client.get("/api/auth/me", headers=admin).json()["permissions"]
+        assert client.get("/api/admin/privacy/policy", headers=admin).status_code == 403
+        assert client.get("/api/admin/audit", headers=admin).status_code == 200  # everything else stays
+        assert client.get("/api/admin/privacy/policy", headers=login2("dpo")).status_code == 200
+
+
+def test_privacy_document_record(api):
+    client, svc, t = api
+    upload(svc, "payroll-run", "finance", 400)
+    set_policy(svc, department_document_days={"finance": 365})
+    record = client.get("/api/admin/privacy/documents", headers=auth(t["admin"])).json()
+    payroll = next(d for d in record if d["title"] == "payroll-run")
+    assert payroll["keep_days"] == 365 and payroll["versions"] == 1 and not payroll["synced"]
+    assert set(payroll) == {"id", "title", "department", "classification", "versions", "uploaded_at", "synced",
+                            "keep_days"}  # metadata only, never content
+    assert client.get("/api/admin/privacy/documents", headers=auth(t["bob"])).status_code == 403

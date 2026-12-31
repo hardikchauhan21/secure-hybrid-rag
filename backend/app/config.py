@@ -30,7 +30,7 @@ class GroupGrant(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     departments: list[str] = Field(default_factory=list)
-    role: Literal["employee", "manager", "admin"] | None = None
+    role: Literal["employee", "manager", "dpo", "admin"] | None = None
     clearance: Literal["public", "internal", "confidential", "restricted"] | None = None
 
     @field_validator("departments")
@@ -170,7 +170,12 @@ class Settings(BaseSettings):
     retention_chat_days: int = Field(365, ge=0, le=36500)            # conversations inactive this long
     retention_access_request_days: int = Field(730, ge=0, le=36500)  # closed access requests
     retention_audit_days: int = Field(0, ge=0, le=36500)             # audit log (pruned from its start)
+    retention_document_days: int = Field(0, ge=0, le=36500)          # documents not re-uploaded this long
+    retention_superseded_days: int = Field(0, ge=0, le=36500)        # old versions, counted from replacement
     retention_scheduler: bool = True  # apply the policy once a day in the background
+    # Separation of duties: only the data protection officer (role "dpo") may change retention, place holds,
+    # export or erase other people's data; admins lose manage_privacy.
+    privacy_officer_only: bool = False
     # Answer cache (docs/ANSWER_CACHE.md): repeated and reworded first questions reuse a checked answer computed
     # for the same readable scope; invalidated by document changes. "user" keeps entries per person.
     answer_cache: bool = True

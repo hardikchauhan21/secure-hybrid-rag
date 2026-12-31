@@ -111,7 +111,8 @@ localhost without `OIDC_ALLOW_HTTP`, `OIDC_ALLOW_HTTP` with `APP_ENV=production`
 
 - **Fail closed.** A user in no mapped group can't sign in. No account is created, and if they already have one, its
   access drops to employee · no departments · public and all of their sessions are revoked.
-- **Grants add up.** Departments from all mapped groups are combined, and the highest role and highest clearance win.
+- **Grants add up.** Departments from all mapped groups are combined, and the highest role (employee < manager <
+  dpo < admin) and highest clearance win.
   With no clearance granted, `OIDC_DEFAULT_CLEARANCE` applies. As with password accounts, everyone can also read
   company-wide documents, and admins can read every department.
 - **Names match exactly.** `finance` doesn't match `/finance` or `Finance`. Keycloak sends group paths (`/finance`)

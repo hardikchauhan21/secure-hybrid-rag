@@ -69,7 +69,9 @@ live web search.
   holds** stop both retention and erasure. Erasing a person deletes their account, chats, feedback and requests;
   the hash-chained **audit log is never edited**: their entries are masked in every view and left out of analytics,
   and audit retention prunes from the start of the chain with an anchor, so it still verifies. Everyone can download
-  their own data. [docs/PRIVACY.md](docs/PRIVACY.md)
+  their own data. **Documents** expire per department (old versions sooner) unless under a **document hold**. A
+  narrow **data protection officer** role runs all of this without reading other departments' documents; one
+  setting takes it away from admins (separation of duties). [docs/PRIVACY.md](docs/PRIVACY.md)
 - **Automatic document sync.** Keep the index in step with shared folders, Git repositories and S3 buckets. Path
   **rules** decide each file's department and classification (a file no rule matches is skipped, never guessed);
   edited files become new versions, renames keep their document, deleted files leave the index, and a source that
@@ -241,7 +243,7 @@ refused. Setup for your own identity provider: [docs/SSO.md](docs/SSO.md).
 make install        # venv + backend deps + frontend deps
 make dev-backend    # API on :8000 with the sample corpus (embedded Qdrant)
 make dev-frontend   # UI on :5173
-make test           # 420 tests, no network needed
+make test           # 479 tests, no network needed
 make eval           # evaluation report -> backend/eval/results/
 make bench          # prompt-injection detector on 4 public benchmarks
 ```
@@ -283,6 +285,7 @@ All demo users have the password `demo1234`. Demo users must be disabled, or giv
 | `carol@helix.example` | employee | engineering | internal | "What was Q3 revenue?" → not found (RBAC) |
 | `dave@helix.example` | employee | sales | confidential | "Which deals are in commit?" |
 | `erin@helix.example` | employee | — | internal | company-wide policies only |
+| `dpo@helix.example` | data protection officer | legal | internal | the **Privacy** tab: retention, holds, erasure |
 
 With `make up-sso`, the same people can also sign in through Keycloak, where their groups decide their access (see
 [docs/SSO.md](docs/SSO.md#try-it-with-keycloak)).

@@ -201,6 +201,17 @@ CREATE TABLE IF NOT EXISTS legal_holds (
     released_at REAL
 );
 CREATE INDEX IF NOT EXISTS idx_holds_user ON legal_holds(user_id, released_at);
+-- Holds on documents: a whole department's, or one document series (every version), kept from retention.
+CREATE TABLE IF NOT EXISTS document_holds (
+    id TEXT PRIMARY KEY,
+    department TEXT,
+    series_id TEXT,
+    reason TEXT NOT NULL,
+    created_by TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    released_by TEXT,
+    released_at REAL
+);
 -- People erased under the right to be forgotten: their audit entries stay (the chain must verify) but are masked
 -- in every view and left out of analytics. Only a keyed hash of the email is kept, to recognise it.
 CREATE TABLE IF NOT EXISTS erased_subjects (

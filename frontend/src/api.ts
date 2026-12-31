@@ -4,7 +4,7 @@ export interface User {
   user_id: string;
   email: string;
   name: string;
-  role: "employee" | "manager" | "admin";
+  role: "employee" | "manager" | "dpo" | "admin";
   departments: string[];
   clearance: "public" | "internal" | "confidential" | "restricted";
   permissions: string[];
@@ -395,6 +395,9 @@ export interface RetentionPolicy {
   department_chat_days: Record<string, number>;
   access_request_days: number;
   audit_days: number;
+  document_days: number;
+  department_document_days: Record<string, number>;
+  superseded_days: number;
   updated_by?: string | null;
   updated_at?: number | null;
 }
@@ -409,6 +412,8 @@ export interface PrivacyCounts {
   account?: number;
   names_replaced?: number;
   audit_rows_masked?: number;
+  documents?: number;
+  document_versions?: number;
 }
 export interface PrivacyRun {
   id: string;
@@ -425,6 +430,9 @@ export interface PrivacyRun {
     skipped_for_hold?: number;
     audit?: { rows: number; refused?: string };
     kept?: { audit_rows: number; approver_decisions: number };
+    documents?: { title: string; department: string; versions: number; why: string; age_days: number }[];
+    kept_for_hold?: number;
+    kept_synced?: number;
   };
 }
 export interface RetentionResult extends Omit<PrivacyRun, "kind" | "started_at" | "triggered_by" | "subject_id" | "reference"> {}
@@ -433,6 +441,31 @@ export interface LegalHold {
   user_id: string;
   user_email: string | null;
   user_name: string | null;
+  reason: string;
+  created_by: string;
+  created_at: number;
+}
+export interface PrivacyPerson {
+  user_id: string;
+  email: string;
+  name: string;
+  role: string;
+}
+export interface DocumentRecord {
+  id: string;
+  title: string;
+  department: string;
+  classification: string;
+  versions: number;
+  uploaded_at: number;
+  synced: boolean;
+  keep_days: number;
+}
+export interface DocumentHold {
+  id: string;
+  department: string | null;
+  series_id: string | null;
+  document_title: string | null;
   reason: string;
   created_by: string;
   created_at: number;
@@ -612,11 +645,17 @@ export const api = {
   knowledgeGaps: (days: number, minPeople: number) =>
     request<GapReport>(`/api/admin/analytics/gaps?days=${days}&min_people=${minPeople}`),
   retentionPolicy: () => request<RetentionPolicy>("/api/admin/privacy/policy"),
-  saveRetentionPolicy: ({ chat_days, department_chat_days, access_request_days, audit_days }: RetentionPolicy) =>
-    request<RetentionPolicy>("/api/admin/privacy/policy", {
-      method: "PUT",
-      body: JSON.stringify({ chat_days, department_chat_days, access_request_days, audit_days }),
+  saveRetentionPolicy: ({ updated_by: _by, updated_at: _at, ...policy }: RetentionPolicy) =>
+    request<RetentionPolicy>("/api/admin/privacy/policy", { method: "PUT", body: JSON.stringify(policy) }),
+  privacyPeople: () => request<PrivacyPerson[]>("/api/admin/privacy/people"),
+  documentRecord: () => request<DocumentRecord[]>("/api/admin/privacy/documents"),
+  documentHolds: () => request<DocumentHold[]>("/api/admin/privacy/document-holds"),
+  placeDocumentHold: (target: { department: string } | { doc_id: string }, reason: string) =>
+    request<DocumentHold>("/api/admin/privacy/document-holds", {
+      method: "POST",
+      body: JSON.stringify({ ...target, reason }),
     }),
+  releaseDocumentHold: (id: string) => request<void>(`/api/admin/privacy/document-holds/${id}`, { method: "DELETE" }),
   runRetention: (dry_run: boolean) =>
     request<RetentionResult>("/api/admin/privacy/retention/run", { method: "POST", body: JSON.stringify({ dry_run }) }),
   privacyRuns: () => request<PrivacyRun[]>("/api/admin/privacy/runs"),

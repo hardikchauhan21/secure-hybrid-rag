@@ -62,7 +62,7 @@ def login(body: LoginRequest, request: Request, response: Response,
         raise HTTPException(status.HTTP_403_FORBIDDEN,
                             "Password sign-in is limited to administrators. Use single sign-on.")
     token = services.auth.issue_token(user)
-    principal = principal_from_user(user, services.db.active_grants(user["id"]))
+    principal = principal_from_user(user, services.db.active_grants(user["id"]), services.settings)
     services.db.audit("login", user_id=user["id"], user_email=user["email"],
                       request_id=getattr(request.state, "request_id", None), details={"ip": ip})
     user_out = UserOut(**principal.to_dict())
@@ -400,7 +400,7 @@ def stats(_: Principal = Depends(require(Permission.VIEW_AUDIT)),
 def users(_: Principal = Depends(require(Permission.VIEW_AUDIT)),
           services: Services = Depends(get_services)) -> list[dict]:
     sso = services.db.identities_by_user()
-    return [principal_from_user(u, services.db.active_grants(u["id"])).to_dict() | {
+    return [principal_from_user(u, services.db.active_grants(u["id"]), services.settings).to_dict() | {
         "is_active": u["is_active"],
         "sso": u["id"] in sso,
         "sso_groups": sso.get(u["id"], {}).get("groups", []),

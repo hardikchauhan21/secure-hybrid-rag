@@ -3,6 +3,9 @@
 * **Retention policy.** Conversations inactive for longer than their owner's retention period are deleted, with
   their messages and the feedback on them. Each department can have its own period; someone in several
   departments gets the strictest. Closed access requests and (optionally) old audit entries have periods too.
+* **Documents.** A document not re-uploaded for its department's period is deleted with every version; old
+  (superseded) versions can go sooner, counted from when they were replaced. Synced documents are left to their
+  source. A **document hold** (a whole department, or one document) keeps them.
 * **Legal hold.** A person under hold is skipped by retention and can't be erased, until the hold is released.
 * **Erasure.** Everything about one person goes: account, single sign-on links, conversations, messages, feedback
   (theirs and on their answers), access requests. Their name on documents and sync sources is replaced.
@@ -40,7 +43,9 @@ class LegalHoldActive(PrivacyError):
 def default_policy(settings) -> dict:
     return {"chat_days": settings.retention_chat_days, "department_chat_days": {},
             "access_request_days": settings.retention_access_request_days,
-            "audit_days": settings.retention_audit_days}
+            "audit_days": settings.retention_audit_days,
+            "document_days": settings.retention_document_days, "department_document_days": {},
+            "superseded_days": settings.retention_superseded_days}
 
 
 def get_policy(services) -> dict:
@@ -52,22 +57,28 @@ def get_policy(services) -> dict:
 
 def validate_policy(policy: dict) -> dict:
     clean = {}
-    for key in ("chat_days", "access_request_days", "audit_days"):
-        value = policy.get(key)
+    for key in ("chat_days", "access_request_days", "audit_days", "document_days", "superseded_days"):
+        value = policy.get(key, 0 if key in ("document_days", "superseded_days") else None)
         if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= 36500:
             raise PrivacyError(f"{key} must be a whole number of days from 0 (keep) to 36500")
         clean[key] = value
     if 0 < clean["audit_days"] < 30:
         raise PrivacyError("Audit entries must be kept at least 30 days")
-    depts = {}
-    for dept, days in (policy.get("department_chat_days") or {}).items():
-        if dept not in DEPARTMENTS:
-            raise PrivacyError(f"Unknown department {dept!r}")
-        if not isinstance(days, int) or isinstance(days, bool) or not 0 <= days <= 36500:
-            raise PrivacyError(f"Days for {dept} must be from 0 (keep) to 36500")
-        depts[dept] = days
-    clean["department_chat_days"] = depts
+    for key in ("department_chat_days", "department_document_days"):
+        depts = {}
+        for dept, days in (policy.get(key) or {}).items():
+            if dept not in DEPARTMENTS:
+                raise PrivacyError(f"Unknown department {dept!r}")
+            if not isinstance(days, int) or isinstance(days, bool) or not 0 <= days <= 36500:
+                raise PrivacyError(f"Days for {dept} must be from 0 (keep) to 36500")
+            depts[dept] = days
+        clean[key] = depts
     return clean
+
+
+def document_days_for(policy: dict, department: str) -> int:
+    """How long a department's documents are kept after their last upload (0 keeps)."""
+    return (policy.get("department_document_days") or {}).get(department, policy.get("document_days", 0))
 
 
 def chat_days_for(policy: dict, departments: list[str]) -> int:
@@ -113,6 +124,108 @@ def release_hold(db, hold_id: str, actor: str) -> dict:
     return dict(row)
 
 
+def active_document_holds(db) -> list[dict]:
+    with db.connect() as c:
+        rows = c.execute("SELECT h.*, d.title AS document_title FROM document_holds h LEFT JOIN documents d"
+                         " ON d.id = (SELECT id FROM documents WHERE COALESCE(series_id, id) = h.series_id"
+                         " ORDER BY version DESC LIMIT 1) WHERE h.released_at IS NULL"
+                         " ORDER BY h.created_at DESC").fetchall()
+    return [dict(r) for r in rows]
+
+
+def place_document_hold(db, *, department: str | None, doc_id: str | None, reason: str, actor: str) -> dict:
+    """Hold a whole department's documents, or one document with all its versions."""
+    if bool(department) == bool(doc_id):
+        raise PrivacyError("Hold either a department or one document")
+    series = None
+    if department and department not in DEPARTMENTS:
+        raise PrivacyError(f"Unknown department {department!r}")
+    if doc_id:
+        versions = db.document_versions(doc_id)
+        if not versions:
+            raise PrivacyError("Document not found")
+        series = versions[0]["series_id"] or versions[0]["id"]
+    for h in active_document_holds(db):
+        if (department and h["department"] == department) or (series and h["series_id"] == series):
+            raise PrivacyError("Already under a hold")
+    hid = uuid.uuid4().hex
+    with db.connect() as c:
+        c.execute("INSERT INTO document_holds(id,department,series_id,reason,created_by,created_at)"
+                  " VALUES (?,?,?,?,?,?)", (hid, department, series, reason, actor, time.time()))
+    return next(h for h in active_document_holds(db) if h["id"] == hid)
+
+
+def release_document_hold(db, hold_id: str, actor: str) -> dict:
+    with db.connect() as c:
+        row = c.execute("SELECT * FROM document_holds WHERE id=? AND released_at IS NULL", (hold_id,)).fetchone()
+        if row is None:
+            raise PrivacyError("No active hold with that id")
+        c.execute("UPDATE document_holds SET released_by=?, released_at=? WHERE id=?",
+                  (actor, time.time(), hold_id))
+    return dict(row)
+
+
+def _document_retention(services, policy: dict, now: float, *, dry_run: bool) -> tuple[dict, dict]:
+    """Expired documents (every version) and old superseded versions; held and synced ones are kept."""
+    db = services.db
+    holds = active_document_holds(db)
+    held_depts = {h["department"] for h in holds if h["department"]}
+    held_series = {h["series_id"] for h in holds if h["series_id"]}
+    with db.connect() as c:
+        rows = [dict(r) for r in c.execute(
+            "SELECT id, COALESCE(series_id, id) AS series, title, department, status, version, created_at,"
+            " superseded_at FROM documents")]
+    synced = db.sync_source_of([r["id"] for r in rows if r["status"] == "current"])
+    counts = {"documents": 0, "document_versions": 0}
+    details: dict = {"documents": [], "kept_for_hold": 0, "kept_synced": 0}
+    series: dict[str, list[dict]] = {}
+    for r in rows:
+        series.setdefault(r["series"], []).append(r)
+    doomed_series, doomed_versions = [], []
+    for sid, versions in series.items():
+        current = next((v for v in versions if v["status"] == "current"), max(versions, key=lambda v: v["version"]))
+        dept = current["department"]
+        held = dept in held_depts or sid in held_series or any(v["department"] in held_depts for v in versions)
+        days = document_days_for(policy, dept)
+        if days and current["created_at"] < now - days * DAY:
+            if held:
+                details["kept_for_hold"] += 1
+            elif current["id"] in synced:
+                details["kept_synced"] += 1
+            else:
+                doomed_series.append(current)
+                counts["documents"] += 1
+                counts["document_versions"] += len(versions)
+                details["documents"].append({"title": current["title"], "department": dept, "versions": len(versions),
+                                             "why": f"not updated for {days} days",
+                                             "age_days": int((now - current["created_at"]) // DAY)})
+                continue
+        if policy.get("superseded_days") and not held:
+            cutoff = now - policy["superseded_days"] * DAY
+            old = [v for v in versions if v["status"] == "superseded" and (v["superseded_at"] or now) < cutoff]
+            doomed_versions += old
+            counts["document_versions"] += len(old)
+            for v in old:
+                details["documents"].append({"title": v["title"], "department": v["department"], "versions": 1,
+                                             "why": f"version {v['version']} replaced over "
+                                                    f"{policy['superseded_days']} days ago",
+                                             "age_days": int((now - (v["superseded_at"] or now)) // DAY)})
+    details["documents"] = details["documents"][:100]
+    if not dry_run:
+        deleted = []
+        for doc in doomed_series:
+            ids = [v["id"] for v in db.document_versions(doc["id"])]
+            services.ingestion.delete(doc["id"])
+            deleted.append(ids)
+            db.audit("document_retention_delete", severity="warning", doc_ids=ids,
+                     details={"title": doc["title"], "department": doc["department"], "versions": len(ids)})
+        for v in doomed_versions:
+            services.ingestion.delete_version(v)
+            db.audit("document_retention_delete", severity="warning", doc_ids=[v["id"]],
+                     details={"title": v["title"], "department": v["department"], "version": v["version"]})
+    return counts, details
+
+
 # ------------------------------------------------------------------------------------------------ reports
 def _start(db, kind: str, *, dry_run: bool, triggered_by: str, subject_id: str | None = None,
            reference: str | None = None) -> str:
@@ -148,7 +261,8 @@ def run_retention(services, *, dry_run: bool = False, triggered_by: str = "sched
     rid = _start(db, "retention", dry_run=dry_run, triggered_by=triggered_by)
     counts = {"conversations": 0, "messages": 0, "feedback": 0, "access_requests": 0, "audit_rows": 0}
     details: dict = {"policy": {k: policy[k] for k in ("chat_days", "department_chat_days", "access_request_days",
-                                                       "audit_days")},
+                                                       "audit_days", "document_days", "department_document_days",
+                                                       "superseded_days")},
                      "by_department": {}, "held_people": len(held), "skipped_for_hold": 0}
     users = {u["id"]: u for u in db.list_users()}
     with db.connect() as c:
@@ -197,6 +311,9 @@ def run_retention(services, *, dry_run: bool = False, triggered_by: str = "sched
             if not dry_run:
                 c.execute(f"DELETE FROM access_requests WHERE {where}", args)
 
+    doc_counts, doc_details = _document_retention(services, policy, now, dry_run=dry_run)
+    counts |= doc_counts
+    details |= doc_details
     if policy["audit_days"]:
         pruned = prune_audit(db, now - policy["audit_days"] * DAY, held, dry_run=dry_run)
         counts["audit_rows"] = pruned["rows"]

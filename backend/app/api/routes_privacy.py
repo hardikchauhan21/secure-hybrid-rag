@@ -14,8 +14,8 @@ from app.services import Services
 
 router = APIRouter(prefix="/api/admin/privacy", tags=["privacy"])
 me_router = APIRouter(prefix="/api/privacy", tags=["privacy"])
-# deleting other people's data across every department is an admin's job
-admin = require(Permission.MANAGE_ALL_DEPARTMENTS)
+# the data protection officer's job (and admins', unless PRIVACY_OFFICER_ONLY withholds it from them)
+admin = require(Permission.MANAGE_PRIVACY)
 
 
 class Policy(BaseModel):
@@ -24,6 +24,9 @@ class Policy(BaseModel):
     department_chat_days: dict[str, int] = Field(default_factory=dict)
     access_request_days: int = Field(ge=0, le=36500)
     audit_days: int = Field(ge=0, le=36500)
+    document_days: int = Field(0, ge=0, le=36500)
+    department_document_days: dict[str, int] = Field(default_factory=dict)
+    superseded_days: int = Field(0, ge=0, le=36500)
 
 
 class RunBody(BaseModel):
@@ -34,6 +37,13 @@ class RunBody(BaseModel):
 class HoldBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     user_id: str = Field(min_length=1, max_length=64)
+    reason: str = Field(min_length=5, max_length=500)
+
+
+class DocumentHoldBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    department: str | None = Field(default=None, max_length=40)
+    doc_id: str | None = Field(default=None, max_length=64)
     reason: str = Field(min_length=5, max_length=500)
 
 
@@ -116,6 +126,56 @@ def release_hold(hold_id: str, principal: Principal = Depends(admin),
         raise HTTPException(404, str(exc)) from exc
     services.db.audit("legal_hold_released", severity="warning", user_id=principal.user_id,
                       user_email=principal.email, details={"hold_id": hold_id, "subject_id": hold["user_id"]})
+
+
+@router.get("/people")
+def people(_: Principal = Depends(admin), services: Services = Depends(get_services)) -> list[dict]:
+    """Who can be held, exported or erased: names only, no permissions or sign-in details."""
+    return [{"user_id": u["id"], "email": u["email"], "name": u["name"], "role": u["role"]}
+            for u in services.db.list_users()]
+
+
+@router.get("/documents")
+def documents(_: Principal = Depends(admin), services: Services = Depends(get_services)) -> list[dict]:
+    """The record of what is kept: titles and dates only (no content), so a document can be held or expired."""
+    policy = privacy.get_policy(services)
+    docs = services.db.list_documents()
+    synced = services.db.sync_source_of([d["id"] for d in docs])
+    return [{"id": d["id"], "title": d["title"], "department": d["department"],
+             "classification": d["classification"], "versions": d["versions"], "uploaded_at": d["created_at"],
+             "synced": d["id"] in synced, "keep_days": privacy.document_days_for(policy, d["department"])}
+            for d in sorted(docs, key=lambda d: d["created_at"])]
+
+
+@router.get("/document-holds")
+def document_holds(_: Principal = Depends(admin), services: Services = Depends(get_services)) -> list[dict]:
+    return privacy.active_document_holds(services.db)
+
+
+@router.post("/document-holds", status_code=201)
+def place_document_hold(body: DocumentHoldBody, principal: Principal = Depends(admin),
+                        services: Services = Depends(get_services)) -> dict:
+    try:
+        hold = privacy.place_document_hold(services.db, department=body.department, doc_id=body.doc_id,
+                                           reason=body.reason.strip(), actor=principal.email)
+    except privacy.PrivacyError as exc:
+        raise _bad(exc) from exc
+    services.db.audit("document_hold_placed", severity="warning", user_id=principal.user_id,
+                      user_email=principal.email, doc_ids=[body.doc_id] if body.doc_id else None,
+                      details={"hold_id": hold["id"], "department": body.department, "reason": hold["reason"]})
+    return hold
+
+
+@router.delete("/document-holds/{hold_id}", status_code=204)
+def release_document_hold(hold_id: str, principal: Principal = Depends(admin),
+                          services: Services = Depends(get_services)) -> None:
+    try:
+        hold = privacy.release_document_hold(services.db, hold_id, principal.email)
+    except privacy.PrivacyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    services.db.audit("document_hold_released", severity="warning", user_id=principal.user_id,
+                      user_email=principal.email,
+                      details={"hold_id": hold_id, "department": hold["department"], "series_id": hold["series_id"]})
 
 
 def _download(data: dict, name: str) -> Response:

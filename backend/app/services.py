@@ -45,6 +45,7 @@ DEMO_USERS = [
     ("carol@helix.example", "Carol Engineer", "employee", ["engineering"], "internal"),
     ("dave@helix.example", "Dave Sales", "employee", ["sales"], "confidential"),
     ("erin@helix.example", "Erin Intern", "employee", [], "internal"),
+    ("dpo@helix.example", "Dana Privacy", "dpo", ["legal"], "internal"),
 ]
 
 # Sensitive terms that must never reach users outside their scope (see OutputGuard).

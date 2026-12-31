@@ -258,6 +258,18 @@ class IngestionService:
         self.db.set_document_classification(doc_id, level.label)
         self.db.bump_corpus(row["department"])
 
+    def delete_version(self, version: dict) -> None:
+        """Delete one superseded version; the rest of the series stays."""
+        if version.get("status") == "current":
+            raise ValueError("Only superseded versions can be deleted on their own")
+        try:
+            self.store.delete_document(version["id"])
+            self.db.delete_document(version["id"])
+            for f in self.upload_dir.glob(f"{version['id']}.*"):
+                f.unlink(missing_ok=True)
+        finally:
+            self.db.bump_corpus(version.get("department") or "*")
+
     def delete(self, doc_id: str) -> None:
         """Delete the document with every version: index, rows, tables and stored files."""
         versions = self.db.document_versions(doc_id) or [{"id": doc_id}]

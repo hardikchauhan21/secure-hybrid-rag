@@ -319,6 +319,17 @@ xTRam1 recall 0.672 → 0.831 on its held-out test split, with no new false posi
 | design review | broadening the old coercion rules would change document quarantine, which the scale test calibrated | new rules alongside the old ones, user messages only |
 | test split, run once | recall 0.672 → **0.831**, precision 1.00, 0 false positives, jackhhao / Lakera / deepset / enterprise unchanged | – |
 
+## Iteration 24: a data protection officer, and retention for documents
+
+| Found by | Problem | Fix |
+|---|---|---|
+| open item | erasure, holds and retention needed `manage_all_departments`, so whoever erased personal data could also read every department's documents | `manage_privacy` and a narrow `dpo` role: reads like an employee, can't upload, delete, or see the audit log or user admin; its own people picker returns names only |
+| design review | the people who run the system could still change retention or erase records | `PRIVACY_OFFICER_ONLY=true` withholds `manage_privacy` from admins (403, tab hidden) |
+| open item | uploaded documents were kept forever, whatever the policy | document periods per department, from the last upload, deleting every version through the normal delete path; old versions can expire sooner, counted from replacement |
+| design review | deleting a synced document would be undone by the next sync, and litigation needs documents kept | synced documents skipped and counted; document holds on a department or one document |
+| live check | the hold picker's long document titles widened the page past the window, and policy inputs spilled over their neighbours | grid columns and inputs may shrink; checked at 1400 px with page width = viewport |
+| live check | – | a run deleted an aged HR document; the same question went from a cited answer to "couldn't find" (no stale cache), the chain verified |
+
 ## Open items (not yet addressed)
 
 
@@ -341,8 +352,8 @@ xTRam1 recall 0.672 → 0.831 on its held-out test split, with no new false posi
   ("leave" → "shops"), native-speaker question sets, and translating answers into Hindi reliably.
 - Answer cache: a learned paraphrase model could raise reuse above 16 of 20 rewordings, but only if it keeps 0 false
   matches; caching retrieval results for follow-up questions.
-- Privacy: a separate data-protection-officer role (today erasure needs the admin's `manage_all_departments`),
-  retention for uploaded documents themselves, and erasure of mentions of a person inside documents.
+- Privacy: erasure of mentions of a person inside documents (names in the text, not only on the record), and
+  retention by classification or document type, not only department.
 - Document sync: SharePoint, Google Drive and Confluence connectors (OAuth per tenant), and inheriting each file's own
   sharing permissions instead of path rules.
 - Postgres as an option alongside SQLite for multi-node deployments, and anchoring the audit chain in an external

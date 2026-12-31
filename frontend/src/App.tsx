@@ -58,6 +58,7 @@ export default function App() {
 
   const canReview = user.permissions.includes("review_feedback");
   const canSync = user.permissions.includes("manage_all_departments");
+  const canPrivacy = user.permissions.includes("manage_privacy");
   const logout = async () => {
     let idpLogout: string | null = null;
     try {
@@ -99,7 +100,7 @@ export default function App() {
           {canSync && (
             <button className={page === "sync" ? "active" : ""} onClick={() => setPage("sync")}>Sync</button>
           )}
-          {canSync && (
+          {canPrivacy && (
             <button className={page === "privacy" ? "active" : ""} onClick={() => setPage("privacy")}>Privacy</button>
           )}
           {canAudit && (
@@ -122,7 +123,7 @@ export default function App() {
           <div className="user">
             <strong>{user.name}</strong>
             <div className="small">
-              <span className="role">{user.role}</span> · <LevelBadge level={user.clearance} />{" "}
+              <span className="role">{user.role === "dpo" ? "data protection officer" : user.role}</span> · <LevelBadge level={user.clearance} />{" "}
               {user.departments.map((d) => (
                 <DeptBadge key={d} dept={d} />
               ))}
@@ -145,7 +146,7 @@ export default function App() {
         {page === "analytics" && canAudit && <Analytics canSeeQuestions={canReview} canClearCache={canSync} />}
         {page === "feedback" && canReview && <Feedback />}
         {page === "sync" && canSync && <Sync />}
-        {page === "privacy" && canSync && <Privacy me={user.user_id} />}
+        {page === "privacy" && canPrivacy && <Privacy me={user.user_id} />}
         {page === "access" && accessEnabled && <Access onChange={refreshAccess} />}
       </main>
     </div>

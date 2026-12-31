@@ -1,12 +1,14 @@
 import { type FormEvent, useEffect, useState } from "react";
 import {
-  type AdminUser,
   api,
   ApiError,
   apiUrl,
+  type DocumentHold,
+  type DocumentRecord,
   type ErasurePreview,
   type LegalHold,
   type PrivacyCounts,
+  type PrivacyPerson,
   type PrivacyRun,
   type RetentionPolicy,
   type RetentionResult,
@@ -25,6 +27,8 @@ const LABELS: Record<keyof PrivacyCounts, string> = {
   account: "account",
   names_replaced: "names on documents and syncs replaced",
   audit_rows_masked: "audit entries masked",
+  documents: "documents",
+  document_versions: "document versions",
 };
 const when = (ts: number | null | undefined) => (ts ? new Date(ts * 1000).toLocaleString() : "");
 const errorText = (err: unknown, fallback: string) => (err instanceof ApiError ? err.message : fallback);
@@ -52,11 +56,11 @@ function PolicyCard({ onSaved }: { onSaved: () => void }) {
   if (!policy) return <div className="card">{error ?? "Loading…"}</div>;
 
   const num = (v: string) => Math.max(0, Math.min(36500, Math.round(Number(v) || 0)));
-  const setDept = (d: string, v: string) => {
-    const next = { ...policy.department_chat_days };
+  const setDept = (key: "department_chat_days" | "department_document_days", d: string, v: string) => {
+    const next = { ...policy[key] };
     if (v === "") delete next[d];
     else next[d] = num(v);
-    setPolicy({ ...policy, department_chat_days: next });
+    setPolicy({ ...policy, [key]: next });
   };
   const save = async (e: FormEvent) => {
     e.preventDefault();
@@ -97,7 +101,31 @@ function PolicyCard({ onSaved }: { onSaved: () => void }) {
             <label key={d}>
               <DeptBadge dept={d} />
               <input type="number" min={0} aria-label={`${d} conversation days`} placeholder={`${policy.chat_days}`}
-                value={policy.department_chat_days[d] ?? ""} onChange={(e) => setDept(d, e.target.value)} />
+                value={policy.department_chat_days[d] ?? ""} onChange={(e) => setDept("department_chat_days", d, e.target.value)} />
+            </label>
+          ))}
+        </div>
+      </div>
+      <div className="policy-grid">
+        <label>Documents (days since last upload)
+          <input type="number" min={0} value={policy.document_days}
+            onChange={(e) => setPolicy({ ...policy, document_days: num(e.target.value) })} />
+          <span className="muted small">{daysText(policy.document_days)} · every version goes; synced documents are left to their source</span>
+        </label>
+        <label>Old versions (days after replacement)
+          <input type="number" min={0} value={policy.superseded_days}
+            onChange={(e) => setPolicy({ ...policy, superseded_days: num(e.target.value) })} />
+          <span className="muted small">{daysText(policy.superseded_days)} · the current version stays</span>
+        </label>
+      </div>
+      <div>
+        <div className="small"><strong>Documents by department</strong> <span className="muted">· e.g. HR records 7 years (2555 days)</span></div>
+        <div className="dept-days">
+          {DEPTS.map((d) => (
+            <label key={d}>
+              <DeptBadge dept={d} />
+              <input type="number" min={0} aria-label={`${d} document days`} placeholder={`${policy.document_days}`}
+                value={policy.department_document_days[d] ?? ""} onChange={(e) => setDept("department_document_days", d, e.target.value)} />
             </label>
           ))}
         </div>
@@ -145,7 +173,27 @@ function RetentionRun({ onRun }: { onRun: () => void }) {
           {!!result.details.skipped_for_hold && (
             <div className="warn">{result.details.skipped_for_hold} conversation(s) kept for a legal hold.</div>
           )}
+          {!!result.details.kept_for_hold && (
+            <div className="warn">{result.details.kept_for_hold} expired document(s) kept for a document hold.</div>
+          )}
+          {!!result.details.kept_synced && (
+            <div className="muted small">{result.details.kept_synced} expired document(s) are synced: delete them at the source.</div>
+          )}
           {result.details.audit?.refused && <div className="error">Audit log: {result.details.audit.refused}</div>}
+          {!!result.details.documents?.length && (
+            <table className="table compact">
+              <thead><tr><th>Document</th><th>Department</th><th>Why</th></tr></thead>
+              <tbody>
+                {result.details.documents.map((d, i) => (
+                  <tr key={i}>
+                    <td>{d.title}{d.versions > 1 && <span className="muted"> · {d.versions} versions</span>}</td>
+                    <td><DeptBadge dept={d.department} /></td>
+                    <td className="small">{d.why}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
           {byDept.length > 0 && (
             <table className="table compact">
               <thead><tr><th>Owner's department</th><th>Period</th><th>Conversations</th><th>Messages</th></tr></thead>
@@ -190,7 +238,71 @@ function Reports({ runs }: { runs: PrivacyRun[] }) {
   );
 }
 
-function Holds({ users, holds, onChange }: { users: AdminUser[]; holds: LegalHold[]; onChange: () => void }) {
+function DocumentHolds({ record, holds, onChange }: { record: DocumentRecord[]; holds: DocumentHold[]; onChange: () => void }) {
+  const [target, setTarget] = useState("");
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const place = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    const [kind, value] = target.split(":", 2);
+    try {
+      await api.placeDocumentHold(kind === "dept" ? { department: value } : { doc_id: value }, reason);
+      setTarget("");
+      setReason("");
+      onChange();
+    } catch (err) {
+      setError(errorText(err, "Not placed"));
+    }
+  };
+  const heldDepts = new Set(holds.map((h) => h.department).filter(Boolean));
+  const expiring = record.filter((d) => d.keep_days > 0 && !d.synced);
+  return (
+    <div className="card">
+      <strong>Document holds</strong>
+      <div className="muted small">
+        Held documents are never deleted by retention: a whole department's, or one document with all its versions.
+        {expiring.length > 0 && ` ${expiring.length} document(s) have a retention period today.`}
+      </div>
+      {holds.length > 0 && (
+        <table className="table compact">
+          <thead><tr><th>Held</th><th>Reason</th><th>Placed</th><th /></tr></thead>
+          <tbody>
+            {holds.map((h) => (
+              <tr key={h.id}>
+                <td>{h.department ? <>All of <DeptBadge dept={h.department} /></> : h.document_title}</td>
+                <td>{h.reason}</td>
+                <td className="small">{h.created_by}<div className="muted">{when(h.created_at)}</div></td>
+                <td><button className="link danger" onClick={() => api.releaseDocumentHold(h.id).then(onChange)}>Release</button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <form className="hold-form" onSubmit={place}>
+        <select aria-label="Documents to hold" value={target} onChange={(e) => setTarget(e.target.value)} required>
+          <option value="">Choose a department or document…</option>
+          <optgroup label="A whole department">
+            {DEPTS.filter((d) => !heldDepts.has(d)).map((d) => <option key={d} value={`dept:${d}`}>{d}</option>)}
+          </optgroup>
+          <optgroup label="One document">
+            {record.map((d) => (
+              <option key={d.id} value={`doc:${d.id}`}>
+                {d.title} · {d.department}{d.keep_days ? ` · kept ${daysText(d.keep_days)}` : ""}
+              </option>
+            ))}
+          </optgroup>
+        </select>
+        <input aria-label="Document hold reason" value={reason} minLength={5} maxLength={500} required
+          placeholder="Reason, e.g. litigation or an audit" onChange={(e) => setReason(e.target.value)} />
+        <button className="ghost">Place hold</button>
+      </form>
+      {error && <div className="error">{error}</div>}
+    </div>
+  );
+}
+
+function Holds({ users, holds, onChange }: { users: PrivacyPerson[]; holds: LegalHold[]; onChange: () => void }) {
   const [who, setWho] = useState("");
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -240,7 +352,7 @@ function Holds({ users, holds, onChange }: { users: AdminUser[]; holds: LegalHol
   );
 }
 
-function Forget({ users, me, onDone }: { users: AdminUser[]; me: string; onDone: () => void }) {
+function Forget({ users, me, onDone }: { users: PrivacyPerson[]; me: string; onDone: () => void }) {
   const [who, setWho] = useState("");
   const [preview, setPreview] = useState<ErasurePreview | null>(null);
   const [confirm, setConfirm] = useState("");
@@ -322,11 +434,15 @@ function Forget({ users, me, onDone }: { users: AdminUser[]; me: string; onDone:
 }
 
 export default function Privacy({ me }: { me: string }) {
-  const [users, setUsers] = useState<AdminUser[]>([]);
+  const [users, setUsers] = useState<PrivacyPerson[]>([]);
   const [holds, setHolds] = useState<LegalHold[]>([]);
+  const [docHolds, setDocHolds] = useState<DocumentHold[]>([]);
+  const [record, setRecord] = useState<DocumentRecord[]>([]);
   const [runs, setRuns] = useState<PrivacyRun[]>([]);
   const load = () => {
-    api.users().then(setUsers).catch(() => {});
+    api.privacyPeople().then(setUsers).catch(() => {});
+    api.documentHolds().then(setDocHolds).catch(() => {});
+    api.documentRecord().then(setRecord).catch(() => {});
     api.legalHolds().then(setHolds).catch(() => {});
     api.privacyRuns().then(setRuns).catch(() => {});
   };
@@ -337,7 +453,7 @@ export default function Privacy({ me }: { me: string }) {
         <div>
           <h2>Privacy and retention</h2>
           <p className="muted">
-            How long conversations and records are kept, legal holds, and erasing a person's data on request. Every run
+            How long conversations, records and documents are kept, legal holds, and erasing a person's data on request. Every run
             and erasure leaves a deletion report and an audit entry.
           </p>
         </div>
@@ -347,6 +463,7 @@ export default function Privacy({ me }: { me: string }) {
         <RetentionRun onRun={load} />
         <Reports runs={runs} />
         <Holds users={users} holds={holds} onChange={load} />
+        <DocumentHolds record={record} holds={docHolds} onChange={load} />
         <Forget users={users} me={me} onDone={load} />
       </div>
     </div>

@@ -59,6 +59,7 @@ DEPARTMENTS: tuple[str, ...] = (COMPANY_WIDE, "finance", "hr", "engineering", "s
 class Role(StrEnum):
     EMPLOYEE = "employee"
     MANAGER = "manager"
+    DPO = "dpo"  # data protection officer: retention, legal holds, exports and erasure; reads no extra documents
     ADMIN = "admin"
 
 
@@ -71,12 +72,16 @@ class Permission(StrEnum):
     REVIEW_FEEDBACK = "review_feedback"  # sees other users' questions and answers: admins only
     APPROVE_ACCESS = "approve_access"  # decide access requests: managers for their departments, admins for all
     MANAGE_ALL_DEPARTMENTS = "manage_all_departments"
+    MANAGE_PRIVACY = "manage_privacy"  # retention policy, legal holds, exports and erasure of anyone's data
 
 
 ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
     Role.EMPLOYEE: frozenset({Permission.CHAT, Permission.WEB_SEARCH}),
     Role.MANAGER: frozenset({Permission.CHAT, Permission.WEB_SEARCH, Permission.UPLOAD, Permission.DELETE,
                              Permission.APPROVE_ACCESS}),
+    # separation of duties: the officer handles personal data, but can't read, upload or delete other departments'
+    # documents. Admins keep the permission unless PRIVACY_OFFICER_ONLY withholds it (see AuthService).
+    Role.DPO: frozenset({Permission.CHAT, Permission.WEB_SEARCH, Permission.MANAGE_PRIVACY}),
     Role.ADMIN: frozenset(Permission),
 }
 
@@ -94,10 +99,12 @@ class Principal:
     extra_permissions: frozenset[Permission] = field(default_factory=frozenset)
     # active temporary grants: (department, highest classification) pairs, already filtered by expiry
     grants: frozenset[tuple[str, Classification]] = field(default_factory=frozenset)
+    # taken away by deployment settings, e.g. manage_privacy from admins when only the officer may erase
+    withheld_permissions: frozenset[Permission] = field(default_factory=frozenset)
 
     @property
     def permissions(self) -> frozenset[Permission]:
-        return ROLE_PERMISSIONS[self.role] | self.extra_permissions
+        return (ROLE_PERMISSIONS[self.role] | self.extra_permissions) - self.withheld_permissions
 
     def has(self, permission: Permission) -> bool:
         return permission in self.permissions
