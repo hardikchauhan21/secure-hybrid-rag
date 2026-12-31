@@ -9,10 +9,17 @@ updates:
     directory: /frontend
     schedule: {interval: weekly}
     groups:
+      # the React plugin's majors require the matching Vite major, so update them in one PR
+      vite:
+        patterns: [vite, "@vitejs/*"]
       npm-minor: {update-types: [minor, patch]}
   - package-ecosystem: docker
     directory: /backend
     schedule: {interval: monthly}
+    ignore:
+      # onnxruntime (fastembed's runtime) publishes wheels up to cp314; revisit when cp315 wheels exist
+      - dependency-name: python
+        versions: [">=3.15"]
   - package-ecosystem: docker
     directory: /frontend
     schedule: {interval: monthly}
