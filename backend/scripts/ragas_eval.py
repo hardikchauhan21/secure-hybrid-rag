@@ -29,6 +29,9 @@ from pathlib import Path
 BACKEND = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BACKEND))
 
+# Ragas sends usage analytics to its vendor by default; an internal evaluation should not phone home.
+os.environ.setdefault("RAGAS_DO_NOT_TRACK", "true")
+
 from app.config import Settings  # noqa: E402
 from app.llm.client import DEFAULT_MODELS  # noqa: E402
 from app.security.auth import principal_from_user  # noqa: E402

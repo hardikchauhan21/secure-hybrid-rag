@@ -15,6 +15,11 @@ concurrency:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # oldest supported (pyproject requires-python) and the version the Docker image ships
+        python: ["3.12", "3.14"]
     defaults:
       run:
         working-directory: backend
@@ -22,7 +27,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python }}
           cache: pip
           cache-dependency-path: backend/requirements*.txt
       - name: Install
@@ -50,7 +55,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: eval-report
+          name: eval-report-py${{ matrix.python }}
           path: backend/eval/results-ci/
 
   frontend:
@@ -62,7 +67,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: "26"  # same major as the frontend Docker build stage
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
