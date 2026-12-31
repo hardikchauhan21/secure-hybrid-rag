@@ -18,7 +18,7 @@ def _db(tmp_path, key=b"k1"):
 
 def test_untouched_chain_verifies(tmp_path):
     assert _db(tmp_path).verify_audit_chain() == {"valid": True, "checked": 5, "first_invalid_id": None,
-                                                  "legacy_rows": 0}
+                                                  "legacy_rows": 0, "pruned_rows": 0}
 
 
 def test_edited_row_is_detected(tmp_path):
@@ -68,7 +68,8 @@ def test_legacy_database_is_migrated(tmp_path):
     con.close()
     db = Database(path)
     db.audit("chat")
-    assert db.verify_audit_chain() == {"valid": True, "checked": 1, "first_invalid_id": None, "legacy_rows": 1}
+    assert db.verify_audit_chain() == {"valid": True, "checked": 1, "first_invalid_id": None, "legacy_rows": 1,
+                                         "pruned_rows": 0}
 
 
 def test_verify_endpoint_admin_only(client, tokens):

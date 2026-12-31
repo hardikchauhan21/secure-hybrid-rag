@@ -173,6 +173,17 @@ never reach the database. Synced files pass the same injection scan, size limit 
 A run that would delete most of a source holds the deletions until an admin forces them, so an unmounted share
 can't empty the index. Synced documents can't be changed by hand. Every run is audited. Details: [SYNC.md](SYNC.md).
 
+### 14. Retention and erasure
+
+Personal data has a retention period (per department for conversations), applied daily with a report per run.
+Erasure deletes a person's account and everything tied to it, and needs the email typed to confirm; legal holds
+block it. The audit log is never edited, because its hash chain is the integrity control. An erased person is
+recognised by user id and an HMAC of their email (not the email), masked in every audit view and excluded from
+analytics. Audit retention prunes only from the start of the chain, after verifying it (a tampered log is never
+pruned), stops at anyone under hold, and stores an anchor so verification continues. Privacy endpoints need
+`manage_all_departments`; every policy change, hold, export, run and erasure is audited. Details:
+[PRIVACY.md](PRIVACY.md).
+
 ## Attack → control mapping
 
 | Attack | Stopped by |

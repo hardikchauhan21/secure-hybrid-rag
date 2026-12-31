@@ -165,6 +165,11 @@ class Settings(BaseSettings):
     access_requests: bool = True
     access_grant_default_days: int = Field(7, ge=1, le=365)
     access_grant_max_days: int = Field(30, ge=1, le=365)
+    # --- data retention (defaults; admins change them on the Privacy page). 0 keeps forever. ---------------
+    retention_chat_days: int = Field(365, ge=0, le=36500)            # conversations inactive this long
+    retention_access_request_days: int = Field(730, ge=0, le=36500)  # closed access requests
+    retention_audit_days: int = Field(0, ge=0, le=36500)             # audit log (pruned from its start)
+    retention_scheduler: bool = True  # apply the policy once a day in the background
     # --- document sync (folders, Git repositories, S3 buckets) ------------------------------------
     sync_scheduler: bool = True  # run sources with an interval in the background
     # folder sources must be inside one of these (default: <DATA_DIR>/sync); JSON list in the environment

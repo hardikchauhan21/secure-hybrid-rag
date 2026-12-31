@@ -52,6 +52,12 @@ live web search.
   **knowledge-gap report** groups unanswered questions by topic with embeddings and ranks them by how many people
   asked ("per diem: 18 people, 5 wordings"). It then checks each topic: no document exists, the askers lack
   access to one that does, or it is answered now. [docs/ANALYTICS.md](docs/ANALYTICS.md)
+- **Data retention and the right to be forgotten.** Conversations expire per department (HR 60 days, Legal
+  kept…), closed access requests and old audit entries too, applied daily with a deletion report per run. **Legal
+  holds** stop both retention and erasure. Erasing a person deletes their account, chats, feedback and requests;
+  the hash-chained **audit log is never edited**: their entries are masked in every view and left out of analytics,
+  and audit retention prunes from the start of the chain with an anchor, so it still verifies. Everyone can download
+  their own data. [docs/PRIVACY.md](docs/PRIVACY.md)
 - **Automatic document sync.** Keep the index in step with shared folders, Git repositories and S3 buckets. Path
   **rules** decide each file's department and classification (a file no rule matches is skipped, never guessed);
   edited files become new versions, renames keep their document, deleted files leave the index, and a source that
@@ -222,7 +228,7 @@ refused. Setup for your own identity provider: [docs/SSO.md](docs/SSO.md).
 make install        # venv + backend deps + frontend deps
 make dev-backend    # API on :8000 with the sample corpus (embedded Qdrant)
 make dev-frontend   # UI on :5173
-make test           # 362 tests, no network needed
+make test           # 369 tests, no network needed
 make eval           # evaluation report -> backend/eval/results/
 make bench          # prompt-injection detector on 4 public benchmarks
 ```

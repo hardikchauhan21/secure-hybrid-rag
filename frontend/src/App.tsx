@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, session, setUnauthorizedHandler, type PublicConfig, type User } from "./api";
+import { api, apiUrl, session, setUnauthorizedHandler, type PublicConfig, type User } from "./api";
 import Login from "./pages/Login";
 import Chat from "./pages/Chat";
 import Documents from "./pages/Documents";
 import Admin from "./pages/Admin";
 import Feedback from "./pages/Feedback";
+import Privacy from "./pages/Privacy";
 import Sync from "./pages/Sync";
 import Access from "./pages/Access";
 import Analytics from "./pages/Analytics";
 import { DeptBadge, LevelBadge } from "./components/Badges";
 
-type Page = "chat" | "documents" | "admin" | "feedback" | "access" | "analytics" | "sync";
+type Page = "chat" | "documents" | "admin" | "feedback" | "access" | "analytics" | "sync" | "privacy";
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -98,6 +99,9 @@ export default function App() {
           {canSync && (
             <button className={page === "sync" ? "active" : ""} onClick={() => setPage("sync")}>Sync</button>
           )}
+          {canSync && (
+            <button className={page === "privacy" ? "active" : ""} onClick={() => setPage("privacy")}>Privacy</button>
+          )}
           {canAudit && (
             <button className={page === "admin" ? "active" : ""} onClick={() => setPage("admin")}>
               Security &amp; Audit
@@ -129,6 +133,8 @@ export default function App() {
               ))}
             </div>
           </div>
+          <a className="link my-data" href={apiUrl("/api/privacy/me/export")} download
+            title="Download everything stored about you">My data</a>
           <button className="ghost" onClick={logout}>Sign out</button>
         </div>
       </header>
@@ -139,6 +145,7 @@ export default function App() {
         {page === "analytics" && canAudit && <Analytics canSeeQuestions={canReview} />}
         {page === "feedback" && canReview && <Feedback />}
         {page === "sync" && canSync && <Sync />}
+        {page === "privacy" && canSync && <Privacy me={user.user_id} />}
         {page === "access" && accessEnabled && <Access onChange={refreshAccess} />}
       </main>
     </div>

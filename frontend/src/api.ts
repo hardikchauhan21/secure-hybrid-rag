@@ -363,6 +363,62 @@ export interface AuthConfig {
   sso: { provider: string; login_url: string } | null;
 }
 
+export interface RetentionPolicy {
+  chat_days: number;
+  department_chat_days: Record<string, number>;
+  access_request_days: number;
+  audit_days: number;
+  updated_by?: string | null;
+  updated_at?: number | null;
+}
+export interface PrivacyCounts {
+  conversations?: number;
+  messages?: number;
+  feedback?: number;
+  access_requests?: number;
+  audit_rows?: number;
+  feedback_on_their_answers?: number;
+  sso_links?: number;
+  account?: number;
+  names_replaced?: number;
+  audit_rows_masked?: number;
+}
+export interface PrivacyRun {
+  id: string;
+  kind: "retention" | "erasure";
+  started_at: number;
+  dry_run: boolean;
+  triggered_by: string;
+  subject_id: string | null;
+  reference: string | null;
+  status: string;
+  counts: PrivacyCounts;
+  details: {
+    by_department?: Record<string, { conversations: number; messages: number; days: number }>;
+    skipped_for_hold?: number;
+    audit?: { rows: number; refused?: string };
+    kept?: { audit_rows: number; approver_decisions: number };
+  };
+}
+export interface RetentionResult extends Omit<PrivacyRun, "kind" | "started_at" | "triggered_by" | "subject_id" | "reference"> {}
+export interface LegalHold {
+  id: string;
+  user_id: string;
+  user_email: string | null;
+  user_name: string | null;
+  reason: string;
+  created_by: string;
+  created_at: number;
+}
+export interface ErasurePreview {
+  dry_run: true;
+  status: "ready" | "held";
+  counts: PrivacyCounts;
+  subject: { id: string; email: string; name: string };
+  holds: { reason: string; created_by: string; created_at: number }[];
+  kept: { audit_rows: number; approver_decisions: number };
+}
+
 export type SyncKind = "folder" | "git" | "s3";
 export interface SyncRule {
   match: string;
@@ -526,6 +582,26 @@ export const api = {
     request<Analytics>(`/api/admin/analytics?days=${days}&tz_offset=${-new Date().getTimezoneOffset()}`),
   knowledgeGaps: (days: number, minPeople: number) =>
     request<GapReport>(`/api/admin/analytics/gaps?days=${days}&min_people=${minPeople}`),
+  retentionPolicy: () => request<RetentionPolicy>("/api/admin/privacy/policy"),
+  saveRetentionPolicy: ({ chat_days, department_chat_days, access_request_days, audit_days }: RetentionPolicy) =>
+    request<RetentionPolicy>("/api/admin/privacy/policy", {
+      method: "PUT",
+      body: JSON.stringify({ chat_days, department_chat_days, access_request_days, audit_days }),
+    }),
+  runRetention: (dry_run: boolean) =>
+    request<RetentionResult>("/api/admin/privacy/retention/run", { method: "POST", body: JSON.stringify({ dry_run }) }),
+  privacyRuns: () => request<PrivacyRun[]>("/api/admin/privacy/runs"),
+  legalHolds: () => request<LegalHold[]>("/api/admin/privacy/holds"),
+  placeHold: (user_id: string, reason: string) =>
+    request<LegalHold>("/api/admin/privacy/holds", { method: "POST", body: JSON.stringify({ user_id, reason }) }),
+  releaseHold: (id: string) => request<void>(`/api/admin/privacy/holds/${id}`, { method: "DELETE" }),
+  previewErasure: (id: string) =>
+    request<ErasurePreview>(`/api/admin/privacy/users/${id}/erase`, { method: "POST", body: JSON.stringify({ dry_run: true }) }),
+  eraseUser: (id: string, confirm_email: string, reference: string) =>
+    request<PrivacyRun>(`/api/admin/privacy/users/${id}/erase`, {
+      method: "POST",
+      body: JSON.stringify({ confirm_email, reference: reference || null }),
+    }),
   syncSources: () => request<SyncSource[]>("/api/admin/sync/sources"),
   createSyncSource: (body: SyncSourceInput) =>
     request<SyncSource>("/api/admin/sync/sources", { method: "POST", body: JSON.stringify(body) }),

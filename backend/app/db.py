@@ -184,6 +184,58 @@ CREATE TABLE IF NOT EXISTS sync_runs (
     items TEXT NOT NULL DEFAULT '[]'
 );
 CREATE INDEX IF NOT EXISTS idx_sync_runs_source ON sync_runs(source_id, started_at);
+-- Privacy: the retention policy, legal holds, erased people and a report for every retention run and erasure.
+CREATE TABLE IF NOT EXISTS kv_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_by TEXT,
+    updated_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS legal_holds (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    created_by TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    released_by TEXT,
+    released_at REAL
+);
+CREATE INDEX IF NOT EXISTS idx_holds_user ON legal_holds(user_id, released_at);
+-- People erased under the right to be forgotten: their audit entries stay (the chain must verify) but are masked
+-- in every view and left out of analytics. Only a keyed hash of the email is kept, to recognise it.
+CREATE TABLE IF NOT EXISTS erased_subjects (
+    user_id TEXT PRIMARY KEY,
+    email_hash TEXT NOT NULL,
+    erased_at REAL NOT NULL,
+    erased_by TEXT NOT NULL,
+    reference TEXT
+);
+CREATE TABLE IF NOT EXISTS privacy_runs (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,                 -- retention, erasure
+    started_at REAL NOT NULL,
+    finished_at REAL,
+    dry_run INTEGER NOT NULL DEFAULT 0,
+    triggered_by TEXT NOT NULL,         -- an email, or "schedule"
+    subject_id TEXT,                    -- erasure: the (now deleted) user id
+    reference TEXT,                     -- erasure: the request or ticket it answers
+    status TEXT NOT NULL,
+    counts TEXT NOT NULL DEFAULT '{}',
+    details TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS idx_privacy_runs ON privacy_runs(kind, started_at);
+-- Where the audit chain starts after old rows were pruned: verification resumes from this hash.
+CREATE TABLE IF NOT EXISTS audit_anchor (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    through_id INTEGER NOT NULL,
+    last_hash TEXT NOT NULL,
+    pruned_rows INTEGER NOT NULL,
+    updated_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS job_leases (
+    name TEXT PRIMARY KEY,
+    lease_until REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS restricted_terms (
     term TEXT NOT NULL,
     department TEXT NOT NULL,
@@ -611,6 +663,30 @@ class Database:
         return [dict(r) | {"counts": json.loads(r["counts"]), "items": json.loads(r["items"]),
                            "dry_run": bool(r["dry_run"])} for r in rows]
 
+    def try_lease(self, name: str, seconds: float) -> bool:
+        """A named job lease shared by every replica (SQLite: one writer at a time makes this atomic)."""
+        now = time.time()
+        with self.connect() as c:
+            c.execute("INSERT OR IGNORE INTO job_leases(name, lease_until) VALUES (?, 0)", (name,))
+            return c.execute("UPDATE job_leases SET lease_until=? WHERE name=? AND lease_until<?",
+                             (now + seconds, name, now)).rowcount == 1
+
+    def release_lease(self, name: str) -> None:
+        with self.connect() as c:
+            c.execute("UPDATE job_leases SET lease_until=0 WHERE name=?", (name,))
+
+    def get_setting(self, key: str) -> dict | None:
+        with self.connect() as c:
+            row = c.execute("SELECT value, updated_by, updated_at FROM kv_settings WHERE key=?", (key,)).fetchone()
+        return None if row is None else {"value": json.loads(row["value"]), "updated_by": row["updated_by"],
+                                         "updated_at": row["updated_at"]}
+
+    def put_setting(self, key: str, value, updated_by: str) -> None:
+        with self.connect() as c:
+            c.execute("INSERT INTO kv_settings(key,value,updated_by,updated_at) VALUES (?,?,?,?) ON CONFLICT(key)"
+                      " DO UPDATE SET value=excluded.value, updated_by=excluded.updated_by,"
+                      " updated_at=excluded.updated_at", (key, json.dumps(value), updated_by, time.time()))
+
     def update_document_dates(self, doc_id: str, **fields: float | None) -> None:
         allowed = {k: v for k, v in fields.items() if k in ("effective_at", "review_by")}
         if not allowed:
@@ -942,9 +1018,11 @@ class Database:
     def verify_audit_chain(self) -> dict:
         """Recompute the chain; report the first broken link (edited, deleted or inserted row)."""
         with self.connect() as c:
+            anchor = c.execute("SELECT through_id, last_hash, pruned_rows FROM audit_anchor WHERE id=1").fetchone()
             rows = c.execute(f"SELECT id,{','.join(_AUDIT_FIELDS)},prev_hash,row_hash FROM audit_log ORDER BY id")\
                 .fetchall()
-        prev, checked, legacy = _GENESIS, 0, 0
+        # after retention pruned the oldest rows, the chain continues from the last pruned row's hash
+        prev, checked, legacy = (anchor["last_hash"] if anchor else _GENESIS), 0, 0
         for r in rows:
             if r["row_hash"] is None:  # written before the chain existed
                 legacy += 1
@@ -953,7 +1031,8 @@ class Database:
             if r["prev_hash"] != prev or not hmac.compare_digest(r["row_hash"], self._audit_hash(prev, values)):
                 return {"valid": False, "checked": checked, "first_invalid_id": r["id"], "legacy_rows": legacy}
             prev, checked = r["row_hash"], checked + 1
-        return {"valid": True, "checked": checked, "first_invalid_id": None, "legacy_rows": legacy}
+        return {"valid": True, "checked": checked, "first_invalid_id": None, "legacy_rows": legacy,
+                "pruned_rows": anchor["pruned_rows"] if anchor else 0}
 
     def list_audit(
         self, *, limit: int = 100, offset: int = 0, event_type: str | None = None, blocked: bool | None = None
@@ -971,13 +1050,38 @@ class Database:
         with self.connect() as c:
             rows = c.execute(sql, args).fetchall()
         out = []
+        erased = self.erased_index()
         for r in rows:
             d = dict(r)
             for k in ("reasons", "doc_ids", "details"):
                 d[k] = json.loads(d[k])
             d["blocked"] = bool(d["blocked"])
-            out.append(d)
+            out.append(self.mask_erased(d, erased))
         return out
+
+    # ------------------------------------------------------------------ erased people (right to be forgotten)
+    def email_hash(self, email: str | None) -> str | None:
+        if not email:
+            return None
+        return hmac.new(self.audit_key, b"erased:" + email.strip().lower().encode(), hashlib.sha256).hexdigest()
+
+    def erased_index(self) -> tuple[set[str], set[str]]:
+        with self.connect() as c:
+            rows = c.execute("SELECT user_id, email_hash FROM erased_subjects").fetchall()
+        return {r["user_id"] for r in rows}, {r["email_hash"] for r in rows}
+
+    def mask_erased(self, row: dict, erased: tuple[set[str], set[str]]) -> dict:
+        """An erased person's audit entry, as every view shows it: who and what they asked are hidden."""
+        ids, hashes = erased
+        if not ids:
+            return row
+        details = row.get("details") if isinstance(row.get("details"), dict) else None
+        if row.get("user_id") in ids or self.email_hash(row.get("user_email")) in hashes:
+            row = row | {"user_email": "[erased]", "query": "[erased]" if row.get("query") else row.get("query"),
+                         "erased": True}
+        if details and self.email_hash(details.get("requester")) in hashes:
+            row = row | {"details": details | {"requester": "[erased]"}, "erased": True}
+        return row
 
     def audit_stats(self) -> dict:
         with self.connect() as c:
@@ -1004,9 +1108,12 @@ class Database:
         }
 
     # ---------------------------------------------------------- analytics
-    def chat_audit_rows(self, since: float, *, outcome: str | None = None, limit: int | None = None) -> list[dict]:
+    def chat_audit_rows(self, since: float, *, outcome: str | None = None, limit: int | None = None,
+                        exclude_erased: bool = False) -> list[dict]:
         sql = ("SELECT ts,user_id,route,blocked,doc_ids,latency_ms,details,query FROM audit_log"
                " WHERE event_type='chat' AND ts>=?")
+        if exclude_erased:  # their questions are never quoted again (restriction of processing)
+            sql += " AND (user_id IS NULL OR user_id NOT IN (SELECT user_id FROM erased_subjects))"
         args: list = [since]
         if outcome:
             sql += " AND json_extract(details,'$.outcome')=?"

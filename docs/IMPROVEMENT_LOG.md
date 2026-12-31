@@ -235,6 +235,24 @@ and a run in Chromium.
 | live check | held and removed rows didn't show which department they belonged to | shown from the last sync |
 | live check | the documents table's action cell lost its row background and wrapped Delete under the link | a normal table cell |
 
+## Iteration 19: data retention and the right to be forgotten
+
+Retention per department, legal holds, exports and erasure, with the audit chain left intact
+([PRIVACY.md](PRIVACY.md)). Checked by 7 tests, 150 days of simulated use in Chromium, and audit pruning on a
+simulated log.
+
+| Found by | Problem | Fix |
+|---|---|---|
+| design review | erasing a person's audit rows would break the hash chain, and the log is the legal record | rows are kept and masked in every view, and left out of analytics |
+| design review | keeping the erased email to mask it would keep personal data | a keyed hash of the email is kept; failed sign-ins and requester fields are matched by hash |
+| design review | pruning a tampered audit log would destroy the evidence | the chain is verified first; pruning refuses if it is broken |
+| design review | deleting old audit rows from the middle would break verification | prune only a prefix and store an anchor hash that verification starts from |
+| design review | an erased person's sessions would stay valid until they expired | the account is deleted, so tokens fail at once (tested) |
+| live check | the retention form lost the admin's edits when a late (double-fetched) response arrived | a loaded policy is never replaced by a late response |
+| live check | the policy form sent read-only fields and the save was refused | only the policy fields are sent |
+| live check | with eight tabs, the top bar wrapped tab names and "Sign out" | labels don't wrap; the model badge hides on narrower screens |
+| live check | audit pruning removed nothing on a demo log whose first rows were new | documented: pruning stops at the first newer row, by design |
+
 ## Open items (not yet addressed)
 
 - Multi-hop, aggregation and world-knowledge questions ("biggest deal", "wine from a customer") need an LLM. The
@@ -250,6 +268,8 @@ and a run in Chromium.
   live tests with Okta and Entra ID; SAML.
 - Disagreements without figures ("managers approve" vs "directors approve") need an LLM judge; versions are only
   compared within a series, so a new memo doesn't supersede the old policy automatically.
+- Privacy: a separate data-protection-officer role (today erasure needs the admin's `manage_all_departments`),
+  retention for uploaded documents themselves, and erasure of mentions of a person inside documents.
 - Document sync: SharePoint, Google Drive and Confluence connectors (OAuth per tenant), and inheriting each file's own
   sharing permissions instead of path rules.
 - Postgres as an option alongside SQLite for multi-node deployments, and anchoring the audit chain in an external

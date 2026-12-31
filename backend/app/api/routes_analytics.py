@@ -43,7 +43,8 @@ def dashboard(days: int = Days, tz_offset: int = TzOffset, _: Principal = Depend
 
 def _gaps(services: Services, days: int, min_people: int, *, include_askers: bool = False) -> dict:
     db = services.db
-    rows = db.chat_audit_rows(time.time() - days * 86400, outcome="not_found", limit=analytics.MAX_GAP_QUESTIONS)
+    rows = db.chat_audit_rows(time.time() - days * 86400, outcome="not_found", limit=analytics.MAX_GAP_QUESTIONS,
+                              exclude_erased=True)
     embedder = services.store.embedder
     return analytics.knowledge_gaps(
         rows, embedder.embed_documents, threshold=services.settings.knowledge_gap_similarity,
