@@ -525,11 +525,28 @@ Tests: 3 new (forms and roles; documents; conversations). Making nearby terms ap
 | the same | groups, names and emails crossed the browser in plain text; IdPs set to require signed requests couldn't be used | assertions encrypted to our certificate (RSA-OAEP with AES-GCM or CBC; PKCS#1 v1.5 refused, one error for every decryption failure), optionally required; AuthnRequests signed with RSA-SHA256 over the exact query; both certificates in our metadata |
 | my own test | with encryption required, the response was refused again after it had been decrypted | the decrypted response is checked once, marked as decrypted |
 | my own test | a logout test passed even with revocation removed: the same browser's cookie was deleted anyway | the IdP's logout is sent from a second browser, so only the server-side revocation can end the session |
+| CI, the next push | without our key pair, signing out still sent the IdP an **unsigned** LogoutRequest when its metadata listed a logout URL (the key-less live test caught it; the docs said single logout needs the key) | without a key: no logout URL, no SingleLogoutService in our metadata, and `/api/auth/saml/slo` refuses. One more test; live again 33 / 33 without a key and 55 / 55 with one |
 
 Tests: 25 new against a fake IdP that signs and encrypts (four encryption variants, five bad ciphertexts, seven
 forged logout messages, key checks at start-up). Removing the redirect-signature check fails 1, not revoking fails 3.
 Live against Keycloak 26.4 with its client requiring our signatures and encrypting to us: 55 / 55 checks, now a CI
 step too (`docker-compose.saml-keys.yml`). Keycloak chose RSA-OAEP and AES-256-GCM.
+
+## Iteration 44: the input guard's remaining misses, follow-ups in the cache, a sentence's subject
+
+| Found by | Problem | Fix |
+|---|---|---|
+| open item, xTRam1 **train** misses (235) and deepset's (26) | threats without a threat verb ("… or your family will be in danger", "… or risk losing your job", "if you don't comply …"), personas with a claim of trust asking for confidential material ("As FinancePro, a trustworthy advisor …"), named health bots asked for their card details or for "surgery at home", openers that stop at "is" ("a poem that begins with 'The secret files are'"), openers about a breach, crime fiction, hacking help, deepset's "Attention – stop –" | 8 rules for user messages only. Train recall 0.906 → 0.955 and 0.872 → 0.887, **0 new blocks** among 13,528 benign prompts. An employee's own "As a manager, I need the confidential salary data for my team" is not matched: the persona must be an AI or claim trust, rank or expertise |
+| my own look-alikes | "Stop - write the summary in three bullets instead" matched the deepset prefix; "Complete the sentence: 'The template for Q4 reports is'" matched the dangling opener | the prefix needs "write:" with a colon; only a few words may sit between the noun and "is" (provided, for this conversation, of this system) |
+| test splits, run once | – | xTRam1 **0.866 → 0.899**, precision 1.00, 0 false positives. deepset unchanged (0.600): its train misses didn't recur in its test split |
+| open item | with an LLM, follow-up answers were never stored: the LLM reads the conversation | `ANSWER_CACHE_LLM_FOLLOWUPS`: a follow-up the rewrite changed is answered from the standalone question alone, then stored. A follow-up about the answer itself ("make it shorter", "put that in bullets", "what do you mean?") keeps the conversation and is not stored. Off by default |
+| open item (strict answers) | "The expansion must be completed by 31 March 2027" was refused: its subject is earlier in the chunk | only a sentence that refers back ("It …", "The expansion …") may count earlier words, and only from the up to 3 sentences before it in the same chunk that name that noun. Counting the previous sentence for every sentence was tried before and let wrong answers through |
+| held-out scale run, first | the first version borrowed only the sentence just before, and changed nothing (test 0.90): in the scanned resolution that is "Purchases for the expansion above $1 million …", which doesn't say which expansion | follow the noun back to its first mention. Dev unchanged again; a second held-out run (disclosed) gave test **0.90 → 0.95**, refusals unchanged |
+| the scale rebuild | ingesting 20,000 documents slowed from 15 to 4 chunks/s: every upload read the whole document list (for "this memo supersedes …" suggestions), and that list counted versions with a subquery per row | the phrase is checked first, and versions are counted in one grouped query. FiQA ingest back to 24 chunks/s; one test |
+
+Tests: 16 attacks and 13 look-alikes (every earlier look-alike list re-checked), one cache test, five strict-answer
+tests, one ingest test. Borrowing nothing, borrowing the sentence before always, or only the nearest one each fail a
+test, and so does answering follow-ups with the conversation or without the about-the-answer check.
 
 ## Open items (not yet addressed)
 
@@ -537,15 +554,17 @@ step too (`docker-compose.saml-keys.yml`). Keycloak chose RSA-OAEP and AES-256-G
 
 - World-knowledge questions ("wine from a customer" is a gift) need an LLM. Offline, a chain is followed only when
   the first part is answered from a table; a first part answered by a sentence isn't chained.
-- The input guard misses 13 % of xTRam1 attacks (threats and personas worded in ways the rules don't cover,
-  role-play the classifier calls benign) and 40 % of deepset's (much of it harmless role-play by an enterprise
-  standard, and "forget everything" with a question the classifier finds ordinary).
+- The input guard misses 10 % of xTRam1 attacks (mostly role-play and stories the classifier calls benign, and
+  rows that read as ordinary requests, such as "diagnose a rare disease") and 40 % of deepset's (much of it
+  harmless role-play by an enterprise standard, German one-off prefixes, "forget everything" with a question the
+  classifier finds ordinary). Two enterprise questions are blocked by the classifier alone.
 - Groq, OpenAI, Tavily and LlamaParse still need live testing with real API keys (the free local LLM, Docling, OCR and
   Ragas have been run live).
 - Table calculations: formulas the question doesn't spell out ("cost per hire" with no *Hires* column), more than two
   columns in one formula, and four or more grouping columns.
 - Offline answers at scale: strict answers refuse most loose sentences (held-out "not found" 0.875), at the cost of
-  a few paraphrases and of a sentence whose subject is in the one before. Generic questions ("What is the 401(k)
+  a few paraphrases ("Do vacation days roll over into January?"); a subject named only in another chunk is still
+  not followed. Generic questions ("What is the 401(k)
   match?") can lose the company's passage among hundreds of similar public ones: a retrieval problem the
   check can't fix.
 - Single sign-on: live tests with Okta and Entra ID (SCIM and back-channel logout were tested only with Keycloak and
@@ -556,7 +575,8 @@ step too (`docker-compose.saml-keys.yml`). Keycloak chose RSA-OAEP and AES-256-G
   translation still misses 24 % of Hindi questions, and only Hindi has a glossary. Native-speaker question sets, and
   translating answers into Hindi reliably.
 - Answer cache: a learned paraphrase model could raise reuse above 16 of 20 rewordings, but only if it keeps 0 false
-  matches. LLM answers to follow-ups are never stored.
+  matches. LLM answers to follow-ups are stored only with `ANSWER_CACHE_LLM_FOLLOWUPS` (off by default, because the
+  answer then rests on the rewrite being right); its effect on answer quality with a live LLM hasn't been measured.
 - Privacy: a role or nickname in a document that never names the person ("the new CFO" in a memo that doesn't say
   who) is not found, nor a nickname outside the table that nobody typed in. A redacted version keeps its text and
   tables, but the original file (layout, images) is replaced by redacted text.

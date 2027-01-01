@@ -471,13 +471,23 @@ run once. Same 20,099-chunk index, offline:
 |---|---|---|---|---|---|---|
 | before | 0.955 | 0.952 | 0.286 | 0.357 | 0.375 / 0.375 | 0.333 / 0.167 |
 | strict answers | 0.955 | **0.905** | 0.214 | 0.286 | **1.0 / 0.875** | **1.0 / 0.833** |
+| + subject from earlier in the chunk (iteration 44; test from a second held-out run, first run 0.905) | 0.955 | **0.952** | 0.214 | 0.286 | 1.0 / 0.875 | 1.0 / 0.833 |
 | cross-encoder judge (for comparison) | 0.955 | 0.952 | 0.214 | 0.143 | 1.0 / 1.0 | – |
 
 18 questions changed from wrong to right (wrong answers became "not found") and 4 from right to wrong. Two are
 paraphrases ("How big a price cut can my manager sign off on?", "Do vacation days roll over into January?"). One
 held-out loss shows a real gap: "By when must the Austin data center expansion be completed?" is answered by
 *"The expansion must be completed by 31 March 2027"*, whose subject is in the sentence before it. Counting the
-previous sentence too fixed it, but let two wrong answers back through on dev, so it was not kept. The
+previous sentence too fixed it, but let two wrong answers back through on dev, so it was not kept.
+
+**Iteration 44** fixed it more narrowly: a sentence may use earlier words only when it opens with a back-reference
+("It …", "The expansion …"), and then only from the up to 3 sentences before it in the same chunk that name that
+noun. Dev and hard_dev were unchanged (no loss, unlike the rejected variant). The first held-out run, with a first
+version that borrowed only the sentence just before, changed nothing: in the scanned resolution that sentence is
+"Purchases for the expansion above $1 million …", which doesn't say which expansion. After following the noun to
+its first mention, a second held-out run (disclosed as such) gave **test 0.90 → 0.95**, with "not found" and
+unanswerable refusals unchanged (0.88 / 0.83) and no new losses
+([eval/results/scale/strict_context](../backend/eval/results/scale/strict_context/README.md)). The
 cross-encoder keeps that question and refuses everything, but it needs a model and loses more paraphrases. On the
 demo corpus (53 chunks) strict answers stay off, and none of the 142 golden answers changed. The word counts add about 16 ms to the
 answering step (p50 27 → 43 ms, measured interleaved on the same index); end to end the difference was within

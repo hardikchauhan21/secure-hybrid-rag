@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from app.db import Database
-from app.freshness import replacement_target, version_changes
+from app.freshness import mentions_replacement, replacement_target, version_changes
 from app.guardrails.injection import InjectionDetector
 from app.ingestion.chunker import Chunk, chunk_document
 from app.ingestion.ocr import OcrOptions
@@ -154,9 +154,11 @@ class IngestionService:
         if previous:
             changes = version_changes(self.store.document_text(previous["id"]), "\n".join(c.text for c in chunks))
         suggestion = None
-        if not previous:  # "This memo supersedes the travel policy": suggest making it the policy's next version
+        text = "\n".join(c.text for c in chunks if not c.metadata.get("injection_flag"))  # not quarantined text
+        if not previous and mentions_replacement(text):
+            # "This memo supersedes the travel policy": suggest making it the policy's next version. The phrase is
+            # checked first, so an ordinary upload never reads the document list (the scale test: 20,000 uploads)
             same_department = [d for d in self.db.list_documents() if d["department"] == department]
-            text = "\n".join(c.text for c in chunks if not c.metadata.get("injection_flag"))  # not quarantined text
             suggestion = replacement_target(text, same_department)
         self._index(doc_id, parsed.title, safe_name, department, level, chunks)
         added = False

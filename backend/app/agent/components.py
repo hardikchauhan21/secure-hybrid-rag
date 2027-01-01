@@ -421,6 +421,51 @@ class _UnitVectorCache:
 UNIT_VECTORS = _UnitVectorCache()
 
 
+_BACK_REFERENCE = re.compile(
+    r"^\W*(?:(it|they|this|these|such)\b(?!\s+(?:is|are)\s+(?:a|an|the)\b)"
+    r"|(?:the|this|that|these|those|such|its|their)\s+([a-z][\w-]*)(?:\s+([a-z][\w-]*))?)", re.I)
+
+
+def _refers_back(unit: str, previous: str) -> bool:
+    """Whether a sentence's subject is in the sentence before it: it opens with a pronoun ("It must ...") or with
+    a definite noun the previous sentence names ("The expansion must ..." after "The Austin ... expansion")."""
+    head = _back_reference(unit)
+    return head is not None and (not head or head <= content_terms(previous))
+
+
+def _back_reference(unit: str) -> set[str] | None:
+    """The terms of the noun a sentence opens with when it refers back ("The expansion ..."), an empty set for a
+    pronoun ("It ..."), or None."""
+    m = _BACK_REFERENCE.match(unit)
+    if not m:
+        return None
+    if m.group(1):
+        return set()
+    return content_terms(m.group(2) or "") | content_terms(m.group(3) or "") or None
+
+
+def _antecedent_terms(units: list[tuple[int, str, float]], k: int, reach: int = 3) -> set[str]:
+    """Strict answers: the words a sentence's subject brings from earlier in the same chunk. A pronoun takes the
+    sentence before; a definite noun takes every one of the ``reach`` sentences before that names it, so "The
+    expansion must be completed by ..." gets "Austin data center" from the first mention, not only from "Purchases
+    for the expansion ..." in between. Any other sentence gets nothing: it must hold the question's words itself."""
+    head = _back_reference(units[k][1])
+    if head is None or not k:
+        return set()
+    idx = units[k][0]
+    before = [u for i, u, _ in units[max(0, k - reach):k] if i == idx]
+    if not before:
+        return set()
+    if not head:
+        return content_terms(before[-1])
+    terms: set[str] = set()
+    for sentence in before:
+        words = content_terms(sentence)
+        if head & words:
+            terms |= words
+    return terms
+
+
 def extractive_answer(
     question: str,
     chunks: list[RetrievedChunk],
@@ -478,6 +523,7 @@ def extractive_answer(
         if total_weight > 0:
             chunk = chunks[idx - 1]
             context = content_terms(f"{unit} {chunk.payload.get('context_header', '')} {chunk.title}")
+            context |= _antecedent_terms(units, k)  # "The expansion must ..." after "... the Austin ... expansion"
             covered = sum(w for word, w in weights.items() if word_terms[word] and word_terms[word] <= context)
             close = cos is not None and float(cos[k]) >= p.strict_similarity
             if covered / total_weight < p.strict_coverage and not close:

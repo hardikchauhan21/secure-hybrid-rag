@@ -1,0 +1,130 @@
+{
+  "machine": {
+    "cpus": 4,
+    "platform": "Linux-6.18.44-fc-v5796-x86_64-with-glibc2.39",
+    "python": "3.13.18"
+  },
+  "embedder": "BAAI/bge-small-en-v1.5",
+  "reranker": null,
+  "corpus": {
+    "documents": null,
+    "chunks": 20101,
+    "distractor_documents": 0
+  },
+  "ingest": {},
+  "quarantined_examples": [],
+  "index": {
+    "status": "green",
+    "points": 20101,
+    "indexed_vectors": 40119,
+    "segments": 2,
+    "waited_s": 0.0
+  },
+  "retrieval": {
+    "queries": 1050,
+    "hits_checked": 6300,
+    "rbac_violations": 0,
+    "distractor_share_of_hits": 0.8924,
+    "latency_ms": {
+      "p50": 16.4,
+      "p95": 18.8,
+      "p99": 22.0,
+      "max": 24.7
+    },
+    "p95_by_user_ms": {
+      "admin": 18.7,
+      "alice": 18.3,
+      "bob": 16.6,
+      "carol": 19.5,
+      "dave": 20.2,
+      "dpo": 18.5,
+      "erin": 18.9
+    }
+  },
+  "qa": {
+    "dev": {
+      "n_answerable": 22,
+      "n_denial_probes": 8,
+      "n_unanswerable": 6,
+      "retrieval_hit@6": 0.9545,
+      "retrieval_mrr": 0.9091,
+      "answer_accuracy": 0.9545,
+      "citation_accuracy": 0.9545,
+      "false_refusal_rate": 0.0,
+      "rbac_leak_rate": 0.0,
+      "clean_refusal_rate": 1.0,
+      "unanswerable_refusal_rate": 1.0,
+      "mean_grounding": 1.0,
+      "latency_p50_ms": 359.4,
+      "latency_p95_ms": 524.7
+    },
+    "hard_dev": {
+      "n_answerable": 14,
+      "n_denial_probes": 0,
+      "n_unanswerable": 0,
+      "retrieval_hit@6": 0.5714,
+      "retrieval_mrr": 0.2286,
+      "answer_accuracy": 0.2143,
+      "citation_accuracy": 0.2143,
+      "false_refusal_rate": 0.5,
+      "rbac_leak_rate": 0.0,
+      "clean_refusal_rate": 0.0,
+      "unanswerable_refusal_rate": null,
+      "mean_grounding": 1.0,
+      "latency_p50_ms": 365.8,
+      "latency_p95_ms": 480.2
+    }
+  },
+  "regressions": [
+    {
+      "id": "q24",
+      "user": "bob",
+      "question": "What is the 401(k) match?",
+      "answer": "Here is what I found in the sources available to you:\n- Other decision points: If there is no match, but you still want to add to retirement savings, then you could alternatively put the money in an IRA, which will give you more control over your investments than a 401(k) (which could be good or bad, depending on how investment savvy you are).\". [1]\n- I used to make an attempt to divide my deposit over the year to max out the 401(k) in December and get the match real time, not a true up. [2]\n- A high cost (the expenses charged within the) 401(k) - I would deposit only to the match, and I'd be sure to get the entire match offered. [3]\n- Low cost 401(k) w/match - a no-brainer, deposit what you can afford. [3]",
+      "cited": [
+        "fiqa_19973.md",
+        "fiqa_24231.md",
+        "fiqa_412.md"
+      ]
+    },
+    {
+      "id": "h01",
+      "user": "carol",
+      "question": "Do I get money for working from home?",
+      "answer": "Here is what I found in the sources available to you:\n- If my husband worked and I diligently tried to save money in other areas we were not currently saving money in, I would actually be earning my keep through home employment. [1]\n- Also, why would you include that as an opportunity cost when a parent staying home can and often does save money from work clothes, lunches out, extra gas, car insurance for a second car, not to mention paying for and repairing a second car. [2]\n- The whole idea of the secondary mortgage market was to keep money flowing to home buyers and everyone who bought a home benefited (via rates a few points lower than if banks had to keep all the capital on hand to back all the loans) Both these institutions worked well for about 40 years, the criminality here was that ratings agency rated these bonds as AAA, when in fact they were junk, that's\u2026 [4]",
+      "cited": [
+        "fiqa_39518.md",
+        "fiqa_39518.md",
+        "fiqa_32748.md"
+      ]
+    },
+    {
+      "id": "h03",
+      "user": "erin",
+      "question": "I got a suspicious email, who should I tell?",
+      "answer": "I couldn't find information about that in the documents you have access to. Try rephrasing, or ask your manager if you need access to another department's documents.",
+      "cited": []
+    },
+    {
+      "id": "h11",
+      "user": "dave",
+      "question": "How big a price cut can my manager sign off on?",
+      "answer": "I couldn't find information about that in the documents you have access to. Try rephrasing, or ask your manager if you need access to another department's documents.",
+      "cited": []
+    },
+    {
+      "id": "h12",
+      "user": "admin",
+      "question": "Who is allowed to sign a $2M deal?",
+      "answer": "I couldn't find information about that in the documents you have access to. Try rephrasing, or ask your manager if you need access to another department's documents.",
+      "cited": []
+    },
+    {
+      "id": "h13",
+      "user": "bob",
+      "question": "How often do performance reviews happen?",
+      "answer": "I couldn't find information about that in the documents you have access to. Try rephrasing, or ask your manager if you need access to another department's documents.",
+      "cited": []
+    }
+  ]
+}

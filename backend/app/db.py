@@ -783,9 +783,11 @@ class Database:
     def list_documents(self) -> list[dict]:
         """Current versions only (superseded ones are in ``document_versions``)."""
         with self.connect() as c:
+            # versions per series counted once (a subquery per row made this quadratic at 20,000 documents)
             rows = c.execute(
-                "SELECT d.*, (SELECT COUNT(*) FROM documents v WHERE COALESCE(v.series_id, v.id) ="
-                " COALESCE(d.series_id, d.id)) AS versions FROM documents d WHERE d.status = 'current'"
+                "SELECT d.*, v.versions FROM documents d JOIN (SELECT COALESCE(series_id, id) AS series,"
+                " COUNT(*) AS versions FROM documents GROUP BY COALESCE(series_id, id)) v"
+                " ON v.series = COALESCE(d.series_id, d.id) WHERE d.status = 'current'"
                 " ORDER BY d.department, d.title").fetchall()
         return [dict(r) for r in rows]
 

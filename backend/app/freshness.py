@@ -319,6 +319,11 @@ def _title_words(text: str) -> set[str]:
     return {_stem(w) for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in _STOP and len(w) > 1}
 
 
+def mentions_replacement(text: str) -> bool:
+    """Whether a text says it replaces something: cheap, so the document list is read only then."""
+    return _REPLACES.search(text[:20000]) is not None
+
+
 def replacement_target(text: str, documents: list[dict]) -> dict | None:
     """The document a new one says it replaces ("This memo supersedes the Gifts and Hospitality Policy"), among
     ``documents`` (current ones of the same department), or None. Only a suggestion: a person confirms it.

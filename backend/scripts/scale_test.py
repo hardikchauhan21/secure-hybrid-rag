@@ -281,6 +281,8 @@ def main() -> None:
     ap.add_argument("--baseline", type=Path, default=None,
                     help="evaluate.py results on the demo corpus alone, with the same settings, to compare against")
     ap.add_argument("--out", type=Path, default=BACKEND / "eval" / "results" / "scale")
+    ap.add_argument("--splits", nargs="+", default=["dev", "test", "hard_dev", "hard_test"],
+                    help="golden QA splits to run (decide on the dev splits before running the held-out ones)")
     args = ap.parse_args()
 
     tmp = Path(tempfile.mkdtemp(prefix="copilot-scale-"))
@@ -322,7 +324,7 @@ def main() -> None:
 
     print("golden QA at scale ...", flush=True)
     qa, rows = {}, []
-    for split in ("dev", "test", "hard_dev", "hard_test"):
+    for split in args.splits:
         qa[split], split_rows = run_qa(services, principals, [i for i in items if i["split"] == split])
         rows += split_rows
 

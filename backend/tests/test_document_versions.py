@@ -260,6 +260,19 @@ def test_replacement_target_matches_titles():
     assert freshness.replacement_target("This replaces the travel policy.", two) is None
 
 
+def test_an_ordinary_upload_never_reads_the_document_list(env, monkeypatch):
+    # the replacement suggestion reads every current document: only for a text that says it replaces something
+    # (otherwise ingesting 20,000 documents was quadratic, found by the scale test)
+    client, svc, t = env
+    reads = []
+    real = svc.db.list_documents
+    monkeypatch.setattr(svc.db, "list_documents", lambda: (reads.append(1), real())[1])
+    upload(client, t["admin"], "# Parking\n\nVisitors park in bay C.\n", name="parking.md", department="legal")
+    assert reads == []
+    assert not freshness.mentions_replacement("Visitors park in bay C.")
+    assert freshness.mentions_replacement(MEMO)
+
+
 def test_a_memo_that_says_it_replaces_a_policy_is_suggested_then_confirmed(env):
     client, svc, t = env
     old = upload(client, t["admin"], GIFTS, name="gifts.md", department="legal").json()

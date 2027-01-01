@@ -153,7 +153,9 @@ forum post about regulations being "rolled back". So once the asker can read at 
 counts come from Qdrant's full-text index under the same RBAC filter as retrieval, so a word found only in
 documents they can't read counts 0 and the weights reveal nothing. A sentence is served only if it, its heading
 and its title hold at least 60 % of the weight ("deployment" carries most of it), or if its cosine with the
-question is at least 0.8. Below 1,000 readable chunks nothing changes: on the demo corpus, paraphrases need the
+question is at least 0.8. A sentence that opens with a back-reference ("It …", "The expansion …") also counts the
+earlier sentences of its chunk (up to 3) that name the same noun, so "The expansion must be completed by 31 March
+2027" gets "Austin data center" from where the expansion was first named. Below 1,000 readable chunks nothing changes: on the demo corpus, paraphrases need the
 semantic path, and none of the 142 golden answers differ. The check costs one count per question word (about 3 ms
 each on a Qdrant server). It applies to offline answers; an LLM answer is verified as before.
 
