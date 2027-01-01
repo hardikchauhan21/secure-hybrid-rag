@@ -24,7 +24,10 @@ _STARTS = (r"who|whom|whose|what|when|where|which|why|how|is|are|was|were|can|co
 _BOUNDARY = re.compile(rf"(?:\?\s*|[;,]\s*(?:and\s+|also\s+|and\s+also\s+)?|\s+and\s+(?:also\s+)?)(?=(?:{_STARTS})\b)",
                        re.I)
 _STARTS_RE = re.compile(rf"^(?:{_STARTS})\b", re.I)
-_LEANS = re.compile(r"\b(it|its|that|this|those|these|they|them|their|there|he|she|his|her|one)\b", re.I)
+# "this quarter", "next month", "that year" name a time, not the earlier part's subject
+_LEANS = re.compile(r"\b(it|its|(?:that|this|those|these)(?!\s+(?:quarter|month|year|week|fiscal|fy|h[12]|q[1-4]|"
+                    r"period|morning|afternoon|evening|time|day|today)\b)|they|them|their|there|he|she|his|her|one)\b",
+                    re.I)
 MAX_PARTS = 3
 
 

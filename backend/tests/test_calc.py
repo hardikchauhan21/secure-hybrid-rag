@@ -448,3 +448,56 @@ def test_the_value_a_follow_up_refers_to():
     total = calc.answer("What is the total deal value?", [_chunk(PIPELINE)], SALES_USER)
     assert chained_value(total, "What is the total deal value?") is None  # no single row picked
     assert not any("SSN" in h for w in top.winners for h in w)
+
+
+# ----------------------------------------------------------------------------- differences, overdue, 3 groups
+SPENT = {**BUDGET, "doc_id": "d-spent", "sheet": "H1 Actuals", "header": ["Department", "Spent H1"],
+      "rows": [["Engineering", "8,900,000"], ["Sales", "6,300,000"], ["Marketing", "2,900,000"], ["HR", "1,400,000"]]}
+
+
+@pytest.mark.parametrize("question, expected", [
+    ("How much of the total budget is left after H1 for Engineering?", "9,600,000 (18,500,000 - 8,900,000)"),
+    ("How much budget does Sales still have available after H1?", "5,700,000 (12,000,000 - 6,300,000)"),
+    ("What is the total budget minus H1 spending for HR?", "1,700,000"),
+    ("What is the difference between the total budget and H1 spending for each department?",
+     "Engineering 9,600,000; Sales 5,700,000; Marketing 3,500,000; HR 1,700,000. Overall: 20,500,000"),
+])
+def test_differences_across_sheets(question, expected):
+    r = _calc(BUDGET, SPENT).answer(question, [_chunk(BUDGET), _chunk(SPENT)], FINANCE_USER)
+    assert r.op == "difference" and expected in r.answer
+
+
+@pytest.mark.parametrize("question", [
+    "What is the difference between headcount and H1 spend?",  # people minus dollars
+    "How much of the travel allowance is left after the offsite?",  # no such columns: never a plain total
+])
+def test_differences_that_mean_nothing_are_declined(question):
+    assert _calc(BUDGET, SPENT).answer(question, [_chunk(BUDGET), _chunk(SPENT)], FINANCE_USER) is None
+
+
+def test_overdue_is_before_today_and_not_done():
+    from datetime import date
+
+    tasks = {**PIPELINE, "doc_id": "d-tasks", "sheet": "Tasks", "title": "Tasks",
+             "header": ["Task", "Due Date", "Status", "Owner"],
+             "rows": [["Audit", "2026-11-01", "Open", "Sam"], ["Report", "2026-11-15", "Done", "Dave"],
+                      ["Review", "2026-12-24", "Open", "Sam"], ["Filing", "2026-12-10", "In progress", "Dave"],
+                      ["Payroll", "2026-12-18", "Open", "Sam"]]}
+    calc = _calc(tasks)
+    calc.today = lambda: date(2026, 12, 20)
+    r = calc.answer("Which tasks are overdue?", [_chunk(tasks)], SALES_USER)
+    assert r.answer.startswith("3 tasks in 'Tasks' where Due Date before today (2026-12-20) and Status not done")
+    assert "Audit, Filing, Payroll" in r.answer and "Report" not in r.answer and "Review" not in r.answer
+    r = calc.answer("How many tasks does Sam have past their due date?", [_chunk(tasks)], SALES_USER)
+    assert r.answer.startswith("2 tasks") and "Audit, Payroll" in r.answer
+    by_owner = calc.answer("Which tasks are late, by owner?", [_chunk(tasks)], SALES_USER).answer
+    assert by_owner.startswith("Tasks by Owner") and "Sam: 2 (Audit, Payroll); Dave: 1 (Filing)" in by_owner
+
+
+def test_three_grouping_columns():
+    deals = {**PIPELINE, "doc_id": "d-r", "header": ["Account", "Deal Value", "Stage", "Owner", "Region"],
+             "rows": [["A", "$100", "Commit", "Dave Sales", "East"], ["B", "$200", "Commit", "Dave Sales", "West"],
+                      ["C", "$300", "Pipeline", "Sam Ortiz", "East"], ["D", "$400", "Commit", "Dave Sales", "East"]]}
+    r = _calc(deals).answer("What is the total deal value by owner, stage and region?", [_chunk(deals)], SALES_USER)
+    assert r.group_by == "Owner and Stage and Region"
+    assert "Dave Sales, Commit, East: $500 (2 rows); Sam Ortiz, Pipeline, East: $300" in r.answer

@@ -173,3 +173,13 @@ def test_a_chain_stays_inside_the_askers_access(services, principals):
     assert "Legal" not in state["answer"] and "1,050,000" not in state["answer"]
     generate = next((s for s in state["trace"] if s["node"] == "generate"), {})
     assert "chained" not in generate
+
+
+@pytest.mark.parametrize("question", [
+    "What is the deal value for Acme Retail, and what is the total value of deals closing this quarter?",
+    "Who approves discounts above 15 percent, and how many deals close this month?",
+])
+def test_a_time_phrase_is_not_a_reference_to_the_earlier_part(question):
+    # "this quarter" names a time; borrowing "Acme Retail" made the total a total for Acme Retail alone
+    second = split_question(question)[1]
+    assert second.search == second.text[0].lower() + second.text[1:] and not second.leans

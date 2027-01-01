@@ -184,7 +184,10 @@ extraction can't do it, and in the live test a 1.5B LLM named the wrong deal. So
    owner", "by stage", "for each department" group by a text column, and "by owner and stage" or "each owner …
    per stage" by two; "owned by Sam Ortiz" is a filter, not a grouping. **Ratios:** "budget per head", "travel
    budget per employee" (when the word after "per" names a number column, not a text one), "what share of the
-   total budget is travel", "H1 spend as a share of the total budget".
+   total budget is travel", "H1 spend as a share of the total budget". **Differences:** "the difference between
+   the total budget and H1 spending", "total budget minus H1", "how much of the budget is left after H1", "how
+   much budget does Sales still have after H1"; declined when the two columns measure different things (dollars
+   minus a head count). Grouping takes up to three columns ("by owner, stage and region").
 2. **Is it about a table?** The most relevant graded chunk must come from a sheet. Otherwise "What is the maximum
    discount?" would compute the biggest deal in a sheet that happened to be retrieved. A sheet within 0.05 of a
    prose passage still answers, but only when the question names its columns (a grouping or a date).
@@ -197,7 +200,9 @@ extraction can't do it, and in the live test a 1.5B LLM named the wrong deal. So
    "by December 2026") apply to the date column named just before them; "the Q4 2026 pipeline" names the table
    and filters nothing. **Relative dates** ("this month", "next quarter", "last year", "this week", "in the next
    30 days", "in the last 90 days") are read from today's date, and the answer says which range that was ("this
-   month (December 2026)"). Dates are read as ISO, Excel date-times, "11/20/2026" and "20 Nov 2026". A tie between
+   month (December 2026)"). **Overdue** ("overdue", "past due", "late", "past their expected close date") means
+   the due-like date column is before today and a status or stage column, if there is one, isn't done, closed,
+   paid, won or lost. Dates are read as ISO, Excel date-times, "11/20/2026" and "20 Nov 2026". A tie between
    columns or tables is declined, and so is a table the question doesn't point at (no column, value or table
    word in common), a sum of percentages, or "how much … staff" (an amount, never a head count). A row name alone
    never picks a column the question doesn't name: "how much are we planning to spend on engineering" doesn't sum

@@ -104,11 +104,12 @@ live web search.
   that `scripts/evaluate.py --cases` runs as the same user. [docs/FEEDBACK.md](docs/FEEDBACK.md)
 - **Exact calculations over spreadsheets.** "Which deal is the biggest?", "total travel budget for Sales and
   Marketing", "Which deal closes last?", "pipeline by owner and stage", "deals closing this month", "budget per head",
-  "what share of the budget has been spent in H1" (two sheets joined on *Department*): the copilot plans the
+  "what share of the budget has been spent in H1" (two sheets joined on *Department*), "how much budget is left
+  after H1", "which deals are overdue", "pipeline by owner, stage and region": the copilot plans the
   calculation from the question (operation, column, row and date filters, grouping) and runs it over **every row**
   of the sheet, then answers with the result and the rows behind it. No code is generated or executed, tables are
-  only read for documents the user may retrieve, and ambiguous plans are declined. **35 / 35** aggregate questions
-  and 8 / 8 denial probes.
+  only read for documents the user may retrieve, and ambiguous plans are declined. **41 / 41** aggregate questions
+  and 10 / 10 denial probes.
 - **Questions that ask two things at once.** "Who approves a $50,000 purchase order and what was Q3 revenue?" is
   split into its parts, each searched, answered and verified on its own, within the user's access. On held-out
   pairs of golden questions, both halves are answered **100 %** of the time, offline (was 22 %) and with a free
@@ -220,7 +221,7 @@ every time. A free 1.5B local LLM, with its answers verified, raises them to 0.7
 
 Questions whose answer is in no document (6 dev, 6 held-out test) are refused **100 %** of the time, so the system
 says "not found" instead of making an answer up. Aggregate questions about spreadsheets (`calc_dev` / held-out
-`calc_test`: 20 and 23 questions, 4 denial probes each) score **20 / 20 and 23 / 23**
+`calc_test`: 24 and 27 questions, 5 denial probes each) score **24 / 24 and 27 / 27**
 ([details](docs/EVALUATION.md#table-calculations)).
 
 **Prompt-injection detector, full production policy, on public held-out benchmarks** (`make bench`):

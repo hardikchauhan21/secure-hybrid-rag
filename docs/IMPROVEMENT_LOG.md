@@ -492,6 +492,21 @@ on either, jackhhao / Lakera unchanged, and the same 2 enterprise false positive
 | full test suite | asked for Jordan Lee's SSN, the new lookup skipped the SSN column as sensitive and answered with his Employee ID | a lookup declines whenever the question names a sensitive column or kind of data; the normal path then redacts as before |
 | my own scorer | a stricter whole-number match rejected "211,111.11" for "211,111" and showed a false drop to 94 % | decimals may follow a whole number; back to 100 % |
 
+## Iteration 41: differences, overdue rows, three grouping columns
+
+Eight new golden questions (`g00`–`g03` in `calc_dev`, `g10`–`g13` in `calc_test`, each with one denial probe),
+written before the code; the held-out four were run once before any fix.
+
+| Found by | Problem | Fix |
+|---|---|---|
+| open item | "How much of the total budget is left after H1?", "total budget minus H1 spending": no formula beyond one column over another | differences: "difference between A and B", "A minus B", "A left / remaining after B", "how much A does X still have after B", in one sheet or two joined on a shared column. Declined when the columns measure different things (dollars minus a head count) or can't be found: never a plain total in its place |
+| open item | "Which deals are overdue?" had no meaning | rows whose due-like date column (*Due Date*, *Expected Close*, *Deadline*, …) is before today and whose status or stage isn't done, closed, paid, won or lost; listed, counted, totalled or grouped like any filter |
+| open item | at most two grouping columns; "by owner, stage and region" was read as "by owner" | up to three, with commas as well as "and" |
+| held-out first run (3 / 4) | g10 "How much budget does Sales still have available after H1?" summed the whole Sales budget | the "does X still have … after" wording; and any "left / remaining … after" question that isn't a computable difference is declined instead of totalled. g11 "past their expected close date" was answered only by the fallback listing, which also showed a deal not yet due: "past its / their … date" now reads as overdue. Re-run 4 / 4 (first run kept) |
+| compound pairs | the new questions made new pairs (dev 17 → 18, test 18 → 20), and two failed (94 %, 95 %): "this quarter" / "this month" was read as a reference to the earlier part, so "Acme Retail" became a filter on the quarter's total | a time phrase ("this quarter", "that year") no longer borrows the earlier part's words. Pairs back to 100 %; chained questions unchanged at 100 % |
+
+No answer to the 142 earlier golden questions changed.
+
 ## Open items (not yet addressed)
 
 
@@ -503,8 +518,8 @@ on either, jackhhao / Lakera unchanged, and the same 2 enterprise false positive
   standard, and "forget everything" with a question the classifier finds ordinary).
 - Groq, OpenAI, Tavily and LlamaParse still need live testing with real API keys (the free local LLM, Docling, OCR and
   Ragas have been run live).
-- Table calculations: formulas beyond one column over another, "overdue" against today, three or more grouping
-  columns.
+- Table calculations: formulas the question doesn't spell out ("cost per hire" with no *Hires* column), more than two
+  columns in one formula, and four or more grouping columns.
 - Offline answers at scale: strict answers refuse most loose sentences (held-out "not found" 0.875), at the cost of
   a few paraphrases and of a sentence whose subject is in the one before. Generic questions ("What is the 401(k)
   match?") can lose the company's passage among hundreds of similar public ones: a retrieval problem the

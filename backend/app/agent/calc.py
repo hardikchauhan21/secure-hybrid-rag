@@ -124,7 +124,7 @@ _EARLIEST = re.compile(r"\b(?:earliest|oldest|soonest|first(?!\s+(?:name|time)))
 _NEXT = re.compile(rf"\b(?:next|upcoming){_PERIOD_AHEAD}\b")
 _GROUP_WORD = r"(?!(?:per|by|each|for|and)\b)[a-z][a-z0-9]*"  # a phrase ends where the next grouping starts
 _GROUP = re.compile(r"\b(?:per|by|for\s+each|for\s+every|each|broken\s+down\s+by|grouped\s+by|split\s+by)\s+"
-                    rf"({_GROUP_WORD}(?:\s+{_GROUP_WORD}){{0,2}}(?:\s+and\s+(?:by\s+)?{_GROUP_WORD}(?:\s+{_GROUP_WORD})?)?)")
+                    rf"({_GROUP_WORD}(?:\s+{_GROUP_WORD}){{0,2}}(?:\s+and\s+(?:by\s+)?{_GROUP_WORD}(?:\s+{_GROUP_WORD})?){{0,2}})")
 
 
 def detect_date_operation(question: str) -> str | None:
@@ -139,7 +139,8 @@ def detect_date_operation(question: str) -> str | None:
 def group_phrases(question: str) -> list[str]:
     """The words after "per" / "by" / "for each": candidate names of a column to group by ("owner and stage" is two)."""
     out = []
-    for m in _GROUP.finditer(question.lower()):
+    q = re.sub(r"\s*,\s*(?:and\s+)?", " and ", question.lower())  # "by owner, stage and region"
+    for m in _GROUP.finditer(q):
         out += [_phrase(part) for part in re.split(r"\s+and\s+(?:by\s+)?", m.group(1)) if part.strip()]
     return out
 
@@ -147,7 +148,22 @@ def group_phrases(question: str) -> list[str]:
 # "budget per head", "travel budget per employee"; "what share of the budget is travel", "H1 spend as a share of
 # the total budget": one column divided by another (the same sheet, or two sheets joined on a shared column).
 _SHARE = r"(?:share|percentage|percent|proportion|fraction)"
+_TAIL = r"(?:\s+(?:for|in|of|at|where|by|per)\s+[a-z0-9 ]+)?\s*$"
 _RATIO_PATTERNS = (
+    # "the difference between the total budget and H1 spending", "total budget minus spent h1",
+    # "how much of the total budget is left after H1", "remaining budget after H1 spend"
+    ("difference", re.compile(rf"\bdifference\s+between\s+(?:the\s+)?(?P<num>[a-z0-9 ]+?)\s+and\s+(?:the\s+)?"
+                              rf"(?P<den>[a-z0-9 ]+?){_TAIL}")),
+    ("difference", re.compile(rf"(?P<num>[a-z0-9 ]+?)\s+(?:minus|less)\s+(?:the\s+)?(?P<den>[a-z0-9 ]+?){_TAIL}")),
+    ("difference", re.compile(r"(?:how\s+much\s+(?:of\s+)?)?(?:the\s+|its\s+|their\s+)?(?P<num>[a-z0-9 ]+?)\s+"
+                              r"(?:is\s+|are\s+|was\s+)?(?:left|remaining|remains|unspent|still\s+available)\s+"
+                              rf"after\s+(?:the\s+)?(?P<den>[a-z0-9 ]+?){_TAIL}")),
+    ("difference", re.compile(r"\b(?:remaining|unspent|leftover)\s+(?P<num>[a-z0-9 ]+?)\s+after\s+(?:the\s+)?"
+                              rf"(?P<den>[a-z0-9 ]+?){_TAIL}")),
+    # "how much budget does Sales still have (left / available) after H1": the row is named in between
+    ("difference", re.compile(r"how\s+much\s+(?P<num>[a-z0-9 ]+?)\s+(?:does|do|did|will)\s+[a-z0-9 ]+?\s+"
+                              r"(?:still\s+)?(?:have|has)\s+(?:still\s+)?(?:left|available|remaining|unspent)?\s*"
+                              rf"after\s+(?:the\s+)?(?P<den>[a-z0-9 ]+?){_TAIL}")),
     ("share", re.compile(rf"\b{_SHARE}\s+of\s+(?:the\s+|its\s+|their\s+|our\s+)?(?P<den>[a-z0-9 ]+?)\s+"
                          r"(?:is|are|was|were|goes\s+to|go\s+to|went\s+to|is\s+spent\s+on|has\s+been|have\s+been)"
                          r"\s+(?P<num>[a-z0-9 ]+?)\s*$")),
@@ -160,7 +176,7 @@ _RATIO_PATTERNS = (
 
 @dataclass
 class RatioAsk:
-    kind: str  # "per": num / den; "share": num / den as a percentage
+    kind: str  # "per": num / den; "share": num / den as a percentage; "difference": num - den
     num: set[str]
     den: set[str]
 
@@ -176,6 +192,11 @@ def detect_ratio(question: str) -> RatioAsk | None:
         filler = {"spent", "spend", "how", "much"}  # "has been spent in H1": the column is named by "H1"
         if kind == "share" and num - filler:
             num -= filler
+        if kind == "difference":
+            num -= {"how", "much", "what"}
+            spend = {"spending", "spend", "spent", "expense", "expenses", "cost", "costs"}
+            if den & spend and den - spend:  # "H1 spending": the column is named by "H1"
+                den -= spend
         if num and den:
             return RatioAsk(kind, num, den)
     return None
@@ -328,6 +349,7 @@ class DateFilter:
     end: date | None    # exclusive
     month: int | None   # a month named without a year: that month in any year
     text: str
+    overdue: bool = False  # also leave out rows whose status says they are done
 
     def test(self, d: date | None) -> bool:
         if d is None:
@@ -365,8 +387,14 @@ class TableCalculator:
         ratio = detect_ratio(question)
         if not chunks:
             return None
-        if detected is None and date_op is None and not groups and ratio is None:
-            return self._lookup(question, chunks, principal)
+        overdue = bool(_OVERDUE.search(question.lower()))
+        if detected is None and date_op is None and ((ratio is None and not groups) or overdue):
+            if not overdue:
+                return self._lookup(question, chunks, principal)
+            # "Which deals are overdue?": the rows past their due date, listed
+            noun = re.search(r"\b(?:which|what|any|many)\s+([a-z]+)\b", question.lower())
+            word = _stem(noun.group(1)) if noun else None
+            detected = ("count", word if word and word not in _STOP else None)
         # Only when the question is about a table: its best source must be a table chunk, not prose (otherwise
         # "What is the maximum discount?" would compute the biggest deal in a sheet that happened to be retrieved).
         top = max(chunks, key=lambda c: c.relevance)
@@ -384,8 +412,10 @@ class TableCalculator:
         if ratio is not None:
             if (result := self._ratio(ratio, tables, question, chunks)) is not None:
                 return result
-            if ratio.kind == "share":
-                return None  # a share that can't be computed: never answer with a plain total instead
+            if ratio.kind in ("share", "difference"):
+                return None  # a share or difference that can't be computed: never a plain total instead
+        if _REMAINDER.search(question.lower()):
+            return None  # "what is left after H1" that isn't a difference we can compute: never a plain total
         candidates = [c for t in tables
                       if (c := self._candidate(t, detected, date_op, groups, words, question)) is not None]
         if near:  # only when the question names the table's columns: "each owner", "closes last", "in Q4 2026"
@@ -483,35 +513,48 @@ class TableCalculator:
         den_rows = {_phrase(_cell(r, k_den.index)): (r, c_den.values[i]) for i, r in enumerate(t_den["rows"])
                     if _matches(r, f_den) and _cell(r, k_den.index)}
         pairs = [(_cell(r, k_num.index), a, den_rows[k][1]) for k, (r, a) in num_rows.items()
-                 if k in den_rows and a is not None and den_rows[k][1] not in (None, 0)]
+                 if k in den_rows and a is not None and den_rows[k][1] is not None
+                 and (ask.kind == "difference" or den_rows[k][1] != 0)]
         if not pairs:
             return None
-        share = ask.kind == "share"
-        unit = "" if share or c_den.unit == c_num.unit else c_num.unit
+        share, diff = ask.kind == "share", ask.kind == "difference"
+        if diff and (c_num.unit != c_den.unit
+                     or bool(c_num.raw_tokens & _COUNT_WORDS) != bool(c_den.raw_tokens & _COUNT_WORDS)):
+            return None  # dollars minus a head count means nothing
+        unit = c_num.unit if diff else ("" if share or c_den.unit == c_num.unit else c_num.unit)
 
         def shown(v: float) -> str:
             return f"{100 * v:.1f}%" if share else format_number(v, unit)
 
+        def calc(a: float, b: float) -> float:
+            return a - b if diff else a / b
+
         cite = _cite(chunks, t_num)
         cites = f"[{cite}]" + ("" if same or (c2 := _cite(chunks, t_den)) == cite else f"[{c2}]")
-        what = f"{c_num.name} as a share of {c_den.name}" if share else f"{c_num.name} per {c_den.name}"
+        what = (f"{c_num.name} as a share of {c_den.name}" if share else
+                f"{c_num.name} minus {c_den.name}" if diff else f"{c_num.name} per {c_den.name}")
         name = t_num["sheet"] if same else f"{t_num['sheet']}' and '{t_den['sheet']}"
         total_num, total_den = sum(a for _, a, _ in pairs), sum(b for _, _, b in pairs)
         where = _describe_filters(cols_num, f_num, [r for r, _ in num_rows.values()])
         if len(pairs) == 1:
             key, a, b = pairs[0]
-            text = (f"{what}{where or f' for {key}'}: {shown(a / b)} ({format_number(a, c_num.unit)} / "
+            sign = "-" if diff else "/"
+            text = (f"{what}{where or f' for {key}'}: {shown(calc(a, b))} ({format_number(a, c_num.unit)} {sign} "
                     f"{format_number(b, c_den.unit)}) {cites}, from '{name}'.")
         else:
-            ranked = sorted(pairs, key=lambda p: p[1] / p[2], reverse=True)
-            lines = "; ".join(f"{key} {shown(a / b)}" for key, a, b in ranked[:12])
+            ranked = sorted(pairs, key=lambda p: calc(p[1], p[2]), reverse=True)
+            lines = "; ".join(f"{key} {shown(calc(a, b))}" for key, a, b in ranked[:12])
             more = f"; … and {len(ranked) - 12} more" if len(ranked) > 12 else ""
-            text = (f"{what} by {k_num.name}{where} {cites}: {lines}{more}. Overall: {shown(total_num / total_den)} "
-                    f"({format_number(total_num, c_num.unit)} / {format_number(total_den, c_den.unit)}), "
-                    f"from {len(pairs)} {k_num.name.lower()} values in '{name}'.")
+            sign = "-" if diff else "/"
+            text = (f"{what} by {k_num.name}{where} {cites}: {lines}{more}. Overall: "
+                    f"{shown(calc(total_num, total_den))} ({format_number(total_num, c_num.unit)} {sign} "
+                    f"{format_number(total_den, c_den.unit)}), from {len(pairs)} {k_num.name.lower()} values in "
+                    f"'{name}'.")
         filters = {cols_num[i].name: v for i, v in f_num.items()}
-        return CalcResult(text, "ratio" if not share else "share", table=name, doc_id=t_num["doc_id"],
-                          column=f"{c_num.name} / {c_den.name}", filters=filters, rows=len(pairs), cite=cite,
+        op = "share" if share else "difference" if diff else "ratio"
+        return CalcResult(text, op, table=name, doc_id=t_num["doc_id"],
+                          column=f"{c_num.name} {'-' if diff else '/'} {c_den.name}", filters=filters,
+                          rows=len(pairs), cite=cite,
                           group_by=k_num.name if len(pairs) > 1 else None)
 
     # ------------------------------------------------------------------ planning
@@ -575,11 +618,15 @@ class TableCalculator:
             op = "sum"  # "how many people": the Headcount column, added up
         index = {id(r): i for i, r in enumerate(table["rows"])}
         rows = [r for r in table["rows"] if _matches(r, cand.filters)
-                and (cand.dates is None or cand.dates.test(columns[cand.dates.index].dates[index[id(r)]]))]
+                and (cand.dates is None or cand.dates.test(columns[cand.dates.index].dates[index[id(r)]]))
+                and (cand.dates is None or not cand.dates.overdue or _not_done(r, columns))]
         label = _label_column(columns)
         where = _describe_filters(columns, cand.filters, rows)
         if cand.dates is not None:
             where += (" and " if where else " where ") + f"{columns[cand.dates.index].name} {cand.dates.text}"
+            status = [c for c in columns if not c.numeric and not c.is_date and c.raw_tokens & _STATUS_WORDS]
+            if cand.dates.overdue and status:
+                where += f" and {status[0].name} not done or closed"
         name = table["sheet"] if table["sheet"] != table["title"] else table["title"]
         total = len(table["rows"])
         if len(rows) == total:
@@ -915,6 +962,12 @@ def _date_filter(question: str, columns: list[Column], today: date | None = None
     if not dated:
         return None
     q = question.lower()
+    if today is not None and _OVERDUE.search(q):
+        # "overdue", "past due", "late": the due-like date column is before today
+        due = [c for c in dated if c.raw_tokens & _DUE_WORDS] or (dated if len(dated) == 1 else [])
+        if len(due) == 1:
+            return DateFilter(due[0].index, None, today, None, f"before today ({today.isoformat()})", overdue=True)
+        return None
     if today is not None:
         for m in _RELATIVE.finditer(q):
             col = _tied_column(dated, q, m.start())
@@ -953,13 +1006,31 @@ def _date_filter(question: str, columns: list[Column], today: date | None = None
     return None
 
 
+_OVERDUE = re.compile(r"\b(?:overdue|past\s+(?:its\s+|their\s+)?due|late|missed\s+(?:its\s+|their\s+|the\s+)?"
+                      r"(?:deadline|due\s+date|close\s+date)|behind\s+schedule|"
+                      # "past their expected close date", "past the deadline"
+                      r"past\s+(?:its|their|the)\s+(?:[a-z]+\s+){0,2}(?:date|deadline))\b")
+_REMAINDER = re.compile(r"\b(?:left|remaining|remains|unspent|available)\b.*\bafter\b")
+_DUE_WORDS = frozenset({"due", "deadline", "close", "end", "expiry", "expire", "expiration", "target", "renewal",
+                        "delivery", "completion", "finish"})
+# A row whose status or stage says it is finished is never overdue.
+_DONE = frozenset({"done", "closed", "complete", "completed", "paid", "won", "lost", "cancelled", "canceled",
+                   "resolved", "delivered", "closed won", "closed lost", "shipped"})
+_STATUS_WORDS = frozenset({"status", "stage", "state"})
+
+
+def _not_done(row: list[str], columns: list[Column]) -> bool:
+    return not any(_cell(row, c.index).lower() in _DONE for c in columns
+                   if not c.numeric and not c.is_date and c.raw_tokens & _STATUS_WORDS)
+
+
 def _title(what: str) -> str:
     return " ".join(p.upper() if p[0] == "q" else p.capitalize() for p in what.split())
 
 
 def _group_columns(columns: list[Column], groups: list[str], filters: dict[int, list[str]]) -> list[Column] | None:
     """The text columns named after "per" / "by" / "for each" ("by stage", "per owner", "by owner and stage", at
-    most two); never a row value ("owned by Sam Ortiz" filters by Owner, it doesn't group)."""
+    most three); never a row value ("owned by Sam Ortiz" filters by Owner, it doesn't group)."""
     found: list[Column] = []
     for phrase in groups:
         words = phrase.split()
@@ -972,7 +1043,7 @@ def _group_columns(columns: list[Column], groups: list[str], filters: dict[int, 
                 if hits[0] not in found:
                     found.append(hits[0])
                 break
-    return found[:2] or None
+    return found[:3] or None
 
 
 # ----------------------------------------------------------------------------- filters

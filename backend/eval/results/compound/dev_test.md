@@ -4,7 +4,7 @@ Two golden questions of the same user joined as one; correct = the key facts of 
 
 | split | mode | pairs | both parts correct | parts correct | both sources cited | split |
 |---|---|---|---|---|---|---|
-| dev | whole | 17 | 12% | 38% | 47% | 0 |
-| dev | split | 17 | 100% | 100% | 100% | 17 |
-| test | whole | 18 | 22% | 50% | 72% | 0 |
-| test | split | 18 | 100% | 100% | 100% | 18 |
+| dev | whole | 18 | 11% | 47% | 61% | 0 |
+| dev | split | 18 | 100% | 100% | 100% | 18 |
+| test | whole | 20 | 25% | 50% | 80% | 0 |
+| test | split | 20 | 100% | 100% | 100% | 20 |
