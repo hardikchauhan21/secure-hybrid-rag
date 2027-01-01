@@ -1346,7 +1346,9 @@ class Database:
         values = (
             ts or time.time(), request_id, user_id, user_email, event_type, severity,
             query[:2000] if query else None, route, int(blocked), json.dumps(reasons or []),
-            json.dumps(doc_ids or []), latency_ms, json.dumps(details or {}, default=str),
+            # as REAL reads it back: 12 is stored as 12.0, and hashing "12" would break the chain
+            json.dumps(doc_ids or []), None if latency_ms is None else float(latency_ms),
+            json.dumps(details or {}, default=str),
         )
         with self.connect() as c:
             if self._shared is None:
@@ -1384,9 +1386,13 @@ class Database:
     def verify_audit_chain(self) -> dict:
         """Recompute the chain; report the first broken link (edited, deleted or inserted row)."""
         with self.connect() as c:
-            anchor = c.execute("SELECT through_id, last_hash, pruned_rows FROM audit_anchor WHERE id=1").fetchone()
-            rows = c.execute(f"SELECT id,{','.join(_AUDIT_FIELDS)},prev_hash,row_hash FROM audit_log ORDER BY id")\
-                .fetchall()
+            return self.verify_audit_chain_on(c)
+
+    def verify_audit_chain_on(self, c) -> dict:
+        """The chain check on an open connection (the SQLite → PostgreSQL migration checks before it commits)."""
+        anchor = c.execute("SELECT through_id, last_hash, pruned_rows FROM audit_anchor WHERE id=1").fetchone()
+        rows = c.execute(f"SELECT id,{','.join(_AUDIT_FIELDS)},prev_hash,row_hash FROM audit_log ORDER BY id")\
+            .fetchall()
         # after retention pruned the oldest rows, the chain continues from the last pruned row's hash
         prev, checked, legacy = (anchor["last_hash"] if anchor else _GENESIS), 0, 0
         for r in rows:

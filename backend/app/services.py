@@ -83,11 +83,14 @@ def seed(db: Database, settings: Settings) -> None:
             db.add_restricted_term(term, dept, cls)
 
 
+def audit_key_for(settings: Settings) -> bytes:
+    """The audit-chain key, derived from the server secret so it never lives in the database itself."""
+    return hmac.new(settings.jwt_secret.encode(), b"audit-log-chain", hashlib.sha256).digest()
+
+
 def build_services(settings: Settings, *, embedder=None, llm=None, web_search=None) -> Services:
     settings.data_dir.mkdir(parents=True, exist_ok=True)
-    # audit-chain key derived from the server secret, so it never lives in the database itself
-    audit_key = hmac.new(settings.jwt_secret.encode(), b"audit-log-chain", hashlib.sha256).digest()
-    db = Database(settings.database_url or settings.sqlite_path, audit_key=audit_key,
+    db = Database(settings.database_url or settings.sqlite_path, audit_key=audit_key_for(settings),
                   pool_size=settings.database_pool_size)
     with db.exclusive("seed"):  # replicas starting together create the demo users once
         seed(db, settings)

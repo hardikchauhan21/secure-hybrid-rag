@@ -78,3 +78,11 @@ def test_verify_endpoint_admin_only(client, tokens):
     assert client.get("/api/admin/audit/verify", headers=auth(tokens["carol"])).status_code == 403
     r = client.get("/api/admin/audit/verify", headers=auth(tokens["admin"]))
     assert r.status_code == 200 and r.json()["valid"] is True and r.json()["checked"] > 0
+
+
+def test_a_whole_number_latency_keeps_the_chain_valid(tmp_path):
+    """latency_ms is REAL: 12 reads back as 12.0, so it must be hashed as 12.0 too."""
+    db = Database(tmp_path / "chain.db", audit_key=b"k")
+    db.audit(event_type="query", latency_ms=12)
+    db.audit(event_type="query", latency_ms=3.25)
+    assert db.verify_audit_chain()["valid"]

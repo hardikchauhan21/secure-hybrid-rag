@@ -21,6 +21,23 @@ POSTGRES_PASSWORD=… JWT_SECRET=… docker compose -f docker-compose.yml -f doc
 | uploaded originals (for restore, re-index, redaction) | the uploads directory (`UPLOAD_DIR`), a shared volume | every server |
 | sessions | signed tokens; every server needs the same `JWT_SECRET`. Sign-out and revocation are in the database | every server |
 
+### Moving an existing SQLite deployment
+
+Stop the API server, then copy everything into an empty PostgreSQL database:
+
+```bash
+JWT_SECRET=… python -m scripts.migrate_sqlite_to_postgres --sqlite data/copilot.db \
+    --postgres postgresql://copilot:…@db:5432/copilot
+```
+
+Everything is kept as it is: ids, password hashes, conversations, grants, document versions, the answer cache and
+the audit log with its hash chain. The script creates the schema, refuses a target that already holds rows, and
+copies every table (parents before the tables that reference them) in one transaction. Before it commits, it checks
+every table's row count and a digest of all its rows, and verifies the audit chain on PostgreSQL. The chain key is
+derived from `JWT_SECRET`, so give it the server's: with another secret the SQLite chain doesn't verify and the
+script stops before copying. Any difference rolls the whole copy back. Then set `DATABASE_URL` on every server. The
+vector index (Qdrant) and the uploads directory are unchanged.
+
 First start is safe with several servers at once. Creating the schema, seeding the demo users and ingesting the
 sample corpus each run under a lock, and an index collection that another server created a moment earlier is
 simply used.
@@ -74,8 +91,7 @@ written. One set of queries means there is no second copy to keep in sync.
 - PostgreSQL is not tuned here: one pool of `DATABASE_POOL_SIZE` (default 10) connections per API process, no
   read replicas, schema migrations by `ALTER TABLE ADD COLUMN` at start (fine for added columns; a migration
   tool would be needed for anything else).
-- Moving an existing SQLite deployment to PostgreSQL has no migration script yet: start PostgreSQL empty and
-  re-ingest, or copy the tables.
+- The migration copies a stopped server's database: there is no live replication for moving with zero downtime.
 
 ## Settings
 

@@ -475,6 +475,13 @@ on either, jackhhao / Lakera unchanged, and the same 2 enterprise false positive
 | live run, local 7B model | split, but answered as one by the LLM from every part's sources: both halves right in 53 % of dev pairs (83 % held-out); it dropped or mixed up one half | each part goes to the LLM with only its own sources; security checks on the joined answer, then each LLM part is verified against its own sources (a failing part falls back to extraction, audited per part). dev 53 → 100 %, held-out 83 → 100 %, 0 of 37 LLM part answers replaced |
 | ruff (F823) | the new eval field shadowed the sample-corpus `generate()`: a fresh checkout would fail | renamed in the next commit (a lint run whose exit code was hidden by a pipe let it through) |
 
+## Iteration 39: SQLite → PostgreSQL migration
+
+| Found by | Problem | Fix |
+|---|---|---|
+| open item | an existing SQLite deployment couldn't move to PostgreSQL without re-ingesting | `scripts/migrate_sqlite_to_postgres.py`: every table copied in one transaction, ids and sequences kept; per-table row counts and row digests and the audit chain checked before commit; a non-empty target and the wrong `JWT_SECRET` refused. Tested on a used database (documents, tables, chats, cache vectors, audit log), then the server started on PostgreSQL and the chain continued |
+| the migration test | an audit row with a whole-number latency (`12`) was hashed as `12` but read back from the REAL column as `12.0`: the chain reported tampering. The server always writes decimals (`round(x, 1)`), so it never happened in use | latency is stored as a decimal before hashing; existing chains are unchanged |
+
 ## Open items (not yet addressed)
 
 
@@ -507,5 +514,4 @@ on either, jackhhao / Lakera unchanged, and the same 2 enterprise false positive
   replaced by redacted text.
 - Document sync: SharePoint, Google Drive and Confluence connectors (OAuth per tenant), and inheriting each file's own
   sharing permissions instead of path rules.
-- A SQLite → PostgreSQL migration script. Audit anchors were tested against moto's simulation of S3 Object Lock,
-  not a live Object Lock store.
+- Audit anchors were tested against moto's simulation of S3 Object Lock, not a live Object Lock store.
