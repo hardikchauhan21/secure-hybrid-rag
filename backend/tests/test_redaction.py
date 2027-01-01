@@ -132,6 +132,82 @@ def test_held_and_synced_documents_are_not_redacted(api):
 
 
 # ------------------------------------------------------------------ retention by classification and type
+def test_name_forms_and_roles_next_to_a_name():
+    forms = dict(redaction._name_forms("David Sales"))
+    assert forms["Dave"] == "nickname" and forms["Dave Sales"] == "nickname" and forms["D. Sales"] == "initial"
+    assert forms["David"] == "first name"
+    assert dict(redaction._name_forms("Bob Lane"))["Robert Lane"] == "nickname"  # both ways
+    assert redaction._name_forms("dave@helix.example") == [] and redaction._name_forms("Dave") == []
+    text = ("Approved by Dave Sales, VP of Sales, on 3 March. Chief Financial Officer Priya Shah signed. "
+            "Dave Sales (Head of Partnerships) joined. Dave Sales, Sam Ortiz and Lee attended.")
+    roles = {m["role"] for n in ("Dave Sales", "Priya Shah") for p in redaction._role_patterns(n)
+             for m in p.finditer(text)}
+    assert roles == {"VP of Sales", "Chief Financial Officer", "Head of Partnerships"}  # not "Sam Ortiz"
+
+
+NOTES = """# Northwind account notes
+
+Dave Sales, VP of Sales, owns the Northwind renewal. Ask the VP of Sales before any discount.
+Dave will send the contract on Friday.
+"""
+OTHER = """# Sales org chart 2024
+
+The VP of Sales in 2024 was Morgan Reyes. Dave from IT fixed the laptops.
+"""
+
+
+def test_nicknames_and_roles_are_redacted_only_where_the_person_is_named(api):
+    client, svc, t = api
+    h = auth(t["dpo"])
+    dave = svc.db.get_user_by_email("dave@helix.example")["id"]
+    notes = ingest(svc, "northwind_notes.md", NOTES)
+    other = ingest(svc, "org_chart.md", OTHER)
+
+    got = client.post("/api/admin/privacy/mentions/suggest", json={"user_id": dave}, headers=h)
+    assert got.status_code == 200, got.text
+    aliases = {a["term"]: a for a in got.json()["aliases"]}
+    assert aliases["VP of Sales"]["kind"] == "role" and aliases["VP of Sales"]["documents"] == 1
+    assert aliases["VP of Sales"]["documents_anywhere"] == 2  # the org chart's is someone else
+    assert aliases["Dave"]["documents"] == 1 and aliases["Dave"]["documents_anywhere"] == 2
+    assert "Morgan" not in got.text and "laptops" not in got.text  # terms and counts, never the text
+    assert client.post("/api/admin/privacy/mentions/suggest", json={"user_id": dave},
+                       headers=auth(t["carol"])).status_code == 403
+
+    nearby = ["VP of Sales", "Dave"]
+    found = client.post("/api/admin/privacy/mentions", json={"user_id": dave, "nearby": nearby}, headers=h).json()
+    docs = {d["id"]: d for d in found["documents"]}
+    assert set(docs) == {notes.doc_id} and docs[notes.doc_id]["mentions"] == 4  # name, role twice, "Dave"
+    done = client.post("/api/admin/privacy/mentions/redact",
+                       json={"user_id": dave, "nearby": nearby, "doc_ids": [notes.doc_id, other.doc_id]}, headers=h)
+    assert done.status_code == 200, done.text
+    assert done.json()["counts"]["mentions"] == 4 and done.json()["details"]["nearby"] == 2
+    text = svc.store.document_text(notes.doc_id)
+    assert "VP of Sales" not in text and "Dave" not in text and text.count("[redacted]") == 4
+    kept = svc.store.document_text(other.doc_id)  # someone else's role, another Dave: untouched
+    assert "The VP of Sales in 2024 was Morgan Reyes" in kept and "Dave from IT" in kept
+    # the audit log keeps counts, never the terms
+    with svc.db.connect() as c:
+        row = c.execute("SELECT details FROM audit_log WHERE event_type='mentions_redacted'").fetchone()
+    assert "VP of Sales" not in row["details"] and "Dave" not in row["details"]
+
+
+def test_conversations_get_nearby_terms_only_if_they_name_the_person(api):
+    _, svc, _ = api
+    with svc.db.connect() as c:
+        for cid, title, content in (("c1", "Dave Sales approvals", "Does the VP of Sales approve this?"),
+                                    ("c2", "Discounts", "Does the VP of Sales approve this?")):
+            c.execute("INSERT INTO conversations (id, user_id, title, created_at, updated_at) VALUES (?,?,?,?,?)",
+                      (cid, "u-x", title, time.time(), time.time()))
+            c.execute("INSERT INTO messages (id, conversation_id, role, content, metadata, created_at) "
+                      "VALUES (?,?,?,?,?,?)", (f"m-{cid}", cid, "user", content, "{}", time.time()))
+    terms = redaction.Terms(["Dave Sales"], ["VP of Sales"])
+    assert redaction.Redactor(svc).find(terms)["conversations"]["messages"] == 1
+    redaction.Redactor(svc)._redact_conversations(terms)
+    with svc.db.connect() as c:
+        msgs = {r["conversation_id"]: r["content"] for r in c.execute("SELECT conversation_id, content FROM messages")}
+    assert msgs == {"c1": "Does the [redacted] approve this?", "c2": "Does the VP of Sales approve this?"}
+
+
 def test_retention_rule_order_and_type_guess():
     policy = {"document_days": 3650, "department_document_days": {"hr": 730},
               "classification_document_days": {"restricted": 365, "public": 0},

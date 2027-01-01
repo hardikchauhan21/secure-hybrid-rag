@@ -9,6 +9,7 @@ import {
   type ErasurePreview,
   type LegalHold,
   type Mentions as MentionResult,
+  type AliasSuggestion,
   type PrivacyCounts,
   type PrivacyPerson,
   type PrivacyRun,
@@ -397,7 +398,29 @@ function Mentions({ users, onDone }: { users: PrivacyPerson[]; onDone: () => voi
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<PrivacyRun | null>(null);
-  const query = () => ({ terms: terms.split(/[;\n]/).map((t) => t.trim()).filter(Boolean), user_id: who || null });
+  const [aliases, setAliases] = useState<AliasSuggestion[] | null>(null);
+  const [nearby, setNearby] = useState<Set<string>>(new Set());
+  const [extra, setExtra] = useState("");
+  const nearbyTerms = () => [...nearby, ...extra.split(/[;\n]/).map((t) => t.trim()).filter(Boolean)];
+  const query = () => ({
+    terms: terms.split(/[;\n]/).map((t) => t.trim()).filter(Boolean), user_id: who || null, nearby: nearbyTerms(),
+  });
+
+  const suggest = async () => {
+    setError(null);
+    try {
+      setAliases((await api.suggestAliases(query())).aliases);
+    } catch (err) {
+      setError(errorText(err, "Couldn't suggest"));
+    }
+  };
+  const toggleAlias = (term: string) => {
+    setFound(null);
+    const next = new Set(nearby);
+    if (next.has(term)) next.delete(term);
+    else next.add(term);
+    setNearby(next);
+  };
 
   const find = async (e: FormEvent) => {
     e.preventDefault();
@@ -450,7 +473,40 @@ function Mentions({ users, onDone }: { users: PrivacyPerson[]; onDone: () => voi
         <input aria-label="Other names" placeholder="and/or other names, separated by ;" value={terms}
           onChange={(e) => setTerms(e.target.value)} />
         <button disabled={!who && !terms.trim()}>Find mentions</button>
+        <button type="button" className="ghost" disabled={!who && !terms.trim()} onClick={suggest}>
+          Suggest nicknames and roles
+        </button>
       </form>
+      {aliases && (
+        <div className="sync-report">
+          <div className="muted small">
+            Other ways this person may be written. A chosen term is replaced only in documents and conversations that
+            also name them: "the CFO" or "Dave" elsewhere may be someone else.
+          </div>
+          {aliases.length === 0 ? <span className="muted small">No nicknames or roles found next to their name.</span> : (
+            <table className="table compact">
+              <thead><tr><th /><th>Term</th><th>Kind</th><th>Where they are named</th><th>Anywhere</th></tr></thead>
+              <tbody>
+                {aliases.map((a) => (
+                  <tr key={a.term}>
+                    <td><input type="checkbox" aria-label={`Also redact ${a.term}`} checked={nearby.has(a.term)}
+                      onChange={() => toggleAlias(a.term)} /></td>
+                    <td>{a.term}</td>
+                    <td className="muted">{a.kind}</td>
+                    <td>{a.documents}</td>
+                    <td className="muted">{a.documents_anywhere}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          <input aria-label="Other nicknames or roles" placeholder="other nicknames or roles, separated by ;"
+            value={extra} onChange={(e) => { setExtra(e.target.value); setFound(null); }} />
+          {nearbyTerms().length > 0 && !found && (
+            <span className="muted small">Find mentions again to count them.</span>
+          )}
+        </div>
+      )}
       {error && <div className="error">{error}</div>}
       {found && (
         <div className="sync-report">

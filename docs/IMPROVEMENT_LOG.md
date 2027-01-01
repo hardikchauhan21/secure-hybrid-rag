@@ -507,6 +507,16 @@ written before the code; the held-out four were run once before any fix.
 
 No answer to the 142 earlier golden questions changed.
 
+## Iteration 42: nicknames and roles in redaction
+
+| Found by | Problem | Fix |
+|---|---|---|
+| open item | redaction found names as written: "Dave", "D. Sales" and "the VP of Sales" next to "Dave Sales" stayed | suggestions: nicknames both ways from a table of common short forms, first name, initial + last name, and roles written next to the person's name (must hold a title word). Terms and counts only |
+| the same | redacting "the VP of Sales" or "Dave" everywhere would hit other people | chosen aliases are *nearby* terms: replaced only in a document, conversation, comment or cached answer that also names the person, decided before anything is replaced. In the live check the org chart's "The VP of Sales in 2024 was Morgan Reyes", "Dave from IT" and the Sales Playbook's "VP of Sales" stayed |
+| my own test | "…on 3 March. Chief Financial Officer Priya Shah" suggested "March. Chief Financial Officer" | the words before a title may not carry a full stop |
+
+Tests: 3 new (forms and roles; documents; conversations). Making nearby terms apply everywhere fails 2 of them.
+
 ## Open items (not yet addressed)
 
 
@@ -533,9 +543,9 @@ No answer to the 142 earlier golden questions changed.
   translating answers into Hindi reliably.
 - Answer cache: a learned paraphrase model could raise reuse above 16 of 20 rewordings, but only if it keeps 0 false
   matches. LLM answers to follow-ups are never stored.
-- Privacy: redaction finds names as written; a person referred to only by a role ("the new CFO") or a nickname not
-  given is not found. A redacted version keeps its text and tables, but the original file (layout, images) is
-  replaced by redacted text.
+- Privacy: a role or nickname in a document that never names the person ("the new CFO" in a memo that doesn't say
+  who) is not found, nor a nickname outside the table that nobody typed in. A redacted version keeps its text and
+  tables, but the original file (layout, images) is replaced by redacted text.
 - Document sync: SharePoint, Google Drive and Confluence connectors (OAuth per tenant), and inheriting each file's own
   sharing permissions instead of path rules.
 - Audit anchors were tested against moto's simulation of S3 Object Lock, not a live Object Lock store.

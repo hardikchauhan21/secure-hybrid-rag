@@ -16,6 +16,12 @@ and in other people's questions and answers. This module finds those mentions an
 
 The person in charge (``MANAGE_PRIVACY``) reads no extra documents: the preview lists titles, departments and
 counts, never text. Matching is whole-word and case-insensitive; "First Last" also matches "Last, First".
+
+**Nicknames and roles.** A person is also written as "Dave", "D. Sales" or "the VP of Sales". ``suggest_aliases``
+proposes such terms, from a table of common nicknames and from role phrases written next to the person's name
+("Dave Sales, VP of Sales"), with counts only. These go in as *nearby* terms: they are replaced only in a document
+(any of its versions), a conversation, a feedback comment or a cached answer that also names the person, because
+"the CFO" elsewhere may be someone else, and "Dave" another Dave.
 """
 
 from __future__ import annotations
@@ -31,9 +37,10 @@ from app.privacy import PrivacyError, _finish, _start, active_document_holds
 
 REDACTED = "[redacted]"
 MAX_TERMS = 5
+MAX_NEARBY = 10
 
 
-def compile_terms(terms: list[str]) -> re.Pattern:
+def compile_terms(terms: list[str], limit: int = MAX_TERMS) -> re.Pattern:
     """One pattern for every way of writing the terms: whole words, any spacing, "Last, First" for two-word names."""
     clean = []
     for t in terms:
@@ -45,8 +52,8 @@ def compile_terms(terms: list[str]) -> re.Pattern:
         clean.append(t)
     if not clean:
         raise PrivacyError("Give a name or an email address to search for")
-    if len(clean) > MAX_TERMS:
-        raise PrivacyError(f"At most {MAX_TERMS} names or addresses at a time")
+    if len(clean) > limit:
+        raise PrivacyError(f"At most {limit} names or addresses at a time")
     forms = set()
     for t in clean:
         words = t.split(" ")
@@ -55,6 +62,24 @@ def compile_terms(terms: list[str]) -> re.Pattern:
             forms.add(re.escape(words[1]) + r",\s*" + re.escape(words[0]))
     alternatives = "|".join(sorted(forms, key=len, reverse=True))
     return re.compile(rf"(?<![\w@.])(?:{alternatives})(?:'s)?(?![\w@])", re.IGNORECASE)
+
+
+class Terms:
+    """The person's names (``main``) and, optionally, nearby terms that count only where a main term appears too."""
+
+    def __init__(self, terms: list[str], nearby: list[str] | None = None):
+        self.main = compile_terms(terms)
+        nearby = [t for t in (nearby or []) if t and t.strip()]
+        self.both = compile_terms(list(terms) + nearby, limit=MAX_TERMS + MAX_NEARBY) if nearby else self.main
+        self.nearby = len(nearby)
+
+    def within(self, *texts) -> re.Pattern:
+        """The pattern for one unit (a document's versions, a conversation): the nearby terms too, if it names
+        the person."""
+        if self.both is self.main:
+            return self.main
+        named = any(self.main.search(t) for t in texts if isinstance(t, str) and t)
+        return self.both if named else self.main
 
 
 def _sub(pattern: re.Pattern, text: str | None) -> tuple[str | None, int]:
@@ -122,7 +147,7 @@ class Redactor:
         return series
 
     # ------------------------------------------------------------------ find
-    def find(self, pattern: re.Pattern) -> dict:
+    def find(self, terms: Terms) -> dict:
         """Where the terms appear: documents (titles and counts only) and conversations (counts)."""
         holds = active_document_holds(self.db)
         held_depts = {h["department"] for h in holds if h["department"]}
@@ -133,6 +158,7 @@ class Redactor:
         for sid, versions in self._series().items():
             current = next((v for v in versions if v["status"] == "current"), versions[0])
             mentions, in_versions = 0, 0
+            pattern = terms.within(*self._series_texts(versions))
             for v in versions:
                 n = len(pattern.findall(self._version_text(v))) + len(pattern.findall(v["title"] or ""))
                 n += len(pattern.findall(v.get("changes") or ""))
@@ -150,17 +176,40 @@ class Redactor:
                               "classification": current["classification"], "mentions": mentions,
                               "versions": in_versions, "blocked": blocked})
         with self.db.connect() as c:
-            messages = sum(1 for r in c.execute("SELECT content, metadata FROM messages")
-                           if pattern.search(r["content"]) or pattern.search(r["metadata"]))
-            titles = sum(1 for r in c.execute("SELECT title FROM conversations") if pattern.search(r["title"]))
+            scope = self._conversation_patterns(c, terms)
+            messages = sum(1 for r in c.execute("SELECT conversation_id, content, metadata FROM messages")
+                           if (p := scope.get(r["conversation_id"], terms.main)).search(r["content"])
+                           or p.search(r["metadata"]))
+            titles = sum(1 for r in c.execute("SELECT id, title FROM conversations")
+                         if scope.get(r["id"], terms.main).search(r["title"]))
             comments = sum(1 for r in c.execute("SELECT comment FROM feedback WHERE comment IS NOT NULL")
-                           if pattern.search(r["comment"]))
+                           if terms.within(r["comment"]).search(r["comment"]))
             cached = sum(1 for r in c.execute("SELECT question, payload FROM answer_cache")
-                         if pattern.search(r["question"]) or pattern.search(r["payload"]))
+                         if (p := terms.within(r["question"], r["payload"])).search(r["question"])
+                         or p.search(r["payload"]))
         documents.sort(key=lambda d: (d["blocked"] is not None, -d["mentions"]))
         return {"documents": documents,
                 "conversations": {"messages": messages, "titles": titles, "feedback_comments": comments,
                                   "cached_answers": cached}}
+
+    def _series_texts(self, versions: list[dict]) -> list[str]:
+        """Everything a document's versions hold, to decide whether it names the person."""
+        out = []
+        for v in versions:
+            out += [self._version_text(v), v["title"] or "", v.get("changes") or ""]
+            out += [t["header"] + t["rows"] for t in self._raw_tables(v["id"])]
+        return out
+
+    @staticmethod
+    def _conversation_patterns(c, terms: Terms) -> dict[str, re.Pattern]:
+        """For each conversation that names the person (in its title or any message), the pattern with the nearby
+        terms; every other conversation uses the names alone."""
+        if terms.both is terms.main:
+            return {}
+        named = {r["id"] for r in c.execute("SELECT id, title FROM conversations") if terms.main.search(r["title"])}
+        named |= {r["conversation_id"] for r in c.execute("SELECT conversation_id, content, metadata FROM messages")
+                  if terms.main.search(r["content"]) or terms.main.search(r["metadata"] or "")}
+        return dict.fromkeys(named, terms.both)
 
     def _raw_tables(self, doc_id: str) -> list[dict]:
         with self.db.connect() as c:
@@ -168,8 +217,8 @@ class Redactor:
                                                (doc_id,))]
 
     # ------------------------------------------------------------------ redact
-    def redact(self, pattern: re.Pattern, doc_ids: list[str], *, conversations: bool) -> dict:
-        found = {d["id"]: d for d in self.find(pattern)["documents"]}
+    def redact(self, terms: Terms, doc_ids: list[str], *, conversations: bool) -> dict:
+        found = {d["id"]: d for d in self.find(terms)["documents"]}
         counts = {"documents": 0, "versions": 0, "mentions": 0, "messages": 0, "conversation_titles": 0,
                   "feedback_comments": 0, "cached_answers": 0}
         skipped = []
@@ -182,20 +231,22 @@ class Redactor:
             if doc["blocked"]:
                 skipped.append({"id": doc_id, "title": doc["title"], "why": doc["blocked"]})
                 continue
-            versions, mentions = self._redact_series(pattern, doc_id)
+            versions, mentions = self._redact_series(terms, doc_id)
             counts["documents"] += 1
             counts["versions"] += versions
             counts["mentions"] += mentions
             departments.add(doc["department"])
         if conversations:
-            counts.update(self._redact_conversations(pattern))
+            counts.update(self._redact_conversations(terms))
         if departments or counts["cached_answers"]:
             self.db.bump_corpus(*(departments or {"*"}))
         return {"counts": counts, "skipped": skipped}
 
-    def _redact_series(self, pattern: re.Pattern, doc_id: str) -> tuple[int, int]:
+    def _redact_series(self, terms: Terms, doc_id: str) -> tuple[int, int]:
         versions_changed, total = 0, 0
-        for v in self.db.document_versions(doc_id):
+        all_versions = self.db.document_versions(doc_id)
+        pattern = terms.within(*self._series_texts(all_versions))  # decided before any version loses the name
+        for v in all_versions:
             n = 0
             text = self._version_text(v)
             redacted_text, k = _sub(pattern, text)
@@ -245,10 +296,12 @@ class Redactor:
                                 metadata=extra))
         self.store.upsert_chunks(meta, chunks)  # same point ids: replaced in place, re-embedded
 
-    def _redact_conversations(self, pattern: re.Pattern) -> dict:
+    def _redact_conversations(self, terms: Terms) -> dict:
         counts = {"messages": 0, "conversation_titles": 0, "feedback_comments": 0, "cached_answers": 0}
         with self.db.connect() as c:
-            for r in c.execute("SELECT id, content, metadata FROM messages").fetchall():
+            scope = self._conversation_patterns(c, terms)  # decided before any message loses the name
+            for r in c.execute("SELECT id, conversation_id, content, metadata FROM messages").fetchall():
+                pattern = scope.get(r["conversation_id"], terms.main)
                 content, k1 = _sub(pattern, r["content"])
                 meta, k2 = _sub_json(pattern, json.loads(r["metadata"] or "{}"))
                 if k1 + k2:
@@ -256,17 +309,18 @@ class Redactor:
                               (content, json.dumps(meta), r["id"]))
                     counts["messages"] += 1
             for r in c.execute("SELECT id, title FROM conversations").fetchall():
-                title, k = _sub(pattern, r["title"])
+                title, k = _sub(scope.get(r["id"], terms.main), r["title"])
                 if k:
                     c.execute("UPDATE conversations SET title=? WHERE id=?", (title, r["id"]))
                     counts["conversation_titles"] += 1
             for r in c.execute("SELECT id, comment FROM feedback WHERE comment IS NOT NULL").fetchall():
-                comment, k = _sub(pattern, r["comment"])
+                comment, k = _sub(terms.within(r["comment"]), r["comment"])
                 if k:
                     c.execute("UPDATE feedback SET comment=? WHERE id=?", (comment, r["id"]))
                     counts["feedback_comments"] += 1
             doomed = [r["id"] for r in c.execute("SELECT id, question, payload FROM answer_cache").fetchall()
-                      if pattern.search(r["question"]) or pattern.search(r["payload"])]
+                      if (p := terms.within(r["question"], r["payload"])).search(r["question"])
+                      or p.search(r["payload"])]
             c.executemany("DELETE FROM answer_cache WHERE id=?", [(i,) for i in doomed])
             counts["cached_answers"] = len(doomed)
         return counts
@@ -284,15 +338,18 @@ def terms_for(services, terms: list[str] | None, user_id: str | None) -> list[st
     return list(dict.fromkeys(out))
 
 
-def find_mentions(services, terms: list[str]) -> dict:
-    return Redactor(services).find(compile_terms(terms)) | {"terms": len(terms)}
+def find_mentions(services, terms: list[str], nearby: list[str] | None = None) -> dict:
+    found = Redactor(services).find(Terms(terms, nearby))
+    return found | {"terms": len(terms), "nearby": len([t for t in nearby or [] if t and t.strip()])}
 
 
 def redact_mentions(services, terms: list[str], doc_ids: list[str], *, conversations: bool, actor: dict,
-                    subject_id: str | None = None, reference: str | None = None) -> dict:
-    """Redact the terms in these documents (current ids) and, if asked, in every conversation. Audited without the
-    terms themselves: the audit log must not bring the name back."""
-    pattern = compile_terms(terms)
+                    subject_id: str | None = None, reference: str | None = None,
+                    nearby: list[str] | None = None) -> dict:
+    """Redact the terms in these documents (current ids) and, if asked, in every conversation; nearby terms only
+    where the person is named too. Audited without the terms themselves: the audit log must not bring the name
+    back."""
+    pattern = Terms(terms, nearby)
     if subject_id:
         from app.privacy import active_holds  # a person under legal hold: their mentions are evidence too
         if any(h["user_id"] == subject_id for h in active_holds(services.db)):
@@ -302,10 +359,114 @@ def redact_mentions(services, terms: list[str], doc_ids: list[str], *, conversat
                  reference=reference)
     started = time.time()
     result = Redactor(services).redact(pattern, doc_ids, conversations=conversations)
-    details = {"skipped": result["skipped"], "terms": len(terms), "seconds": round(time.time() - started, 2)}
+    details = {"skipped": result["skipped"], "terms": len(terms), "nearby": pattern.nearby,
+               "seconds": round(time.time() - started, 2)}
     _finish(services.db, rid, "ok", result["counts"], details)
     services.db.audit("mentions_redacted", severity="warning", user_id=actor["user_id"], user_email=actor["email"],
                       doc_ids=list(doc_ids)[:200],
                       details={"run_id": rid, "subject_id": subject_id, "reference": reference,
                                "counts": result["counts"], "skipped": len(result["skipped"])})
     return {"id": rid, "status": "ok", "counts": result["counts"], "details": details}
+
+
+# ---------------------------------------------------------------------------------------------- aliases
+# Common English short forms, both ways ("David" -> "Dave", "Bob" -> "Robert"). Not exhaustive: the person in
+# charge can always type a nickname; this only saves them from having to think of the usual ones.
+_NICKNAMES = {
+    "alexander": ["alex", "xander"], "alexandra": ["alex", "sandra", "lexi"], "andrew": ["andy", "drew"],
+    "anthony": ["tony"], "benjamin": ["ben", "benny"], "catherine": ["cathy", "kate", "katie"],
+    "charles": ["charlie", "chuck"], "christopher": ["chris"], "christina": ["chris", "tina"],
+    "daniel": ["dan", "danny"],
+    "david": ["dave", "davey"], "deborah": ["debbie", "deb"], "donald": ["don"], "edward": ["ed", "eddie", "ted"],
+    "elizabeth": ["liz", "beth", "lizzie", "betty"], "emily": ["em"], "frederick": ["fred", "freddie"],
+    "gregory": ["greg"], "jacob": ["jake"], "james": ["jim", "jimmy", "jamie"], "jennifer": ["jen", "jenny"],
+    "jessica": ["jess"], "jonathan": ["jon"], "john": ["johnny", "jack"], "joseph": ["joe", "joey"],
+    "joshua": ["josh"], "katherine": ["kate", "kathy", "katie"], "kenneth": ["ken", "kenny"],
+    "margaret": ["maggie", "meg", "peggy"], "matthew": ["matt"], "michael": ["mike", "mikey"],
+    "nicholas": ["nick", "nicky"], "patricia": ["pat", "patty", "trish"], "patrick": ["pat", "paddy"],
+    "peter": ["pete"], "rebecca": ["becky", "becca"], "richard": ["rick", "rich", "dick"],
+    "robert": ["rob", "bob", "bobby"],
+    "ronald": ["ron", "ronnie"], "samuel": ["sam", "sammy"], "samantha": ["sam", "sammy"], "stephen": ["steve"],
+    "steven": ["steve"], "susan": ["sue", "susie"], "thomas": ["tom", "tommy"], "timothy": ["tim"],
+    "victoria": ["vicky", "tori"], "william": ["will", "bill", "billy", "liam"], "zachary": ["zach"],
+    # names common in the demo's market
+    "abhishek": ["abhi"], "aditya": ["adi"], "priyanka": ["priya"], "rajesh": ["raj"], "suresh": ["suri"],
+    "venkatesh": ["venky"], "krishna": ["kris"],
+}
+_FULL = {}
+for _full, _shorts in _NICKNAMES.items():
+    for _short in _shorts:
+        _FULL.setdefault(_short, []).append(_full)
+
+# A role written next to a name: "Dave Sales, VP of Sales," / "VP of Sales Dave Sales" / "Dave Sales (Head of
+# Sales)" / "Dave Sales, our new CFO". The role must hold one of these words, so "Dave Sales, Sam Ortiz" isn't one.
+_ROLE_WORD = (r"(?:CEO|CFO|CTO|COO|CIO|CISO|CHRO|CMO|CRO|DPO|GC|VP|SVP|EVP|AVP|Vice\s+President|President|Director|"
+              r"Head|Chief|Officer|Manager|Lead|Controller|Treasurer|Counsel|Partner|Administrator|Coordinator|"
+              r"Supervisor|Principal|Chair(?:man|woman|person)?|Founder|Owner|Secretary|Auditor|Recruiter)")
+_ROLE_PHRASE = (rf"(?:[A-Z][\w&-]*\s+){{0,3}}{_ROLE_WORD}(?:\s+(?:of|for|and|&)\s+(?:the\s+)?[A-Z][\w&.-]*"
+                rf"(?:\s+[A-Z][\w&.-]*){{0,2}})?")
+
+
+def _role_patterns(name: str) -> list[re.Pattern]:
+    n = r"\s+".join(map(re.escape, name.split()))
+    return [
+        re.compile(rf"\b{n}\s*(?:,|\(|-|–|—)\s*(?:the\s+|our\s+|(?:the\s+|our\s+)?new\s+|acting\s+|interim\s+)?"
+                   rf"(?P<role>{_ROLE_PHRASE})"),
+        re.compile(rf"(?<![\w])(?P<role>{_ROLE_PHRASE})\s*,?\s+{n}\b"),
+    ]
+
+
+def _name_forms(name: str) -> list[tuple[str, str]]:
+    """(term, kind) for the usual other ways of writing a name: nicknames, first name alone, initial + last name."""
+    words = name.split()
+    if len(words) < 2 or "@" in name:
+        return []
+    first, last = words[0], words[-1]
+    forms: list[tuple[str, str]] = []
+    for alt in _NICKNAMES.get(first.lower(), []) + _FULL.get(first.lower(), []):
+        alt = alt.capitalize()
+        forms += [(f"{alt} {last}", "nickname"), (alt, "nickname")]
+    forms += [(first, "first name"), (f"{first[0]}. {last}", "initial")]
+    return [(t, k) for t, k in dict.fromkeys(forms) if len(t) >= 3]
+
+
+def suggest_aliases(services, terms: list[str]) -> list[dict]:
+    """Other terms that probably mean this person, each with the number of documents that contain it *and* name
+    the person (where a nearby term would be replaced) and the number that contain it at all. Only the term is
+    shown, never the text around it."""
+    compile_terms(terms)  # same validation as a search
+    names = [t for t in terms if "@" not in t and len(t.split()) >= 2]
+    red = Redactor(services)
+    series = red._series()
+    texts = {}
+    for sid, versions in series.items():
+        texts[sid] = "\n".join([red._version_text(v) + "\n" + (v["title"] or "") for v in versions]
+                               + [t["header"] + t["rows"] for v in versions for t in red._raw_tables(v["id"])])
+    main = compile_terms(terms)
+    named = {sid for sid, t in texts.items() if main.search(t)}
+    candidates: dict[str, str] = {}
+    for name in names:
+        for term, kind in _name_forms(name):
+            candidates.setdefault(term, kind)
+        for pattern in _role_patterns(name):
+            for sid in named:
+                for m in pattern.finditer(texts[sid]):
+                    role = " ".join(m["role"].split()).strip(" ,.;:()")
+                    if 3 <= len(role) <= 60 and not main.fullmatch(role):
+                        candidates.setdefault(role, "role")
+    given = {t.lower() for t in terms}
+    out = []
+    for term, kind in candidates.items():
+        if term.lower() in given:
+            continue
+        try:
+            pattern = compile_terms([term])
+        except PrivacyError:
+            continue
+        anywhere = [sid for sid, t in texts.items() if pattern.search(main.sub("", t))]
+        together = [sid for sid in anywhere if sid in named]
+        if together or kind == "role":
+            out.append({"term": term, "kind": kind, "documents": len(together), "documents_anywhere": len(anywhere)})
+    order = {"role": 0, "nickname": 1, "initial": 2, "first name": 3}
+    out.sort(key=lambda a: (-a["documents"], order[a["kind"]], a["term"]))
+    return out[:MAX_NEARBY]

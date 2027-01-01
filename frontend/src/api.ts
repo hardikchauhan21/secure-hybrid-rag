@@ -457,6 +457,16 @@ export interface Mentions {
 export interface MentionQuery {
   terms: string[];
   user_id?: string | null;
+  /** nicknames and roles: matched only where the person is named too */
+  nearby?: string[];
+}
+export interface AliasSuggestion {
+  term: string;
+  kind: "role" | "nickname" | "initial" | "first name";
+  /** documents that name the person and contain this term: where it would be redacted */
+  documents: number;
+  /** documents that contain it at all, some of them probably about someone else */
+  documents_anywhere: number;
 }
 export const DOCUMENT_TYPES = ["policy", "contract", "financial", "hr_record", "report", "minutes", "guide", "other"] as const;
 export interface PrivacyRun {
@@ -719,6 +729,10 @@ export const api = {
     }),
   findMentions: (q: MentionQuery) =>
     request<Mentions>("/api/admin/privacy/mentions", { method: "POST", body: JSON.stringify(q) }),
+  suggestAliases: (q: MentionQuery) =>
+    request<{ aliases: AliasSuggestion[] }>("/api/admin/privacy/mentions/suggest", {
+      method: "POST", body: JSON.stringify({ terms: q.terms, user_id: q.user_id }),
+    }),
   redactMentions: (q: MentionQuery & { doc_ids: string[]; conversations: boolean; reference: string | null }) =>
     request<PrivacyRun>("/api/admin/privacy/mentions/redact", { method: "POST", body: JSON.stringify(q) }),
   syncSources: () => request<SyncSource[]>("/api/admin/sync/sources"),

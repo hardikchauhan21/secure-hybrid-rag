@@ -125,8 +125,26 @@ Redaction is refused while the person is under a **legal hold**. Each run writes
 request reference) and a `mentions_redacted` audit entry with counts and document ids **but never the names
 searched for**, so the audit log doesn't put the name back. Searching is audited as `mentions_searched`.
 
-Only names as written are found: a person referred to by a role ("the new CFO") or by a nickname nobody typed in
-stays. Check the list before redacting; a common name can also belong to someone else.
+**Nicknames and roles.** People are also written as "Dave", "D. Sales" or "the VP of Sales". **Suggest nicknames
+and roles** proposes, for the chosen person:
+
+- nicknames from a table of common short forms, both ways ("David" → "Dave", "Bob" → "Robert"), alone and with the
+  last name; the first name alone; the initial with the last name ("D. Sales");
+- roles written next to their name in the documents: "Dave Sales, VP of Sales", "Chief Financial Officer Priya
+  Shah", "Dave Sales (Head of Partnerships)". A role must contain a title word (VP, Director, Head, Chief, Manager,
+  Counsel, CFO, …), so a list of names ("Dave Sales, Sam Ortiz") isn't read as one.
+
+Each suggestion shows only the term, with two counts: documents that contain it **and** name the person, and
+documents that contain it at all. Ticked suggestions and typed ones (up to 10) are **nearby terms**: they are
+replaced only in a document (any of its versions), a conversation, a feedback comment or a cached answer that also
+names the person. "The VP of Sales" in last year's org chart, or "Dave from IT", stays. Whether a unit names the
+person is decided before anything is replaced, so the nearby terms are still caught in a version or message that
+never spelled out the name, as long as another version or message of the same document or conversation did.
+Suggestions are audited as `aliases_suggested` (counts only).
+
+Still not found: a role or nickname in a document that never names the person ("the new CFO" in a memo that doesn't
+say who), and nicknames outside the table that nobody typed in. Check the list before redacting; a common name can
+also belong to someone else.
 
 Do this before erasing someone: after erasure their name and email are no longer on record to search for (other
 names can still be typed in).
@@ -177,7 +195,8 @@ them.
 | GET | `/api/admin/privacy/documents` | the record of documents: titles, departments, dates, versions, period, synced |
 | GET, POST | `/api/admin/privacy/document-holds` | active document holds; place one (`department` or `doc_id`, `reason`) |
 | DELETE | `/api/admin/privacy/document-holds/{id}` | release |
-| POST | `/api/admin/privacy/mentions` | `{"user_id"?, "terms"?}`: documents (titles, counts, versions, why blocked) and conversation counts |
+| POST | `/api/admin/privacy/mentions` | `{"user_id"?, "terms"?, "nearby"?}`: documents (titles, counts, versions, why blocked) and conversation counts; `nearby` terms count only where the person is named |
+| POST | `/api/admin/privacy/mentions/suggest` | `{"user_id"?, "terms"?}`: up to 10 nicknames, initials and roles, each with `kind`, `documents` (naming the person too) and `documents_anywhere` |
 | POST | `/api/admin/privacy/mentions/redact` | the same plus `doc_ids` (from the search), `conversations` (default true), `reference`; 409 under legal hold |
 | GET | `/api/privacy/me/export` | your own data |
 

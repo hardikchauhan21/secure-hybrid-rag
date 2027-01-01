@@ -79,7 +79,8 @@ live web search.
   and audit retention prunes from the start of the chain with an anchor, so it still verifies. Everyone can download
   their own data. **Documents** expire per department, classification or document type (old versions sooner)
   unless under a **document hold**. **Names inside documents**: the privacy officer finds where a person is named
-  (text, tables, old versions, other people's chats) and redacts every mention, without reading the documents. A
+  (text, tables, old versions, other people's chats) and redacts every mention, without reading the documents;
+  suggested nicknames and roles ("Dave", "the VP of Sales") are redacted only where the person is also named. A
   narrow **data protection officer** role runs all of this without reading other departments' documents; one
   setting takes it away from admins (separation of duties). [docs/PRIVACY.md](docs/PRIVACY.md)
 - **Automatic document sync.** Keep the index in step with shared folders, Git repositories and S3 buckets. Path

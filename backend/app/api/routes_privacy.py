@@ -60,6 +60,14 @@ class MentionsBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     terms: list[str] = Field(default_factory=list, max_length=redaction.MAX_TERMS)  # names, email addresses
     user_id: str | None = Field(default=None, max_length=64)  # adds this person's name and email
+    # nicknames and roles ("Dave", "the VP of Sales"): matched only where the person is named too
+    nearby: list[str] = Field(default_factory=list, max_length=redaction.MAX_NEARBY)
+
+
+class SuggestBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    terms: list[str] = Field(default_factory=list, max_length=redaction.MAX_TERMS)
+    user_id: str | None = Field(default=None, max_length=64)
 
 
 class RedactBody(MentionsBody):
@@ -231,12 +239,27 @@ def find_mentions(body: MentionsBody, principal: Principal = Depends(admin),
     """Where a person is named inside documents and conversations: titles and counts, never the text."""
     try:
         terms = redaction.terms_for(services, body.terms, body.user_id)
-        found = redaction.find_mentions(services, terms)
+        found = redaction.find_mentions(services, terms, body.nearby)
     except privacy.PrivacyError as exc:
         raise _bad(exc) from exc
     services.db.audit("mentions_searched", user_id=principal.user_id, user_email=principal.email,
-                      details={"subject_id": body.user_id, "terms": len(terms), "documents": len(found["documents"])})
+                      details={"subject_id": body.user_id, "terms": len(terms), "nearby": found["nearby"],
+                               "documents": len(found["documents"])})
     return found
+
+
+@router.post("/mentions/suggest")
+def suggest_aliases(body: SuggestBody, principal: Principal = Depends(admin),
+                    services: Services = Depends(get_services)) -> dict:
+    """Nicknames, initials and roles that probably mean this person, with document counts (never the text)."""
+    try:
+        terms = redaction.terms_for(services, body.terms, body.user_id)
+        aliases = redaction.suggest_aliases(services, terms)
+    except privacy.PrivacyError as exc:
+        raise _bad(exc) from exc
+    services.db.audit("aliases_suggested", user_id=principal.user_id, user_email=principal.email,
+                      details={"subject_id": body.user_id, "terms": len(terms), "suggested": len(aliases)})
+    return {"aliases": aliases}
 
 
 @router.post("/mentions/redact")
@@ -246,7 +269,8 @@ def redact_mentions(body: RedactBody, principal: Principal = Depends(admin),
     try:
         terms = redaction.terms_for(services, body.terms, body.user_id)
         return redaction.redact_mentions(services, terms, body.doc_ids, conversations=body.conversations,
-                                         actor=_actor(principal), subject_id=body.user_id, reference=body.reference)
+                                         actor=_actor(principal), subject_id=body.user_id, reference=body.reference,
+                                         nearby=body.nearby)
     except privacy.PrivacyError as exc:
         raise _bad(exc) from exc
 
