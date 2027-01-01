@@ -22,7 +22,7 @@
     {
       "check": "alice: signed in through the IdP",
       "ok": true,
-      "detail": "ok, 887 ms"
+      "detail": "ok, 340 ms"
     },
     {
       "check": "alice: the IdP posted a signed response with RelayState",
@@ -62,7 +62,7 @@
     {
       "check": "carol: signed in through the IdP",
       "ok": true,
-      "detail": "ok, 151 ms"
+      "detail": "ok, 199 ms"
     },
     {
       "check": "carol: the IdP posted a signed response with RelayState",
@@ -102,7 +102,7 @@
     {
       "check": "frank: signed in through the IdP",
       "ok": true,
-      "detail": "ok, 147 ms"
+      "detail": "ok, 177 ms"
     },
     {
       "check": "frank: the IdP posted a signed response with RelayState",
@@ -142,7 +142,7 @@
     {
       "check": "ada: signed in through the IdP",
       "ok": true,
-      "detail": "ok, 146 ms"
+      "detail": "ok, 157 ms"
     },
     {
       "check": "ada: the IdP posted a signed response with RelayState",
@@ -290,7 +290,7 @@
         ],
         "idp_prompted": true
       },
-      "sign_in_ms": 887,
+      "sign_in_ms": 340,
       "access": {
         "role": "manager",
         "departments": [
@@ -303,7 +303,7 @@
         "status": 200,
         "idp_logout_url": true,
         "logout_request_signed": true,
-        "idp_redirect": "http://localhost:8080/api/auth/saml/slo?SAMLResponse=jVLBasMwDP2V4Htqx0naxCSBsV4K3WUtPexSFEdbAo4dIgf6%2BUvTDVY2ykCXh96T9CQVBL0Z1N59uMm%2FIg3OEgaX3lhSS6pk02iVA%2BpIWeiRlNfq8PSyV3Il1DA677Qz7CZ5TAYiHH3nLPvR4N%2BSLZLvLFxByVrvB8W5cRpM68irTGSCw9BxmHzLr4U5GceC3bZku%2B053whMa4AwlY0OkwjyEBBkKLMkSeV6Les0nsn2ewNHV7LzO0YZ1Flcx7mQcZPnTRMncbapNYpMZroWjah1Es1Cogl3ljxYXzIp5CYU0RxHESsplEhXkVy%2FseCEIy3zz95YVSyysfptJprNjAimJ96i6S4F%2F6IWt3MdPPiJ7tGzazA4gZnw8UppYavDpDUSMV4V%2FL4o%2F%2Bslqk8%3D&SigAlg=http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha256&Signature=Ow2Ni6yNNIFo%2F6Pe83aD4z76K7VUsxb%2BHcy2rkh2uBxbAM7GsYeK0Xg04LVWj%2B8Jybzf2OTfm9R0Vs6f%2BPROnwl3pW8I4nFin2TH2mMF29EAg%2BbV%2FG56wlVrfg%2BCXQ57XIymOrDi2VES9%2Bm83v4iWesesThwLf1y1ahJt%2BRGFH8HD0W4bTg1h0S%2BGfAQ6F2uiUAeOLCgt1sjSBD54NroRgxKHhL1H1eOAWocYYL%2Fk6%2Bq06d7MHPADVp%2FvQslCrxfe%2FVdrpGYFOKB%2Bxq%2BFgb7bBJePggXADwkiXpvo5bKgdRpZ1F0PKIiJhGPnJ6v26mygVtfnUofftWdm3oj0lPkRw%3D%3D",
+        "idp_redirect": "http://localhost:8080/api/auth/saml/slo?SAMLResponse=jVJNa8MwDP0rwffUjvPVmiQw1kuhu6yjh12K4qhLwLFD5EB%2F%2FtJ0g5WNMtDlofckPUkFQW8GtXcfbvKvSIOzhMGlN5bUkirZNFrlgDpSFnok5bU6PL3slVwJNYzOO%2B0Mu0kek4EIR985y340%2BLdki%2BQ7C1dQstb7QXFunAbTOvJqLdaCw9BxmHzLr4U5GceC3bZku%2B0pzuM4r2UUNjmuwySqZQj5%2Bhw2mySpa8g2iYCZbL838OZKdkKdpmeBAhuBWGdJLECeM0xRpEmUZ3ksodFa5LOQaMKdJQ%2FWl0wKmYcimuNNJCrNVBSvZJq9s%2BCIIy3zz95YVSyysfptJprNjAimJ96i6S4F%2F6IWt3MdPPiJ7tGzazA4gpnw8UppYavDpDUSMV4V%2FL4o%2F%2Bslqk8%3D&SigAlg=http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha256&Signature=dneDlJdfv8TSTiOILNo91KAJqVLiVA77FN9E8n%2BDYiCVnxG064EPZitHOqY4juYEuIgk2EG60TE5nea8DKte6hw1Dq11FLqZaTRztwcza4VD1dSHibWF4%2FfavJOcoMkbiYCYix7ys6kf2muLV0xTXABmWXr1MPPz88TOCdoK8l9tkXzyv1KGoSxYahgOFYGOdV%2Fj1W7UUcZK5fPBE7CwGRkdWMTQa1%2FfA2wL2KqgjJ6yHlgey5wcDZ1OhU3RUoXnAFtRGxVzIdxA6MYTPDKejQZSrJ16%2Bo%2FT7DcChsfi6SsN7oSMIsJ7xsGD0BoxcCt9kwww04%2BO17rKFwM56GQsPg%3D%3D",
         "idp_answer_signed": true,
         "slo_status": 303,
         "slo_redirect": "/"
@@ -318,7 +318,7 @@
         ],
         "idp_prompted": true
       },
-      "sign_in_ms": 151,
+      "sign_in_ms": 199,
       "access": {
         "role": "employee",
         "departments": [
@@ -331,7 +331,7 @@
         "status": 200,
         "idp_logout_url": true,
         "logout_request_signed": true,
-        "idp_redirect": "http://localhost:8080/api/auth/saml/slo?SAMLResponse=jVJNa8MwDP0rwffUruN81CSBsV4K3WUtPewy1ERZAo4dIgf685emG6xslIEuQu%2Fp6UnKCXoz6L37cJN%2FRRqcJQwuvbGkl1LBptFqB9SRttAjaV%2Fpw9PLXsuV0MPovKucYTfKYzAQ4eg7Z9kPgX9Ttki%2Bs3BNCtZ6P2jOjavAtI68zkQmOAwdh8m3%2FNqYk3Es2G0Lttu%2BKxHHaSSzMN2kSaiq5hyCbLIwQ5mCUpjGWM9g%2B72BoyvYe1xvohibcwwiU%2BtZQWFSZ2mSoFSNqlQNKhIo1EwkmnBnyYP1BZNCpqFYz3EUkZZCi3ilNskbC0440jL%2F7I2V%2BUIby99mZjE%2BIpieeIumu%2BT8C5rfznXw4Ce6z55djcEJzISPV0oLWh%2BmqkIixsuc3zflf71E%2BQk%3D&SigAlg=http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha256&Signature=FSYVu62AcnHbEdmvFaQ2IbMm6CnYalnozO68nylqeK46qfxNQr4AqK1nj31kRQ7DTEqZ1pEvStoVVs3BhUsdgx7btrVI1qzo1R0j517M%2Bwtw1HIX8VhjjR7Lp76abyiHs0JvfF7DGwS2m0ncWS4wwhl3YuePcP%2F9XUnHxDCbRd5JN2aFa2K%2B9uKPx%2B4khtYhjbEHBG3D6SME5qUmZ8VxQAI453WLCn0gwFkodweA%2BGBF2Vf6SJzxfVgle%2FzRz7CIZdCSjs9R%2FLRRJgQttTdEch4jbK7uQKKdGJgNmUFHilKR3MzNFq525jKNYpqOcKyFlSVf558naikjuHMdcqGtTQ%3D%3D",
+        "idp_redirect": "http://localhost:8080/api/auth/saml/slo?SAMLResponse=jVJNa8MwDP0rwffUdj4axySBsV4K3WUtPewy1ERdAo4dIgf685emG6xslIF0EHpP0pNUEPRm0Dv34Sb%2FijQ4SxhcemNJL6mSTaPVDqgjbaFH0r7W%2B6eXnY5WQg%2Bj8652ht0oj8FAhKPvnGU%2FGvybskHynYVrULLW%2B0FzblwNpnXktRJKcBg6DpNv%2BbUwJ%2BNYsN2UbLt5T6SMI5EmYZQ1ECZKnEOVJzLM6%2FR8hjQSs89g%2B72BgyvZuzoJlSPUKhPQQIK4hvQUN5DnSoIQCiXEIq1xJhJNuLXkwfqSRSLKQiFnO4hEp2st41UmkzcWHHGkZf5ZG6uKhTZWv8XIWcyIYHriLZruUvAvaHE7196Dn%2Bg%2BenYNBkcwEz5eKS1ovZ%2FqGokYrwp%2BX5T%2F9RLVJw%3D%3D&SigAlg=http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha256&Signature=I%2Bwo%2FOT86PLWKPVWvFN9OX%2B0VxYxgdWGC1X9E%2F8pw7jHc9NnsSnjpKwhDubf8aixLWUwMQ%2FUbVbwKq4yTmgAmbyzOV%2BEj%2FZumiS4jGZ1AKLd4rY%2FwErTi4tRVgq9AjOsnv8xeSpiPt7T2wu1hSrEc4BLiHWDLEDiBhcu%2F1QY0NBzEzG6V5K15bnrlKvcqVljB9AyxwhWg7%2Fiwr2A4%2BoXIJaj%2B%2B3jV054mZPVYX8p9LNYqB3TMn56DI0%2FdcyKlyDenmJ%2BWc3x%2BfqBH6LOExiRrbSPbGseL9XTsI4%2BiGUYOBJfb67t9NNixjAjxQft2vxp6%2BV7NnRDuEWJTwPh3P37qg%3D%3D",
         "idp_answer_signed": true,
         "slo_status": 303,
         "slo_redirect": "/"
@@ -346,7 +346,7 @@
         ],
         "idp_prompted": true
       },
-      "sign_in_ms": 147,
+      "sign_in_ms": 177,
       "access": {
         "role": "employee",
         "departments": [
@@ -359,7 +359,7 @@
         "status": 200,
         "idp_logout_url": true,
         "logout_request_signed": true,
-        "idp_redirect": "http://localhost:8080/api/auth/saml/slo?SAMLResponse=jVJNa8MwDP0rwffUjvNZkwTGeil0l7X0sMtQbGcJOHaIHOjPX5pusLJRBro89J6kJ6lEGMwoDu7Dzf5V4%2Bgs6uAyGItiTVVknqxwgD0KC4NG4aU4Pr0cBN8wMU7OO%2BkMuUkekwFRT753lvxo8G%2FJTqPvLVxBRTrvR0GpcRJM59CLghWMwthTmH1Hr4UpGkeC%2Fa4i%2B917rBUwXaRhpGQcJlxl4XZbZGHLVJ7xNsojpRay%2Fd7AyVXkXRZJA0XUchbnKtnqomnTFiBiqsmkjpM0yRtIeLwIEWe9t%2BjB%2BopwxvOQRUucWCw4EyzdFDF%2FI8FZT7jOv3gjdbnKpvq3mWgxM2kwA9JOm%2F5S0i9qeTvX0YOf8R49O6WDM5hZP14prmxxnKXUiITWJb0vSv96ifoT&SigAlg=http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha256&Signature=QmtlXjGXnawEmKitQMoNYiYmMGksVI3XucrdqzqSJcSFqTR1Q9vTbuwZnibkuX2zX2Db7%2FK4%2Fgi10ucLN0ZTpE6W%2BWVOno%2B8%2BuEPUjVYpjWj%2BLG9DSPV7%2FgyWJwONFTSHvQtZd1QNLJBRNO1076M3l0fY8%2FMiDKV9%2FYyLhzAj0MKgiFPJmOR0AooFP5VN1kkXLatsrbwq5FDf%2B9o2wg8aRDqDAQld%2Bq3SoaQbSSb2NM7x2nsJm1eGN5XOZD0fVdFZ8ib7lc1V0ABFFKuyMp4zshgx0QN80YpF0THzxjkSdjr%2B3Gng9vXsL7wgAZltDn%2BB6BSM7s1Mxfieo1QplzTsA%3D%3D",
+        "idp_redirect": "http://localhost:8080/api/auth/saml/slo?SAMLResponse=jVJNa8MwDP0rwffUdr6cmCQw1kuhu6ylh12G46hLwLFD5EB%2F%2FtJ0g5WNMtDlofckPUklqsGMcu8%2B3OxfAUdnEYLLYCzKNVWRebLSKexRWjUASq%2Fl4ellL6MNk%2BPkvNPOkJvkMVkhwuR7Z8mPBv%2BWbAF9b9UVVKTzfpSUGqeV6Rx6mbOcUTX2VM2%2Bo9fCFI0jwW5bkd32HYosZipjochTESaiycPmzNswT7IERBKddcsWsv3ewNFV5D3VgvNz2kSFzlheFIViPBMNL9IibgvgOos5CGgXIeIMO4teWV%2BRiEUiZHyJI0tkmkmebDiP30hwggnX%2BRdvpC5X2VT%2FNsMXMxMoMyDtwPSXkn5Ry9u5Dl75Ge%2FRs2shOCkzw%2BOV4sqWh1lrQCS0Lul9UfrXS9Sf&SigAlg=http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha256&Signature=ATUb%2Bh7jY16DpQacMpbg6xSYyQOEJXHoQ3gnMoiwWiFWVuUWbIGKlwxnp4BE%2FWqMrJpSWdZzyiiNaJUTF6fttCV7BMAhNZ70yhyyRt3l8c9sGC3BvBiyA2%2B1V3dgjsv2uEKJ2yqsUwi2BFufdPJ175%2BTjOtoFm8Byu5S6FHuupAiHVNGMWfpOBkM1jndZcZjkKiS%2FtUMt4ks%2FRsJSwFLYa9BnaxWcmBIZj7Se0f16%2BBV3k7fh9W9WciYktjJC0ljgTWMkzAG7AapCebCPulupFnF2UMNU2MyORz8tWRx0F6RptOiiUbNX0kPR3%2BufeSI6NJ1fwZsxLqMnAkFbiY4XA%3D%3D",
         "idp_answer_signed": true,
         "slo_status": 303,
         "slo_redirect": "/"
@@ -374,7 +374,7 @@
         ],
         "idp_prompted": true
       },
-      "sign_in_ms": 146,
+      "sign_in_ms": 157,
       "access": {
         "role": "admin",
         "departments": [],
@@ -385,7 +385,7 @@
         "status": 200,
         "idp_logout_url": true,
         "logout_request_signed": true,
-        "idp_redirect": "http://localhost:8080/api/auth/saml/slo?SAMLResponse=jVJNa8MwDP0rxffUH0kTxySBsV4K3WUtPewyHFdZAo4dIgf685emG6xslIEuD70n6UkqUPd2UHv%2F4afwCjh4h7C69NahWlIlmUanvMYOldM9oApGHZ5e9kqsmRpGH7zxltwkj8kaEcbQeUd%2BNPi3ZAsYOqevoCRtCIOi1HqjbesxKMkko3roqJ5CS6%2BFKVpPVrttSXbbdyGajebaRKmsz1GSiCaSscijtM4hNoLVnG1msvvewNGX5J2DECnLOUuljE3cJImEzGQNB5Y1m0RqXhs4p%2FksRJxg5zBoF0oimMgixuc4slgJpli65lK8kdUJRlzmn72RqlhkY%2FXbDJ%2FNjKBtj7QF210K%2BkUtbuc6BB0mvEfP%2Fgyrk7YTPF4pLmx1mIwBREKrgt4XpX%2B9RPUJ&SigAlg=http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha256&Signature=Jsi4sJPRSZ%2FY5GB9PiF5Bj0I0WBUWpjX02kK32pI%2F4VQPX5faxhBMbZPQSZ9oNgR4kVjYVEMwHinLvvXvvrg3vi5Ia9BC78o5hYhp%2Fw9NUKeuccv96ihAX6R6Yqrv2SpcBHMkoZDU5clsBRUEA1EcVKdhYHDK1XYdBinc7aGOPhTdT5LriNMJ21MsSr25dwqkkLq6Cz1RKNEXlVzpdX%2FIyD2T1%2F4U4k5jikNY7WAL1y%2BBhO6yb1%2Fh5qCnLD3wMyJCf8BTDjYHzLlVU05BP4pBQu1VF%2Fntmm0JpP5LFX2e1%2FLbkQDmeqnaheHGW%2FXW6ND9U25BJur2G%2BV6Qoq8f0WKg%3D%3D",
+        "idp_redirect": "http://localhost:8080/api/auth/saml/slo?SAMLResponse=jVLBasMwDP2V4HtqJ42T2CSBsV4K3WUtPewybMdeAo4dIgf6%2BUvTDVY2ykCXh96T9CRVIAY78oP%2F8HN41TB6Bzq6DNYBX1M1mifHvYAeuBODBh4UPz69HHi6IXycfPDKW3STPCYLAD2F3jv0o8G%2FJTsNoXfiCmrUhTByjK1XwnYeAi9JSbAYeyzm0OFrYQzWo2i%2Fq9F%2B984Ua822ILHMmIyzvJAxa4syNlTSXLepZCZZyO57Aydfo3ejqJR5ptPcEEFaqZhmrJDGyNZQoagSJcm3absIAWa9dxCECzVKSVrEJFniRDJOc55kG0roG4rOeoJ1%2FsUbaqpVNjW%2FzSSLmUkLOwDutO0vFf6iVrdzHYMIM9yjZ9%2Fq6CzsrB%2BvFFY2P85KaQCEmwrfF8V%2FvUTzCQ%3D%3D&SigAlg=http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha256&Signature=hYCJ5FRWWSwtgRx594rw96J4Q8KXLZOH%2BwZlI1lHPlXFYyAUCxM%2FcoYoUKcpPhbgzpmiohD8MGoMx6rDCP6E31rt1IEsdYsNOWNCk8N5f8Dq%2FTFRI%2FlYnYRfaoRh%2BwGpSrbLL57rNCOYcrae4NlaUYs1VOKjJ5DgrSjiEGBQkedZUKWthfKpk5qyqwAXNV5Xiz4teEFaniAXqdB0AzDbrjU%2FnAypoenVmUH2PUZBuoEi7%2BPrSLhCT1B6f45foA8Q%2FT1v9HoilY7KppYaKUJz0tbpc7IBod2slERY%2FG1qCEzqWexe8HbXbQD3TMX91S0xNNzBApY1WT%2BeDjpWNT8QYg%3D%3D",
         "idp_answer_signed": true,
         "slo_status": 303,
         "slo_redirect": "/"
@@ -400,8 +400,8 @@
         ],
         "idp_prompted": true
       },
-      "sign_in_ms": 136
+      "sign_in_ms": 189
     }
   },
-  "ts": "2027-01-01 03:20:07 UTC"
+  "ts": "2027-01-01 04:56:15 UTC"
 }

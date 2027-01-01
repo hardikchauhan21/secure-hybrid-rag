@@ -1,14 +1,14 @@
 # Live single sign-on test (Keycloak)
 
-55 of 55 checks passed, 2027-01-01 03:20:07 UTC.
+55 of 55 checks passed, 2027-01-01 04:56:15 UTC.
 
 | user | result | role · departments · clearance | sign-in | Q3 revenue answer |
 |---|---|---|---|---|
-| alice | signed in | manager · finance · confidential | 887 ms | Here is what I found in the sources available to you: - Helix Dynamics … |
-| carol | signed in | employee · engineering · internal | 151 ms | I couldn't find information about that in the documents you have access to. … |
-| frank | signed in | employee · legal · confidential | 147 ms | I couldn't find information about that in the documents you have access to. … |
-| ada | signed in | admin · all (admin) · restricted | 146 ms | Here is what I found in the sources available to you: - Helix Dynamics … |
-| mallory | no_access | – | 136 ms | – |
+| alice | signed in | manager · finance · confidential | 340 ms | Here is what I found in the sources available to you: - Helix Dynamics … |
+| carol | signed in | employee · engineering · internal | 199 ms | I couldn't find information about that in the documents you have access to. … |
+| frank | signed in | employee · legal · confidential | 177 ms | I couldn't find information about that in the documents you have access to. … |
+| ada | signed in | admin · all (admin) · restricted | 157 ms | Here is what I found in the sources available to you: - Helix Dynamics … |
+| mallory | no_access | – | 189 ms | – |
 
 | check | result |
 |---|---|

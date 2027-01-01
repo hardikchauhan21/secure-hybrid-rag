@@ -72,6 +72,20 @@ def test_without_a_key_nothing_is_signed(make_app_client):
     assert b'AuthnRequestsSigned="false"' in client.get("/api/auth/saml/metadata").content
 
 
+def test_without_a_key_there_is_no_single_logout(make_app_client):
+    # the IdP offers single logout, but unsigned logout messages would be refused or forgeable
+    idp = FakeSamlIdp()
+    client, _ = make_app_client(oidc_group_mapping=MAPPING, **idp.settings(saml_idp_slo_url=IDP_SLO))
+    assert b"SingleLogoutService" not in client.get("/api/auth/saml/metadata").content
+    sign_in(client, idp)
+    out = client.post("/api/auth/logout", headers=csrf(client))
+    assert out.json().get("logout_url") is None and not signed_in(client)  # the copilot session still ends
+    message = idp.logout_request("u-1001", ["idp-session-1"])
+    r = client.get("/api/auth/saml/slo?" + idp.redirect_query("SAMLRequest", message, sign=True),
+                   follow_redirects=False)
+    assert r.status_code == 400
+
+
 # ------------------------------------------------------------------ encrypted assertions
 @pytest.mark.parametrize("data_alg, sign_response", [("aes256-gcm", False), ("aes128-gcm", False),
                                                      ("aes256-cbc", False), ("aes128-cbc", True)])

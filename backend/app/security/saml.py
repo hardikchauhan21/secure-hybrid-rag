@@ -326,7 +326,7 @@ class SamlServiceProvider:
     def logout_request_url(self, request_id: str, name_id: str, name_id_format: str | None,
                            session_index: str | None) -> str | None:
         slo, _ = self.idp_slo()
-        if not slo:
+        if not slo or self.key is None:  # single logout needs our key: unsigned logout messages are refused
             return None
         now = _now()
         fmt = f" Format={quoteattr(name_id_format)}" if name_id_format else ""
@@ -362,12 +362,14 @@ class SamlServiceProvider:
             keys = (f'<md:KeyDescriptor use="signing">{info}</md:KeyDescriptor>'
                     f'<md:KeyDescriptor use="encryption">{info}{methods}</md:KeyDescriptor>')
         signed = "true" if self.key is not None else "false"
+        # single logout only with our key: an IdP signs its logout messages and expects ours signed too
+        slo = (f'<md:SingleLogoutService Binding="{REDIRECT_BINDING}" Location={quoteattr(self.slo_url)}/>'
+               f'<md:SingleLogoutService Binding="{POST_BINDING}" Location={quoteattr(self.slo_url)}/>'
+               if self.key is not None else "")
         return (f'<?xml version="1.0"?>\n<md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata"'
                 f" entityID={quoteattr(self.s.saml_sp_entity_id)}>"
                 f'<md:SPSSODescriptor AuthnRequestsSigned="{signed}" WantAssertionsSigned="true"'
-                f' protocolSupportEnumeration="{PROTOCOL}">{keys}'
-                f'<md:SingleLogoutService Binding="{REDIRECT_BINDING}" Location={quoteattr(self.slo_url)}/>'
-                f'<md:SingleLogoutService Binding="{POST_BINDING}" Location={quoteattr(self.slo_url)}/>'
+                f' protocolSupportEnumeration="{PROTOCOL}">{keys}{slo}'
                 f"<md:NameIDFormat>urn:oasis:names:tc:SAML:2.0:nameid-format:persistent</md:NameIDFormat>"
                 f'<md:AssertionConsumerService Binding="{POST_BINDING}" Location={quoteattr(self.s.saml_acs_url)}'
                 f' index="0" isDefault="true"/></md:SPSSODescriptor></md:EntityDescriptor>\n')
@@ -647,6 +649,8 @@ class SamlService(SsoService):
     def idp_logout(self, message: str, relay_state: str | None, raw_query: str | None) -> tuple[dict, str | None]:
         """A LogoutRequest from the IdP (HTTP-Redirect with ``raw_query``, else HTTP-POST): end the sessions it
         names. Returns what happened and the LogoutResponse URL to send the browser to."""
+        if self.sp.key is None:
+            raise SSOError("failed", "single logout is off: it needs SAML_SP_PRIVATE_KEY and SAML_SP_CERTIFICATE")
         root = _parse(self.sp.verify_redirect(raw_query, "SAMLRequest")) if raw_query is not None \
             else self.sp.verify_posted(message, "LogoutRequest")
         self._logout_checks(root, "LogoutRequest")
@@ -683,6 +687,8 @@ class SamlService(SsoService):
     def logout_answered(self, message: str, raw_query: str | None) -> dict:
         """The IdP's LogoutResponse to our LogoutRequest. The copilot session ended already; this only reports
         whether the IdP session did. Signed (checked) or not, it changes nothing here."""
+        if self.sp.key is None:
+            raise SSOError("failed", "single logout is off: it needs SAML_SP_PRIVATE_KEY and SAML_SP_CERTIFICATE")
         signed = bool(raw_query and "Signature=" in raw_query) or None
         if raw_query is not None:
             xml = self.sp.verify_redirect(raw_query, "SAMLResponse") if signed else \
