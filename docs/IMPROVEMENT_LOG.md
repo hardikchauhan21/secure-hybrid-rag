@@ -517,6 +517,20 @@ No answer to the 142 earlier golden questions changed.
 
 Tests: 3 new (forms and roles; documents; conversations). Making nearby terms apply everywhere fails 2 of them.
 
+## Iteration 43: SAML signed requests, encrypted assertions, single logout
+
+| Found by | Problem | Fix |
+|---|---|---|
+| open item | SAML sign-out ended only the copilot session: the IdP session lived on, and signing out at the IdP left the copilot signed in | single logout both ways over HTTP-Redirect and POST, with the copilot's own key pair. Ours: a signed LogoutRequest with the NameID and SessionIndex; the IdP's signed answer must match a request we sent. The IdP's: signed, addressed to us, recent and single use; it ends the sessions from the named IdP sessions on the server (a copied cookie stops working), all of that person's without a SessionIndex |
+| the same | groups, names and emails crossed the browser in plain text; IdPs set to require signed requests couldn't be used | assertions encrypted to our certificate (RSA-OAEP with AES-GCM or CBC; PKCS#1 v1.5 refused, one error for every decryption failure), optionally required; AuthnRequests signed with RSA-SHA256 over the exact query; both certificates in our metadata |
+| my own test | with encryption required, the response was refused again after it had been decrypted | the decrypted response is checked once, marked as decrypted |
+| my own test | a logout test passed even with revocation removed: the same browser's cookie was deleted anyway | the IdP's logout is sent from a second browser, so only the server-side revocation can end the session |
+
+Tests: 25 new against a fake IdP that signs and encrypts (four encryption variants, five bad ciphertexts, seven
+forged logout messages, key checks at start-up). Removing the redirect-signature check fails 1, not revoking fails 3.
+Live against Keycloak 26.4 with its client requiring our signatures and encrypting to us: 55 / 55 checks, now a CI
+step too (`docker-compose.saml-keys.yml`). Keycloak chose RSA-OAEP and AES-256-GCM.
+
 ## Open items (not yet addressed)
 
 
@@ -535,7 +549,7 @@ Tests: 3 new (forms and roles; documents; conversations). Making nearby terms ap
   match?") can lose the company's passage among hundreds of similar public ones: a retrieval problem the
   check can't fix.
 - Single sign-on: live tests with Okta and Entra ID (SCIM and back-channel logout were tested only with Keycloak and
-  requests shaped like theirs). SAML single logout, encrypted assertions and signed AuthnRequests.
+  requests shaped like theirs). SAML: encrypted NameIDs and attributes, and the SOAP and Artifact bindings.
 - Sources that disagree: the judge was measured only with a local 7B model, on 104 self-written pairs; it misses
   some contradictions it calls unrelated ("pets welcome" / "animals other than service dogs may not enter").
 - Other languages: LLM translation takes about 10 s per question on a CPU (a GPU or a hosted LLM is faster); local

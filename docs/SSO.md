@@ -249,6 +249,57 @@ Keycloak demo over SAML, and `make saml-test` checks it.
 - **Separate identities.** A SAML account is keyed by `saml:<entityID>` and the NameID. Many IdPs use the same
   string as their OIDC issuer with different subject IDs, and moving between the protocols links by email.
 
+### Our own key pair: signed requests, encrypted assertions, single logout
+
+Give the copilot an RSA key pair and the IdP can check our requests, encrypt what it sends us, and end sessions
+in both directions:
+
+```
+SAML_SP_PRIVATE_KEY="$(cat sp.key)"      # unencrypted PEM, RSA of at least 2048 bits; keep it in a secret store
+SAML_SP_CERTIFICATE="$(cat sp.crt)"      # its certificate, checked to be the same key's at start-up
+SAML_REQUIRE_ENCRYPTED_ASSERTIONS=true   # refuse any assertion the IdP didn't encrypt (needs the key)
+SAML_IDP_SLO_URL=                        # the IdP's single-logout URL; read from its metadata when unset
+SAML_SLO_URL=                            # ours; defaults to the ACS URL with /acs → /slo
+```
+
+A self-signed certificate is normal here (`openssl req -x509 -newkey rsa:2048 -nodes -subj /CN=copilot-sp
+-keyout sp.key -out sp.crt`). Our metadata then names the certificate for signing and for encryption, sets
+`AuthnRequestsSigned="true"` and lists `/api/auth/saml/slo` for the HTTP-Redirect and HTTP-POST bindings. Without
+the key everything works as before: unsigned requests, plain assertions, and sign-out that ends only the copilot
+session. `make up-saml-keys` and `make saml-keys-test` run and check the Keycloak demo this way.
+
+- **Signed requests.** AuthnRequests and LogoutRequests go over HTTP-Redirect and are signed with RSA-SHA256, the
+  signature covering the exact query string (as the binding says). IdPs set to require signed requests refuse
+  anyone else's.
+- **Encrypted assertions.** The IdP encrypts the assertion to our certificate, so the browser, its extensions and
+  anything logging the POST see only ciphertext, not names, emails or groups. Accepted: RSA-OAEP (SHA-1 or SHA-256
+  digests and MGF1, both XML Encryption namespaces) wrapping AES-128/192/256 in GCM or CBC. RSA PKCS#1 v1.5 key
+  transport is refused (Bleichenbacher-style oracles), and every decryption failure gives the same error, whatever
+  went wrong. The signature is still checked: on the response (over the ciphertext) before decrypting, or on the
+  decrypted assertion. The response must hold exactly one assertion, encrypted or not, never one of each.
+- **Single logout, started here.** Signing out sends the IdP a signed LogoutRequest naming the person (their
+  NameID and its format) and the IdP session (`SessionIndex`). The IdP ends its session and answers at
+  `/api/auth/saml/slo`; the answer must be signed, come from the IdP, be addressed to us and answer a request we
+  sent in the last 10 minutes (single use). The copilot session ends at once either way.
+- **Single logout, started at the IdP.** When someone signs out at the IdP (or of another app there), the IdP
+  sends a LogoutRequest through the browser. It must be signed by the IdP (Redirect signature or an XML signature
+  for POST), addressed to our SLO URL, recent, and not seen before. Then the copilot ends the sessions that came
+  from the named IdP sessions, on the server: a copied cookie stops working too, and other people's sessions and
+  the same person's sessions from other IdP sessions stay. A request without `SessionIndex` ends all of that
+  person's sessions. We answer with a signed LogoutResponse. Each is audited (`sso_single_logout`,
+  `sso_idp_logout_answered`, `sso_single_logout_rejected` with the reason).
+
+**Tested** by 25 more tests against the fake IdP, which now signs and encrypts like a real one: signed
+AuthnRequests and metadata, all four encryption variants, encryption with PKCS#1 v1.5, a changed ciphertext, the
+wrong key, an unsigned encrypted response, an encrypted plus a plain assertion, required encryption, key checks at
+start-up, both directions of logout, and seven forged logout messages (unsigned, signed by another key, another
+issuer or destination, expired, replayed, an answer to a request we never sent). Removing the redirect-signature
+check fails one of them, and not ending the server-side session fails three. **Live against Keycloak 26.4** with
+its client set to require our signatures, encrypt assertions and use our SLO URL (`--saml-sp-cert`, 55 / 55 checks,
+also on every CI run): Keycloak encrypted with RSA-OAEP and AES-256-GCM, a ciphertext with one character changed
+is refused, signing out here ends the Keycloak session (the next sign-in asks for the password), and signing out
+at Keycloak ends the copilot session, a copied cookie included, while another user stays signed in.
+
 **Tested** by 25 tests against a fake IdP that signs real responses: tampering, wrapping in three variants, wrong
 issuer, audience or recipient, expired or early assertions, unsigned responses or another key, replays, login CSRF,
 XXE and entity bombs, encrypted assertions, SHA-1 signatures, key rotation through metadata. Two mutations of the code (no signature
@@ -308,9 +359,11 @@ Not tested. These notes describe each provider's documented behaviour.
   (`ACCESS_TOKEN_MINUTES`, 60 by default).
 - **SCIM supports only the filters IdPs send before creating something** (`eq` on userName, displayName,
   externalId); no bulk operations or sorting.
-- **One IdP at a time**, OpenID Connect or SAML. SAML has no single logout and no back-channel logout here:
-  signing out ends the copilot session, not the IdP's, and the next sign-in may not ask for a password. Encrypted
-  assertions and signed AuthnRequests aren't supported; SCIM still deactivates accounts at once.
+- **One IdP at a time**, OpenID Connect or SAML. SAML single logout needs our key pair, and covers the
+  HTTP-Redirect and HTTP-POST bindings only (no SOAP back-channel, no Artifact binding). Without the key pair,
+  signing out ends only the copilot session. Encrypted NameIDs and encrypted attributes (as opposed to whole
+  encrypted assertions) aren't supported; IdPs encrypt the whole assertion by default. SCIM deactivates accounts
+  at once with either protocol.
 - **The IdP's sign-in page is outside the copilot's rate limits.** Brute-force protection there belongs to the IdP
   (it is on in the demo realm).
 - **Only Keycloak has been tested live.** Back-channel logout was tested live with Keycloak. Keycloak doesn't send

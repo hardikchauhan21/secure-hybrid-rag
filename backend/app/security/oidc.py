@@ -107,7 +107,8 @@ class SsoResult:
     access: SsoAccess
     previous: dict | None = None  # role/departments/clearance before this sign-in, if they changed
     events: list[dict] = field(default_factory=list)
-    idp_session: str | None = None  # the IdP's "sid": a back-channel logout for it ends this copilot session
+    idp_session: str | None = None  # the IdP's "sid" (SAML: SessionIndex): a logout for it ends this session
+    idp_name_format: str | None = None  # SAML: the NameID Format, repeated in our LogoutRequest
 
 
 # ------------------------------------------------------------------ helpers
@@ -499,7 +500,7 @@ class SsoService:
         parsed = urlparse(self.settings.oidc_redirect_uri or "")
         return f"{parsed.scheme}://{parsed.netloc}/"
 
-    def logout_url(self) -> str | None:
+    def logout_url(self, claims: dict | None = None) -> str | None:
         return self.client.logout_url(self.post_logout_redirect_uri)
 
     def begin(self) -> tuple[str, str]:

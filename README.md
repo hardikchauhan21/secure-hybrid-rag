@@ -45,8 +45,11 @@ live web search.
   at the IdP changes what they can read on their next request. Tested live against **Keycloak** on every CI run
   (51 checks: sign-in, what each user can read, sign-out at both ends, IdP-ended sessions, SCIM deactivation,
   audit) and by 75 tests against a fake IdP that forges tokens, replays callbacks and logout tokens, and mixes up
-  issuers. SAML: only signed XML is read (no signature wrapping), tested live against Keycloak in CI (33 checks,
-  including attacks on a real signed response) and by 25 attack tests. [docs/SSO.md](docs/SSO.md)
+  issuers. SAML: only signed XML is read (no signature wrapping). With the copilot's own key pair, requests are signed,
+  assertions arrive **encrypted** (RSA-OAEP, AES-GCM/CBC; PKCS#1 v1.5 refused) and **single logout** works both
+  ways, ending the server-side session, so a copied cookie dies too. Tested live against Keycloak in CI (33 checks
+  without a key pair, 55 with: signed requests, encryption, logout started at either end, attacks on a real
+  response) and by 50 attack tests. [docs/SSO.md](docs/SSO.md)
 - **Temporary access requests.** Someone who gets "not found" can ask for one department, up to one classification,
   for a few days; a manager of that department (only up to their own clearance) or an admin approves. The grant is
   added to the **vector-store filter itself** as an OR clause, applies to the next question without signing in again,

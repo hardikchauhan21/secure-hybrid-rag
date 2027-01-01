@@ -708,6 +708,12 @@ class Database:
                             (issuer, subject)).fetchone()
         return dict(row) if row else None
 
+    def identity_subject(self, user_id: str, issuer: str) -> str | None:
+        with self.connect() as c:
+            row = c.execute("SELECT subject FROM user_identities WHERE user_id=? AND issuer=?",
+                            (user_id, issuer)).fetchone()
+        return row["subject"] if row else None
+
     def has_identity(self, user_id: str, issuer: str) -> bool:
         with self.connect() as c:
             return c.execute("SELECT 1 FROM user_identities WHERE user_id=? AND issuer=?",

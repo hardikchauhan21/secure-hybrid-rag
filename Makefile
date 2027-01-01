@@ -2,7 +2,7 @@ PY ?= python3
 VENV ?= .venv
 BIN := $(VENV)/bin
 
-.PHONY: help install dev-backend dev-frontend test lint eval eval-hash train corpus up down up-sso down-sso sso-test up-saml saml-test ragas bench scale-data scale-test load-test demo-usage
+.PHONY: help install dev-backend dev-frontend test lint eval eval-hash train corpus up down up-sso down-sso sso-test up-saml saml-test up-saml-keys saml-keys-test ragas bench scale-data scale-test load-test demo-usage
 
 help:            ## Show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -75,6 +75,16 @@ up-saml:         ## The SSO demo over SAML 2.0 instead of OpenID Connect (same K
 
 saml-test:       ## Live SAML test against the up-saml stack (sign-ins, RBAC, attacks on a real signed response)
 	cd backend && ../$(BIN)/python scripts/sso_live_test.py --protocol saml --app http://localhost:8080 --out eval/results/saml_live
+
+up-saml-keys:    ## up-saml with our own key pair: signed requests, encrypted assertions, single logout (makes sp.key/sp.crt)
+	@test -f .saml-sp/sp.key || (mkdir -p .saml-sp && openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
+	  -subj /CN=copilot-sp -keyout .saml-sp/sp.key -out .saml-sp/sp.crt 2>/dev/null)
+	SAML_SP_PRIVATE_KEY="$$(cat .saml-sp/sp.key)" SAML_SP_CERTIFICATE="$$(cat .saml-sp/sp.crt)" docker compose \
+	  -f docker-compose.yml -f docker-compose.sso.yml -f docker-compose.saml.yml -f docker-compose.saml-keys.yml up -d --build
+
+saml-keys-test:  ## Live SAML test against the up-saml-keys stack (also signed requests, encryption, single logout)
+	cd backend && ../$(BIN)/python scripts/sso_live_test.py --protocol saml --saml-sp-cert ../.saml-sp/sp.crt \
+	  --app http://localhost:8080 --out eval/results/saml_live_keys
 
 bench:           ## Prompt-injection detector on 4 public benchmarks (downloads datasets once)
 	cd backend && HF_HUB_DISABLE_XET=1 ../$(BIN)/python -m scripts.benchmark_injection

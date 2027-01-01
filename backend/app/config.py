@@ -107,6 +107,15 @@ class Settings(BaseSettings):
     saml_idp_certificate: str | None = None  # and its PEM signing certificate(s): pinned, metadata ignored
     saml_sp_entity_id: str | None = None  # ours, e.g. https://copilot.example.com/api/auth/saml/metadata
     saml_acs_url: str | None = None  # https://copilot.example.com/api/auth/saml/acs, registered at the IdP
+    # Single logout (HTTP-Redirect): the IdP's SingleLogoutService URL (else from its metadata), and ours
+    # (default: the ACS URL ending in /slo instead of /acs). No IdP URL = signing out ends the copilot session only.
+    saml_idp_slo_url: str | None = None
+    saml_slo_url: str | None = None
+    # Our key pair (PEM): set both to sign AuthnRequests and logout messages, and to accept encrypted assertions.
+    # The certificate is published in /api/auth/saml/metadata for the IdP's signing and encryption settings.
+    saml_sp_private_key: str | None = None
+    saml_sp_certificate: str | None = None
+    saml_require_encrypted_assertions: bool = False  # refuse an assertion the IdP didn't encrypt
     saml_groups_attribute: str = "groups"
     saml_group_basename: bool = True  # "/finance" or "cn=finance" style paths: use the last part ("finance")
     saml_email_attribute: str = "email"
@@ -326,7 +335,16 @@ class Settings(BaseSettings):
                 load_certificates(self.saml_idp_certificate)
             except ValueError as exc:
                 raise ValueError(f"SAML_IDP_CERTIFICATE is not a PEM certificate: {exc}") from exc
-        for url in filter(None, (self.saml_idp_sso_url, self.saml_acs_url, self.saml_idp_metadata_url)):
+        if bool(self.saml_sp_private_key) != bool(self.saml_sp_certificate):
+            raise ValueError("SAML_SP_PRIVATE_KEY and SAML_SP_CERTIFICATE go together")
+        if self.saml_require_encrypted_assertions and not self.saml_sp_private_key:
+            raise ValueError("SAML_REQUIRE_ENCRYPTED_ASSERTIONS needs SAML_SP_PRIVATE_KEY and SAML_SP_CERTIFICATE")
+        if self.saml_sp_private_key:
+            from app.security.saml import load_sp_key
+
+            load_sp_key(self.saml_sp_private_key, self.saml_sp_certificate or "")  # raises ValueError
+        for url in filter(None, (self.saml_idp_sso_url, self.saml_acs_url, self.saml_idp_metadata_url,
+                                 self.saml_idp_slo_url, self.saml_slo_url)):
             parsed = urlparse(url or "")
             if parsed.scheme not in ("https", "http") or not parsed.hostname:
                 raise ValueError(f"not an absolute URL: {url}")

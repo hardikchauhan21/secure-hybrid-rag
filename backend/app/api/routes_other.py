@@ -117,7 +117,7 @@ def logout(request: Request, response: Response, principal: Principal = Depends(
                            httponly=True, samesite="strict")
     claims = getattr(request.state, "session_claims", {}) or {}
     if services.sso is not None and claims.get("src") == "sso":
-        return LogoutResponse(logout_url=services.sso.logout_url())
+        return LogoutResponse(logout_url=services.sso.logout_url(claims))
     return LogoutResponse()
 
 
@@ -162,7 +162,8 @@ def _signed_in(request: Request, services: Services, result, ip: str) -> Redirec
     if result.previous is not None:
         services.db.audit("sso_access_changed", user_id=user["id"], user_email=user["email"], request_id=rid,
                           details={"before": result.previous, "after": result.access.as_dict()})
-    token = services.auth.issue_token(user, source="sso", idp_session=result.idp_session)
+    token = services.auth.issue_token(user, source="sso", idp_session=result.idp_session,
+                                      idp_name_format=getattr(result, "idp_name_format", None))
     resp = _sso_redirect(services)
     resp.set_cookie(session_cookie_name(settings), token.access_token, max_age=token.expires_in, path="/",
                     secure=bool(settings.cookie_secure), httponly=True, samesite="strict")
@@ -266,6 +267,54 @@ def saml_finish(request: Request, services: Services = Depends(get_services)) ->
         logger.exception("SAML sign-in failed")
         return _sso_failed(request, services, SSOError("failed", f"internal error: {type(exc).__name__}"), ip)
     return _signed_in(request, services, result, ip)
+
+
+@auth_router.api_route("/saml/slo", methods=["GET", "POST"], response_class=RedirectResponse, status_code=303)
+async def saml_single_logout(request: Request, services: Services = Depends(get_services)) -> Response:
+    """Single logout: the IdP's LogoutRequest (the person signed out elsewhere: end their sessions here and answer)
+    or its LogoutResponse (to our sign-out). HTTP-Redirect (GET) or HTTP-POST."""
+    if not _saml(services):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "SAML single sign-on is not configured")
+    ip = client_ip(request)
+    rid = getattr(request.state, "request_id", None)
+    if not request.app.state.sso_limiter.check(ip)[0]:
+        return JSONResponse({"error": "too many requests"}, status_code=429)
+    if request.method == "POST":
+        if int(request.headers.get("content-length") or 0) > 400_000:
+            return JSONResponse({"error": "the SAML message is too large"}, status_code=413)
+        form = await request.form()
+        fields = {k: v for k, v in form.items() if isinstance(v, str)}
+        raw_query = None
+    else:
+        fields = {k: v for k, v in request.query_params.items()}
+        raw_query = request.url.query
+    relay = fields.get("RelayState")
+    try:
+        if fields.get("SAMLRequest"):
+            outcome, reply = services.sso.idp_logout(fields["SAMLRequest"], relay, raw_query)
+            user = services.db.get_user(outcome["user_id"]) if outcome["user_id"] else None
+            services.db.audit("sso_single_logout", request_id=rid, user_id=user["id"] if user else None,
+                              user_email=user["email"] if user else None,
+                              details={"ip": ip, "scope": outcome["scope"], "sessions": outcome["sessions"],
+                                       "protocol": "saml"})
+            resp: Response = RedirectResponse(reply, status_code=status.HTTP_303_SEE_OTHER) if reply \
+                else JSONResponse({"status": "signed out"})
+            # this browser belongs to the person the IdP signed out: drop its session cookie too
+            resp.delete_cookie(session_cookie_name(services.settings), path="/",
+                               secure=bool(services.settings.cookie_secure), httponly=True, samesite="strict")
+        elif fields.get("SAMLResponse"):
+            answered = services.sso.logout_answered(fields["SAMLResponse"], raw_query)
+            services.db.audit("sso_idp_logout_answered", request_id=rid, user_id=answered["user_id"],
+                              details={"ip": ip, "status": answered["status"], "signed": answered["signed"]})
+            resp = _sso_redirect(services)
+        else:
+            raise SSOError("failed", "no SAMLRequest or SAMLResponse")
+    except SSOError as exc:
+        services.db.audit("sso_single_logout_rejected", severity="warning", request_id=rid,
+                          details={"ip": ip, "reason": exc.reason[:300], "protocol": "saml"})
+        return JSONResponse({"error": exc.reason[:200]}, status_code=400)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 @auth_router.get("/saml/metadata")

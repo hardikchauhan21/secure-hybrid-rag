@@ -1,0 +1,17 @@
+# SAML with the copilot's own key pair, on top of docker-compose.saml.yml: signed AuthnRequests and LogoutRequests,
+# assertions encrypted to our key (required), and single logout at /api/auth/saml/slo.
+#
+#   openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj /CN=copilot-sp -keyout sp.key -out sp.crt
+#   export SAML_SP_PRIVATE_KEY="$(cat sp.key)" SAML_SP_CERTIFICATE="$(cat sp.crt)"
+#   docker compose -f docker-compose.yml -f docker-compose.sso.yml -f docker-compose.saml.yml \
+#     -f docker-compose.saml-keys.yml up -d --build
+#   python backend/scripts/sso_live_test.py --protocol saml --saml-sp-cert sp.crt     (or: make saml-keys-test)
+#
+# The live test sets Keycloak's client to require our signatures, encrypt to our certificate and send logout
+# messages to us. Development only: keep a real key in a secret store, never in a file next to the compose files.
+services:
+  backend:
+    environment:
+      SAML_SP_PRIVATE_KEY: ${SAML_SP_PRIVATE_KEY:?generate a key pair first (see the top of this file)}
+      SAML_SP_CERTIFICATE: ${SAML_SP_CERTIFICATE:?generate a key pair first (see the top of this file)}
+      SAML_REQUIRE_ENCRYPTED_ASSERTIONS: "true"

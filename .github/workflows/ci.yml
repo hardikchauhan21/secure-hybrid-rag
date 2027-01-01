@@ -138,6 +138,15 @@ jobs:
         run: |
           docker compose up -d --wait --wait-timeout 300 backend
           python backend/scripts/sso_live_test.py --protocol saml --app http://localhost:8080
+      - name: Live SAML test with our key pair (signed requests, encrypted assertions, single logout both ways)
+        env:
+          COMPOSE_FILE: docker-compose.yml:docker-compose.sso.yml:docker-compose.saml.yml:docker-compose.saml-keys.yml
+        run: |
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=copilot-sp -keyout "$RUNNER_TEMP/sp.key" \
+            -out "$RUNNER_TEMP/sp.crt" 2>/dev/null
+          export SAML_SP_PRIVATE_KEY="$(cat "$RUNNER_TEMP/sp.key")" SAML_SP_CERTIFICATE="$(cat "$RUNNER_TEMP/sp.crt")"
+          docker compose up -d --wait --wait-timeout 300 backend
+          python backend/scripts/sso_live_test.py --protocol saml --saml-sp-cert "$RUNNER_TEMP/sp.crt" --app http://localhost:8080
       - name: Logs on failure
         if: failure()
         run: docker compose logs --tail=200

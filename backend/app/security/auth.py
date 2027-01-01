@@ -22,6 +22,13 @@ from app.security.passwords import DUMMY_HASH, verify_password
 from app.security.rbac import Classification, Permission, Principal, Role
 
 
+def sso_issuer(settings) -> str | None:
+    """The issuer IdP sessions are recorded under: the OIDC issuer, or "saml:" + the SAML IdP's entityID."""
+    if settings.saml_idp_entity_id:
+        return "saml:" + settings.saml_idp_entity_id
+    return settings.oidc_issuer
+
+
 class AuthError(Exception):
     """Raised for any authentication failure (message is safe to show to clients)."""
 
@@ -76,7 +83,8 @@ class AuthService:
         self.db.record_login_success(user["id"])
         return user
 
-    def issue_token(self, user: dict, source: str = "password", idp_session: str | None = None) -> TokenPair:
+    def issue_token(self, user: dict, source: str = "password", idp_session: str | None = None,
+                    idp_name_format: str | None = None) -> TokenPair:
         """``source`` ("password" or "sso") is kept in the token, so logout knows to end the IdP session too."""
         now = int(time.time())
         ttl = self.settings.access_token_minutes * 60
@@ -90,8 +98,10 @@ class AuthService:
             "iss": "enterprise-rag-copilot",
             "src": source,
         }
-        if idp_session and self.settings.oidc_issuer:
-            payload["isid"] = idp_session  # the IdP's session id: a back-channel logout for it ends this one
+        if idp_session and sso_issuer(self.settings):
+            payload["isid"] = idp_session  # the IdP's session id: a logout for it ends this one
+        if idp_name_format:
+            payload["inf"] = idp_name_format
         token = jwt.encode(payload, self.settings.jwt_secret, algorithm=self.settings.jwt_algorithm)
         return TokenPair(access_token=token, expires_in=ttl)
 
@@ -117,8 +127,8 @@ class AuthService:
             raise AuthError("Invalid token")
         if user["token_version"] != payload["ver"]:
             raise AuthError("Token revoked")
-        if payload.get("isid") and self.settings.oidc_issuer and \
-                self.db.idp_session_revoked(self.settings.oidc_issuer, str(payload["isid"])):
+        issuer = sso_issuer(self.settings)
+        if payload.get("isid") and issuer and self.db.idp_session_revoked(issuer, str(payload["isid"])):
             raise AuthError("Signed out at the identity provider")
         # grants are read on every request, so an approval, revocation or expiry applies to the next one
         return principal_from_user(user, self.db.active_grants(user["id"]), self.settings), payload

@@ -1,0 +1,407 @@
+{
+  "app": "http://localhost:8080",
+  "question": "What was total revenue in Q3 2026?",
+  "passed": 55,
+  "total": 55,
+  "checks": [
+    {
+      "check": "IdP admin API reachable",
+      "ok": true,
+      "detail": "http://localhost:8180"
+    },
+    {
+      "check": "copilot metadata: signed requests and our certificate for signing and encryption",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "IdP client updated",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "alice: signed in through the IdP",
+      "ok": true,
+      "detail": "ok, 887 ms"
+    },
+    {
+      "check": "alice: the IdP posted a signed response with RelayState",
+      "ok": true,
+      "detail": "RelayState,SAMLResponse"
+    },
+    {
+      "check": "alice: access from IdP groups",
+      "ok": true,
+      "detail": "{\"role\": \"manager\", \"departments\": [\"finance\"], \"clearance\": \"confidential\"}"
+    },
+    {
+      "check": "alice: sees the Q3 revenue",
+      "ok": true,
+      "detail": "Here is what I found in the sources available to you: - Helix Dynamics delivered total rev"
+    },
+    {
+      "check": "alice: logout sends the IdP a signed LogoutRequest",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "alice: the IdP answers our single-logout endpoint with a signed LogoutResponse",
+      "ok": true,
+      "detail": "303 \u2192 /"
+    },
+    {
+      "check": "alice: copilot session gone",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "alice: next sign-in asks for the password again",
+      "ok": true,
+      "detail": "answered 200"
+    },
+    {
+      "check": "carol: signed in through the IdP",
+      "ok": true,
+      "detail": "ok, 151 ms"
+    },
+    {
+      "check": "carol: the IdP posted a signed response with RelayState",
+      "ok": true,
+      "detail": "RelayState,SAMLResponse"
+    },
+    {
+      "check": "carol: access from IdP groups",
+      "ok": true,
+      "detail": "{\"role\": \"employee\", \"departments\": [\"engineering\"], \"clearance\": \"internal\"}"
+    },
+    {
+      "check": "carol: does not see the Q3 revenue",
+      "ok": true,
+      "detail": "I couldn't find information about that in the documents you have access to. Try rephrasing"
+    },
+    {
+      "check": "carol: logout sends the IdP a signed LogoutRequest",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "carol: the IdP answers our single-logout endpoint with a signed LogoutResponse",
+      "ok": true,
+      "detail": "303 \u2192 /"
+    },
+    {
+      "check": "carol: copilot session gone",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "carol: next sign-in asks for the password again",
+      "ok": true,
+      "detail": "answered 200"
+    },
+    {
+      "check": "frank: signed in through the IdP",
+      "ok": true,
+      "detail": "ok, 147 ms"
+    },
+    {
+      "check": "frank: the IdP posted a signed response with RelayState",
+      "ok": true,
+      "detail": "RelayState,SAMLResponse"
+    },
+    {
+      "check": "frank: access from IdP groups",
+      "ok": true,
+      "detail": "{\"role\": \"employee\", \"departments\": [\"legal\"], \"clearance\": \"confidential\"}"
+    },
+    {
+      "check": "frank: does not see the Q3 revenue",
+      "ok": true,
+      "detail": "I couldn't find information about that in the documents you have access to. Try rephrasing"
+    },
+    {
+      "check": "frank: logout sends the IdP a signed LogoutRequest",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "frank: the IdP answers our single-logout endpoint with a signed LogoutResponse",
+      "ok": true,
+      "detail": "303 \u2192 /"
+    },
+    {
+      "check": "frank: copilot session gone",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "frank: next sign-in asks for the password again",
+      "ok": true,
+      "detail": "answered 200"
+    },
+    {
+      "check": "ada: signed in through the IdP",
+      "ok": true,
+      "detail": "ok, 146 ms"
+    },
+    {
+      "check": "ada: the IdP posted a signed response with RelayState",
+      "ok": true,
+      "detail": "RelayState,SAMLResponse"
+    },
+    {
+      "check": "ada: access from IdP groups",
+      "ok": true,
+      "detail": "{\"role\": \"admin\", \"departments\": [], \"clearance\": \"restricted\"}"
+    },
+    {
+      "check": "ada: sees the Q3 revenue",
+      "ok": true,
+      "detail": "Here is what I found in the sources available to you: - Helix Dynamics delivered total rev"
+    },
+    {
+      "check": "ada: logout sends the IdP a signed LogoutRequest",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "ada: the IdP answers our single-logout endpoint with a signed LogoutResponse",
+      "ok": true,
+      "detail": "303 \u2192 /"
+    },
+    {
+      "check": "ada: copilot session gone",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "ada: next sign-in asks for the password again",
+      "ok": true,
+      "detail": "answered 200"
+    },
+    {
+      "check": "mallory: refused with no_access",
+      "ok": true,
+      "detail": "no_access"
+    },
+    {
+      "check": "mallory: no session",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "saml: the IdP encrypted the assertion (groups unreadable in transit)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "saml: an encrypted assertion changed in transit is refused",
+      "ok": true,
+      "detail": "one ciphertext character changed"
+    },
+    {
+      "check": "saml: a response finished in another browser is refused",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "saml: the same response again is refused (one use)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "saml: no session from any attempt",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "alice and carol signed in",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "a copy of alice's session cookie works before",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "the IdP sends alice's browser a signed LogoutRequest for our single-logout endpoint",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "we answer with a signed LogoutResponse to the IdP",
+      "ok": true,
+      "detail": "303"
+    },
+    {
+      "check": "the IdP accepts our answer and finishes its logout",
+      "ok": true,
+      "detail": "Sign in to Helix demo identity provider"
+    },
+    {
+      "check": "alice's copilot session ended",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "the copied cookie stops working too (ended on the server)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "carol stays signed in (another person, another IdP session)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "audit: every SSO sign-in recorded",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "audit: refusal recorded with its reason",
+      "ok": true,
+      "detail": "the sign-in request is unknown, used or older than 10 minutes"
+    },
+    {
+      "check": "audit: single logout from the IdP recorded",
+      "ok": true,
+      "detail": "[\"session\"]"
+    },
+    {
+      "check": "audit: the IdP's logout answers recorded (Success, signed)",
+      "ok": true,
+      "detail": "4 answers"
+    },
+    {
+      "check": "admin users list marks SSO accounts",
+      "ok": true,
+      "detail": "[\"clearance-confidential\", \"legal\"]"
+    }
+  ],
+  "users": {
+    "alice": {
+      "outcome": {
+        "error": null,
+        "callback_params": [
+          "RelayState",
+          "SAMLResponse"
+        ],
+        "idp_prompted": true
+      },
+      "sign_in_ms": 887,
+      "access": {
+        "role": "manager",
+        "departments": [
+          "finance"
+        ],
+        "clearance": "confidential"
+      },
+      "answer": "Here is what I found in the sources available to you:\n- Helix Dynamics delivered total revenue of $48.2 million in Q3 2026, an increase of 18 percent year over year. [1]\n- For Q4 2026 we expect revenue between $50 million and $52 million. [2]",
+      "logout": {
+        "status": 200,
+        "idp_logout_url": true,
+        "logout_request_signed": true,
+        "idp_redirect": "http://localhost:8080/api/auth/saml/slo?SAMLResponse=jVLBasMwDP2V4Htqx0naxCSBsV4K3WUtPexSFEdbAo4dIgf6%2BUvTDVY2ykCXh96T9CQVBL0Z1N59uMm%2FIg3OEgaX3lhSS6pk02iVA%2BpIWeiRlNfq8PSyV3Il1DA677Qz7CZ5TAYiHH3nLPvR4N%2BSLZLvLFxByVrvB8W5cRpM68irTGSCw9BxmHzLr4U5GceC3bZku%2B053whMa4AwlY0OkwjyEBBkKLMkSeV6Les0nsn2ewNHV7LzO0YZ1Flcx7mQcZPnTRMncbapNYpMZroWjah1Es1Cogl3ljxYXzIp5CYU0RxHESsplEhXkVy%2FseCEIy3zz95YVSyysfptJprNjAimJ96i6S4F%2F6IWt3MdPPiJ7tGzazA4gZnw8UppYavDpDUSMV4V%2FL4o%2F%2Bslqk8%3D&SigAlg=http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha256&Signature=Ow2Ni6yNNIFo%2F6Pe83aD4z76K7VUsxb%2BHcy2rkh2uBxbAM7GsYeK0Xg04LVWj%2B8Jybzf2OTfm9R0Vs6f%2BPROnwl3pW8I4nFin2TH2mMF29EAg%2BbV%2FG56wlVrfg%2BCXQ57XIymOrDi2VES9%2Bm83v4iWesesThwLf1y1ahJt%2BRGFH8HD0W4bTg1h0S%2BGfAQ6F2uiUAeOLCgt1sjSBD54NroRgxKHhL1H1eOAWocYYL%2Fk6%2Bq06d7MHPADVp%2FvQslCrxfe%2FVdrpGYFOKB%2Bxq%2BFgb7bBJePggXADwkiXpvo5bKgdRpZ1F0PKIiJhGPnJ6v26mygVtfnUofftWdm3oj0lPkRw%3D%3D",
+        "idp_answer_signed": true,
+        "slo_status": 303,
+        "slo_redirect": "/"
+      }
+    },
+    "carol": {
+      "outcome": {
+        "error": null,
+        "callback_params": [
+          "RelayState",
+          "SAMLResponse"
+        ],
+        "idp_prompted": true
+      },
+      "sign_in_ms": 151,
+      "access": {
+        "role": "employee",
+        "departments": [
+          "engineering"
+        ],
+        "clearance": "internal"
+      },
+      "answer": "I couldn't find information about that in the documents you have access to. Try rephrasing, or ask your manager if you need access to another department's documents.",
+      "logout": {
+        "status": 200,
+        "idp_logout_url": true,
+        "logout_request_signed": true,
+        "idp_redirect": "http://localhost:8080/api/auth/saml/slo?SAMLResponse=jVJNa8MwDP0rwffUruN81CSBsV4K3WUtPewy1ERZAo4dIgf685emG6xslIEuQu%2Fp6UnKCXoz6L37cJN%2FRRqcJQwuvbGkl1LBptFqB9SRttAjaV%2Fpw9PLXsuV0MPovKucYTfKYzAQ4eg7Z9kPgX9Ttki%2Bs3BNCtZ6P2jOjavAtI68zkQmOAwdh8m3%2FNqYk3Es2G0Lttu%2BKxHHaSSzMN2kSaiq5hyCbLIwQ5mCUpjGWM9g%2B72BoyvYe1xvohibcwwiU%2BtZQWFSZ2mSoFSNqlQNKhIo1EwkmnBnyYP1BZNCpqFYz3EUkZZCi3ilNskbC0440jL%2F7I2V%2BUIby99mZjE%2BIpieeIumu%2BT8C5rfznXw4Ce6z55djcEJzISPV0oLWh%2BmqkIixsuc3zflf71E%2BQk%3D&SigAlg=http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha256&Signature=FSYVu62AcnHbEdmvFaQ2IbMm6CnYalnozO68nylqeK46qfxNQr4AqK1nj31kRQ7DTEqZ1pEvStoVVs3BhUsdgx7btrVI1qzo1R0j517M%2Bwtw1HIX8VhjjR7Lp76abyiHs0JvfF7DGwS2m0ncWS4wwhl3YuePcP%2F9XUnHxDCbRd5JN2aFa2K%2B9uKPx%2B4khtYhjbEHBG3D6SME5qUmZ8VxQAI453WLCn0gwFkodweA%2BGBF2Vf6SJzxfVgle%2FzRz7CIZdCSjs9R%2FLRRJgQttTdEch4jbK7uQKKdGJgNmUFHilKR3MzNFq525jKNYpqOcKyFlSVf558naikjuHMdcqGtTQ%3D%3D",
+        "idp_answer_signed": true,
+        "slo_status": 303,
+        "slo_redirect": "/"
+      }
+    },
+    "frank": {
+      "outcome": {
+        "error": null,
+        "callback_params": [
+          "RelayState",
+          "SAMLResponse"
+        ],
+        "idp_prompted": true
+      },
+      "sign_in_ms": 147,
+      "access": {
+        "role": "employee",
+        "departments": [
+          "legal"
+        ],
+        "clearance": "confidential"
+      },
+      "answer": "I couldn't find information about that in the documents you have access to. Try rephrasing, or ask your manager if you need access to another department's documents.",
+      "logout": {
+        "status": 200,
+        "idp_logout_url": true,
+        "logout_request_signed": true,
+        "idp_redirect": "http://localhost:8080/api/auth/saml/slo?SAMLResponse=jVJNa8MwDP0rwffUjvNZkwTGeil0l7X0sMtQbGcJOHaIHOjPX5pusLJRBro89J6kJ6lEGMwoDu7Dzf5V4%2Bgs6uAyGItiTVVknqxwgD0KC4NG4aU4Pr0cBN8wMU7OO%2BkMuUkekwFRT753lvxo8G%2FJTqPvLVxBRTrvR0GpcRJM59CLghWMwthTmH1Hr4UpGkeC%2Fa4i%2B917rBUwXaRhpGQcJlxl4XZbZGHLVJ7xNsojpRay%2Fd7AyVXkXRZJA0XUchbnKtnqomnTFiBiqsmkjpM0yRtIeLwIEWe9t%2BjB%2BopwxvOQRUucWCw4EyzdFDF%2FI8FZT7jOv3gjdbnKpvq3mWgxM2kwA9JOm%2F5S0i9qeTvX0YOf8R49O6WDM5hZP14prmxxnKXUiITWJb0vSv96ifoT&SigAlg=http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha256&Signature=QmtlXjGXnawEmKitQMoNYiYmMGksVI3XucrdqzqSJcSFqTR1Q9vTbuwZnibkuX2zX2Db7%2FK4%2Fgi10ucLN0ZTpE6W%2BWVOno%2B8%2BuEPUjVYpjWj%2BLG9DSPV7%2FgyWJwONFTSHvQtZd1QNLJBRNO1076M3l0fY8%2FMiDKV9%2FYyLhzAj0MKgiFPJmOR0AooFP5VN1kkXLatsrbwq5FDf%2B9o2wg8aRDqDAQld%2Bq3SoaQbSSb2NM7x2nsJm1eGN5XOZD0fVdFZ8ib7lc1V0ABFFKuyMp4zshgx0QN80YpF0THzxjkSdjr%2B3Gng9vXsL7wgAZltDn%2BB6BSM7s1Mxfieo1QplzTsA%3D%3D",
+        "idp_answer_signed": true,
+        "slo_status": 303,
+        "slo_redirect": "/"
+      }
+    },
+    "ada": {
+      "outcome": {
+        "error": null,
+        "callback_params": [
+          "RelayState",
+          "SAMLResponse"
+        ],
+        "idp_prompted": true
+      },
+      "sign_in_ms": 146,
+      "access": {
+        "role": "admin",
+        "departments": [],
+        "clearance": "restricted"
+      },
+      "answer": "Here is what I found in the sources available to you:\n- Helix Dynamics delivered total revenue of $48.2 million in Q3 2026, an increase of 18 percent year over year. [1]\n- For Q4 2026 we expect revenue between $50 million and $52 million. [2]",
+      "logout": {
+        "status": 200,
+        "idp_logout_url": true,
+        "logout_request_signed": true,
+        "idp_redirect": "http://localhost:8080/api/auth/saml/slo?SAMLResponse=jVJNa8MwDP0rxffUH0kTxySBsV4K3WUtPewyHFdZAo4dIgf685emG6xslIEuD70n6UkqUPd2UHv%2F4afwCjh4h7C69NahWlIlmUanvMYOldM9oApGHZ5e9kqsmRpGH7zxltwkj8kaEcbQeUd%2BNPi3ZAsYOqevoCRtCIOi1HqjbesxKMkko3roqJ5CS6%2BFKVpPVrttSXbbdyGajebaRKmsz1GSiCaSscijtM4hNoLVnG1msvvewNGX5J2DECnLOUuljE3cJImEzGQNB5Y1m0RqXhs4p%2FksRJxg5zBoF0oimMgixuc4slgJpli65lK8kdUJRlzmn72RqlhkY%2FXbDJ%2FNjKBtj7QF210K%2BkUtbuc6BB0mvEfP%2Fgyrk7YTPF4pLmx1mIwBREKrgt4XpX%2B9RPUJ&SigAlg=http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha256&Signature=Jsi4sJPRSZ%2FY5GB9PiF5Bj0I0WBUWpjX02kK32pI%2F4VQPX5faxhBMbZPQSZ9oNgR4kVjYVEMwHinLvvXvvrg3vi5Ia9BC78o5hYhp%2Fw9NUKeuccv96ihAX6R6Yqrv2SpcBHMkoZDU5clsBRUEA1EcVKdhYHDK1XYdBinc7aGOPhTdT5LriNMJ21MsSr25dwqkkLq6Cz1RKNEXlVzpdX%2FIyD2T1%2F4U4k5jikNY7WAL1y%2BBhO6yb1%2Fh5qCnLD3wMyJCf8BTDjYHzLlVU05BP4pBQu1VF%2Fntmm0JpP5LFX2e1%2FLbkQDmeqnaheHGW%2FXW6ND9U25BJur2G%2BV6Qoq8f0WKg%3D%3D",
+        "idp_answer_signed": true,
+        "slo_status": 303,
+        "slo_redirect": "/"
+      }
+    },
+    "mallory": {
+      "outcome": {
+        "error": "no_access",
+        "callback_params": [
+          "RelayState",
+          "SAMLResponse"
+        ],
+        "idp_prompted": true
+      },
+      "sign_in_ms": 136
+    }
+  },
+  "ts": "2027-01-01 03:20:07 UTC"
+}

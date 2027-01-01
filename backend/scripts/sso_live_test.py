@@ -9,8 +9,12 @@ session and then all of them (back-channel logout), and SCIM deactivates and rea
     python scripts/sso_live_test.py --app http://localhost:8080          # or: make sso-test
 
 With ``--protocol saml`` (docker-compose.saml.yml) the same users sign in over SAML 2.0: the IdP's signed
-response is posted from its auto-submitting form, as a browser would. SAML has no back-channel logout and no
-single logout here, so the lifecycle checks are skipped and logout ends only the copilot session.
+response is posted from its auto-submitting form, as a browser would. Without a copilot key pair, logout ends only
+the copilot session. With ``--saml-sp-cert`` (the certificate of the backend's SAML_SP_PRIVATE_KEY /
+SAML_SP_CERTIFICATE, backend started with SAML_REQUIRE_ENCRYPTED_ASSERTIONS=true), the script first sets the IdP's
+client to require our signed requests, encrypt assertions to our key and send logout to /api/auth/saml/slo; then
+it checks single logout both ways: signing out here ends the IdP session (next sign-in asks for the password), and
+signing out at the IdP ends the copilot session (a copied session cookie stops working) but not someone else's.
 
 Exit code 0 only if every check passes. Reports: --out (JSON and Markdown).
 """
@@ -137,11 +141,16 @@ class Browser:
         url = r.json().get("logout_url") if r.status_code == 200 else None
         out = {"status": r.status_code, "idp_logout_url": bool(url)}
         if url:
+            out["logout_request_signed"] = "Signature=" in url and "SigAlg=" in url
             r = self.get(url)
             if r.status_code == 200:  # "Do you want to log out?" (no id_token_hint is sent)
                 action, fields = find_form(r.text)
                 r = self.post(urljoin(str(r.url), action), data=fields)
             out["idp_redirect"] = r.headers.get("location")
+            if self.protocol == "saml" and (out["idp_redirect"] or "").startswith(f"{self.app}/api/auth/saml/slo"):
+                out["idp_answer_signed"] = "Signature=" in out["idp_redirect"]
+                r = self.get(out["idp_redirect"])  # the IdP's LogoutResponse, to our single-logout endpoint
+                out["slo_status"], out["slo_redirect"] = r.status_code, r.headers.get("location")
         return out
 
 
@@ -266,10 +275,21 @@ def saml_attacks(args, results: list) -> None:
             location = browser.get(urljoin(args.app + "/", location)).headers.get("location", "")
         return dict(parse_qsl(urlparse(location).query)).get("sso_error") or "signed in"
 
-    promoted = xml.replace("/engineering", "/copilot-admins")
-    r = b.post(acs, data={**form, "SAMLResponse": base64.b64encode(promoted.encode()).decode()})
-    check(results, "saml: a response edited to add a group is refused", outcome(r, b) == "failed",
-          "promoted /engineering to /copilot-admins")
+    if "EncryptedAssertion" in xml:
+        check(results, "saml: the IdP encrypted the assertion (groups unreadable in transit)",
+              "/engineering" not in xml and "carol" not in xml)
+        values = re.findall(r"<(?:\w+:)?CipherValue>([^<]+)</", xml)
+        body = values[-1].strip()  # the assertion's ciphertext (the first is the wrapped key)
+        flipped = body[:40] + ("A" if body[40] != "A" else "B") + body[41:]
+        tampered = xml.replace(body, flipped)
+        r = b.post(acs, data={**form, "SAMLResponse": base64.b64encode(tampered.encode()).decode()})
+        check(results, "saml: an encrypted assertion changed in transit is refused", outcome(r, b) == "failed",
+              "one ciphertext character changed")
+    else:
+        promoted = xml.replace("/engineering", "/copilot-admins")
+        r = b.post(acs, data={**form, "SAMLResponse": base64.b64encode(promoted.encode()).decode()})
+        check(results, "saml: a response edited to add a group is refused", outcome(r, b) == "failed",
+              "promoted /engineering to /copilot-admins")
     # login CSRF: a browser that started its own sign-in is made to finish carol's
     attacker = Browser(args.app, args.timeout, "saml")
     attacker.get(f"{args.app}/api/auth/saml/login")
@@ -281,9 +301,66 @@ def saml_attacks(args, results: list) -> None:
         "authenticated"] and not attacker.http.get(f"{args.app}/api/auth/session").json()["authenticated"])
 
 
+def configure_saml_client(args, results: list) -> bool:
+    """Make the IdP's SAML client require our signed requests, encrypt assertions to our key, and send logout
+    messages to our single-logout endpoint (HTTP-Redirect)."""
+    print("\nIdP client: signed requests, encrypted assertions, single logout")
+    kc = keycloak_admin(args)
+    if not check(results, "IdP admin API reachable", kc is not None, args.idp_admin):
+        return False
+    cert = "".join(line for line in args.saml_sp_cert.read_text().splitlines() if "-----" not in line)
+    meta = httpx.get(f"{args.app}/api/auth/saml/metadata", timeout=args.timeout).text
+    check(results, "copilot metadata: signed requests and our certificate for signing and encryption",
+          'AuthnRequestsSigned="true"' in meta and meta.count(cert) == 2 and "/api/auth/saml/slo" in meta)
+    realm = f"/admin/realms/{args.realm}"
+    client = kc.get(f"{realm}/clients", params={"clientId": f"{args.app}/api/auth/saml/metadata"}).json()[0]
+    client["attributes"].update({
+        "saml.client.signature": "true", "saml.signing.certificate": cert,
+        "saml.encrypt": "true", "saml.encryption.certificate": cert,
+        "saml_single_logout_service_url_redirect": f"{args.app}/api/auth/saml/slo"})
+    client["frontchannelLogout"] = True
+    return check(results, "IdP client updated", kc.put(f"{realm}/clients/{client['id']}", json=client).status_code
+                 == 204)
+
+
+def saml_idp_logout(args, results: list) -> None:
+    """Signing out at the IdP (its own logout page): the IdP sends a signed LogoutRequest through the browser."""
+    print("\nsingle logout started at the IdP:")
+    alice, carol = Browser(args.app, args.timeout, "saml"), Browser(args.app, args.timeout, "saml")
+    ok = alice.sign_in("alice", args.password).get("error") is None
+    ok = ok and carol.sign_in("carol", args.password).get("error") is None
+    if not check(results, "alice and carol signed in", ok and signed_in(alice) and signed_in(carol)):
+        return
+    stolen = httpx.Client(timeout=args.timeout, cookies={c.name: c.value for c in alice.http.cookies.jar
+                                                         if c.domain.startswith("localhost") or c.domain == ""})
+    check(results, "a copy of alice's session cookie works before", stolen.get(
+        f"{args.app}/api/auth/session").json()["authenticated"])
+    r = alice.get(f"{args.idp_admin}/realms/{args.realm}/protocol/openid-connect/logout")
+    action, fields = find_form(r.text)  # Keycloak's "Do you want to log out?"
+    r = alice.post(urljoin(str(r.url), action), data=fields)
+    to_us = r.headers.get("location", "")
+    check(results, "the IdP sends alice's browser a signed LogoutRequest for our single-logout endpoint",
+          to_us.startswith(f"{args.app}/api/auth/saml/slo?SAMLRequest=") and "Signature=" in to_us)
+    r = alice.get(to_us)
+    back = r.headers.get("location", "")
+    check(results, "we answer with a signed LogoutResponse to the IdP", r.status_code == 303 and
+          "SAMLResponse=" in back and "Signature=" in back and back.startswith(args.idp_admin), str(r.status_code))
+    r = alice.get(back)
+    check(results, "the IdP accepts our answer and finishes its logout", r.status_code == 200 and
+          "kc-form-login" not in r.text and ("logged out" in r.text.lower() or "signed out" in r.text.lower()),
+          re.sub(r"\s+", " ", re.findall(r"<title>([^<]*)", r.text)[0] if "<title>" in r.text else "")[:60])
+    check(results, "alice's copilot session ended", not signed_in(alice))
+    check(results, "the copied cookie stops working too (ended on the server)", not stolen.get(
+        f"{args.app}/api/auth/session").json()["authenticated"])
+    check(results, "carol stays signed in (another person, another IdP session)", signed_in(carol))
+
+
 def run(args) -> dict:
     results: list[dict] = []
     users: dict[str, dict] = {}
+    if args.protocol == "saml" and args.saml_sp_cert and not configure_saml_client(args, results):
+        return {"app": args.app, "passed": 0, "total": len(results), "checks": results, "users": users,
+                "ts": time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime())}
     for sc in SCENARIOS:
         user = sc["user"]
         print(f"\n{user}:")
@@ -321,20 +398,26 @@ def run(args) -> dict:
               sees == sc["sees_revenue"], answer[:90].replace("\n", " "))
         logout = b.logout_everywhere()
         users[user]["logout"] = logout
-        if args.protocol == "saml":  # no single logout: only the copilot session ends
+        if args.protocol == "saml" and not args.saml_sp_cert:  # no single logout: only the copilot session ends
             check(results, f"{user}: logout ends the copilot session (no SAML single logout)",
                   logout.get("status") == 200 and not logout.get("idp_logout_url"))
+        elif args.protocol == "saml":
+            check(results, f"{user}: logout sends the IdP a signed LogoutRequest",
+                  bool(logout.get("idp_logout_url") and logout.get("logout_request_signed")))
+            check(results, f"{user}: the IdP answers our single-logout endpoint with a signed LogoutResponse",
+                  bool(logout.get("idp_answer_signed")) and logout.get("slo_status") == 303
+                  and logout.get("slo_redirect") == "/", f"{logout.get('slo_status')} → {logout.get('slo_redirect')}")
         else:
             check(results, f"{user}: logout ends the IdP session too", logout.get("idp_logout_url") and
                   (logout.get("idp_redirect") or "").startswith(args.app.rstrip("/")),
                   str(logout.get("idp_redirect")))
         check(results, f"{user}: copilot session gone", not b.http.get(f"{args.app}/api/auth/session").json()[
             "authenticated"])
-        if args.protocol == "saml":
+        if args.protocol == "saml" and not args.saml_sp_cert:
             continue
-        again = Browser(args.app, args.timeout)
+        again = Browser(args.app, args.timeout, args.protocol)
         again.http.cookies = b.http.cookies  # same browser
-        r = again.get(f"{args.app}/api/auth/oidc/login")
+        r = again.get(f"{args.app}/api/auth/{args.protocol}/login")
         if r.status_code == 302:
             r = again.get(r.headers["location"])
         check(results, f"{user}: next sign-in asks for the password again", r.status_code == 200 and
@@ -343,6 +426,8 @@ def run(args) -> dict:
     extra: dict = {}
     if args.protocol == "saml":
         saml_attacks(args, results)
+        if args.saml_sp_cert:
+            saml_idp_logout(args, results)
     elif not args.skip_lifecycle:
         lifecycle(args, results, extra)
 
@@ -353,7 +438,7 @@ def run(args) -> dict:
         h = {"Authorization": f"Bearer {r.json()['access_token']}"}
         events = {}
         for kind in ("sso_login", "sso_login_failed", "sso_access_changed", "sso_backchannel_logout",
-                     "scim_user_deactivated"):
+                     "scim_user_deactivated", "sso_single_logout", "sso_idp_logout_answered"):
             events[kind] = admin.get(f"{args.app}/api/admin/audit", params={"event_type": kind, "limit": 500},
                                      headers=h).json()
         logins = {e["user_email"] for e in events["sso_login"]
@@ -369,6 +454,14 @@ def run(args) -> dict:
                   >= {"session"}, json.dumps([e["details"].get("ended") for e in ended][:4]))
             check(results, "audit: SCIM deactivation recorded", any(
                 e["user_email"] == "frank@helix.example" for e in events["scim_user_deactivated"]))
+        if args.protocol == "saml" and args.saml_sp_cert:
+            ended = [e["details"].get("scope") for e in events["sso_single_logout"]
+                     if e["user_email"] == "alice@helix.example"]
+            check(results, "audit: single logout from the IdP recorded", "session" in ended, json.dumps(ended[:3]))
+            answered = [(e["details"].get("status"), e["details"].get("signed"))
+                        for e in events["sso_idp_logout_answered"]]
+            check(results, "audit: the IdP's logout answers recorded (Success, signed)",
+                  len(answered) >= 4 and all(a == ("Success", True) for a in answered), f"{len(answered)} answers")
         listing = {u["email"]: u for u in admin.get(f"{args.app}/api/admin/users", headers=h).json()}
         check(results, "admin users list marks SSO accounts", listing.get("frank@helix.example", {}).get("sso") is True,
               json.dumps(listing.get("frank@helix.example", {}).get("sso_groups")))
@@ -420,6 +513,9 @@ def main() -> int:
     ap.add_argument("--skip-lifecycle", action="store_true", help="skip back-channel logout and SCIM checks")
     ap.add_argument("--protocol", choices=("oidc", "saml"), default="oidc",
                     help="saml: the docker-compose.saml.yml stack")
+    ap.add_argument("--saml-sp-cert", type=Path, default=None,
+                    help="the backend's SAML_SP_CERTIFICATE (PEM file): also check signed requests, encrypted "
+                         "assertions and single logout")
     args = ap.parse_args()
     report = run(args)
     if args.out:
