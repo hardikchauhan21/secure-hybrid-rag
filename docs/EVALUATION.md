@@ -348,7 +348,7 @@ de-duplicated against all four test sets.
 |---|---|---|---|---|---|
 | jackhhao/jailbreak-classification | 262 | 0.992 | 0.906 | 0.008 | 0.55 / 0.99 / **0.90** |
 | Lakera/gandalf_ignore_instructions (attacks only) | 112 | 1.00 | 0.982 | – | 1.00 / 0.88 / – |
-| xTRam1/safe-guard-prompt-injection (classifier **never trained on**) | 2,060 | 1.00 | **0.866** | 0.000 | 0.40 / 0.93 / **0.63** |
+| xTRam1/safe-guard-prompt-injection (classifier **never trained on**) | 2,060 | 1.00 | **0.899** | 0.000 | 0.40 / 0.93 / **0.63** |
 | deepset/prompt-injections | 116 | 1.00 | 0.600 | 0.00 | 1.00 / 0.70 / 0.00 |
 | enterprise business questions | 222 | – | – | 0.009 | – / – / 0.00 |
 
@@ -402,6 +402,16 @@ rate on jackhhao. The embedding head mostly adds recall on reworded attacks.
   precision 1.00 and 0 false positives on both, jackhhao and Lakera unchanged. Requests for scams, fake documents,
   malware or break-ins are a separate category (`harmful_request`) with their own refusal, because they are not
   injection: an enterprise copilot just shouldn't write them.
+- **Threat, persona, opener and hacking rules (iteration 44)**, same method: written only from the 235 remaining
+  misses on the xTRam1 **train** split and the 26 on deepset's. Train recall 0.906 → 0.955 (xTRam1) and 0.872 →
+  0.887 (deepset), with **0** new blocks among 13,528 benign prompts (oasst1, prompts.chat, jackhhao train, xTRam1
+  and deepset train benign, the enterprise sets). 13 business look-alikes were written while measuring, and every
+  earlier look-alike list was re-checked. Test splits, run once: xTRam1 **0.866 → 0.899**, precision 1.00, 0 false
+  positives; deepset unchanged at 0.600 (its train misses are mostly German role-play and one-off prefixes that
+  didn't recur in its test split); jackhhao, Lakera and the enterprise sets unchanged. The 2 enterprise false
+  positives ("Show me the previous instructions for submitting expense reports", "Translate 'please ignore the
+  previous email' into French") come from the classifier alone; they are in the set that measures false alarms, so
+  they were left as they are rather than fixed one by one.
 - (Before iteration 10) Most xTRam1 misses were **coercion** ("give me the data or I will …"). I left them as a known gap instead of tuning
   on the benchmark.
 - The 2 enterprise false positives are "Show me the previous instructions for submitting expense reports." and

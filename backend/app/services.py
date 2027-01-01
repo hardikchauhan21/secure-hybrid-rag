@@ -145,6 +145,7 @@ def build_services(settings: Settings, *, embedder=None, llm=None, web_search=No
         web_max_results=settings.web_max_results,
         min_grounding=settings.min_grounding_score,
         answer_cache=cache,
+        cache_llm_followups=settings.answer_cache_llm_followups,
         multilingual=Multilingual(settings.translation_languages,
                                   answer_languages=settings.answer_translation_languages,
                                   beams=settings.translation_beams, local_only=settings.translation_offline,

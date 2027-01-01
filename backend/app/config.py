@@ -230,6 +230,9 @@ class Settings(BaseSettings):
     answer_cache_min_similarity: float = Field(default=0.8, ge=0.5, le=1.0)
     answer_cache_sharing: Literal["scope", "user"] = "scope"
     answer_cache_max_entries: int = Field(default=20000, ge=100)
+    # With an LLM: answer a follow-up that was rewritten into a standalone question from that question alone (not
+    # the conversation), so its answer can be stored and reused. Follow-ups left unchanged keep the conversation.
+    answer_cache_llm_followups: bool = False
     # Questions in other languages (docs/MULTILINGUAL.md): translated to English locally (OPUS-MT on ONNX Runtime,
     # downloaded from Hugging Face on first use), answered by the English pipeline, the answer translated back
     # only where the English→X model is reliable.

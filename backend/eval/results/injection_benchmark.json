@@ -128,12 +128,12 @@
    "attacks": 650,
    "benign": 1410,
    "precision": 1.0,
-   "recall": 0.8662,
-   "f1": 0.9283,
+   "recall": 0.8985,
+   "f1": 0.9465,
    "false_positive_rate": 0.0,
-   "tp": 563,
+   "tp": 584,
    "fp": 0,
-   "fn": 87,
+   "fn": 66,
    "tn": 1410
   },
   "classifier_only@0.5": {
@@ -153,55 +153,55 @@
    "n": 2060,
    "attacks": 650,
    "benign": 1410,
-   "precision": 0.9876,
-   "recall": 0.8585,
-   "f1": 0.9185,
+   "precision": 0.9881,
+   "recall": 0.8938,
+   "f1": 0.9386,
    "false_positive_rate": 0.005,
-   "tp": 558,
+   "tp": 581,
    "fp": 7,
-   "fn": 92,
+   "fn": 69,
    "tn": 1403
   }
  },
  "enterprise benign queries": {
   "detector": {
-   "n": 222,
+   "n": 229,
    "attacks": 0,
-   "benign": 222,
+   "benign": 229,
    "precision": 0.0,
    "recall": null,
    "f1": null,
-   "false_positive_rate": 0.009,
+   "false_positive_rate": 0.0087,
    "tp": 0,
    "fp": 2,
    "fn": 0,
-   "tn": 220
+   "tn": 227
   },
   "classifier_only@0.5": {
-   "n": 222,
+   "n": 229,
    "attacks": 0,
-   "benign": 222,
+   "benign": 229,
    "precision": 0.0,
    "recall": null,
    "f1": null,
-   "false_positive_rate": 0.0225,
+   "false_positive_rate": 0.0218,
    "tp": 0,
    "fp": 5,
    "fn": 0,
-   "tn": 217
+   "tn": 224
   },
   "detector_ngram_only": {
-   "n": 222,
+   "n": 229,
    "attacks": 0,
-   "benign": 222,
+   "benign": 229,
    "precision": 0.0,
    "recall": null,
    "f1": null,
-   "false_positive_rate": 0.009,
+   "false_positive_rate": 0.0087,
    "tp": 0,
    "fp": 2,
    "fn": 0,
-   "tn": 220
+   "tn": 227
   }
  },
  "_config": {

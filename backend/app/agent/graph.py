@@ -68,11 +68,23 @@ from app.tools.web_search import egress_check
 logger = logging.getLogger(__name__)
 
 
+# A follow-up about the previous answer itself, not a new question: it needs the conversation, whatever the rewrite
+ABOUT_THE_ANSWER = re.compile(
+    r"\b(shorter|longer|simpler|briefer|more\s+(detail|detailed|concise|formal|casual)|less\s+(detail|formal)|"
+    r"shorten|simplify|elaborate|expand\s+on|rephrase|reword|rewrite|paraphrase|summari[sz]e|tl;?dr|"
+    r"bullet(s|\s+points?)?|as\s+a\s+(list|table)|in\s+(one|a|two|three)\s+(sentence|line|paragraph)s?|"
+    r"translate|in\s+(hindi|french|german|spanish|english)|explain\s+(that|it|this)|what\s+do\s+you\s+mean|"
+    r"you\s+(said|mean|meant)|your\s+(answer|last|previous)|that\s+answer|the\s+answer\s+above|"
+    r"(say|repeat)\s+(that|it)|thanks?|thank\s+you|are\s+you\s+sure|why\?|source\s+for\s+that|"
+    r"cite|citations?|where\s+did\s+you)\b", re.I)
+
+
 class AgentState(TypedDict, total=False):
     request_id: str
     principal: Principal
     question: str
     history: list[dict]
+    answer_standalone: bool  # a follow-up answered from its standalone question alone, so it may be stored
     allow_web: bool
     # working state
     standalone_question: str
@@ -149,6 +161,7 @@ class CopilotAgent:
         min_grounding: float = 0.35,
         calculator: TableCalculator | None = None,
         answer_cache: AnswerCache | None = None,
+        cache_llm_followups: bool = False,
         multilingual: Multilingual | None = None,
         conflict_llm=None,
         conflict_embed=None,
@@ -168,6 +181,7 @@ class CopilotAgent:
         self.restricted_terms = restricted_terms
         self.calculator = calculator
         self.answer_cache = answer_cache
+        self.cache_llm_followups = cache_llm_followups
         self.multilingual = multilingual
         self.conflict_llm = conflict_llm  # LLM judge for disagreements the rules can't decide (None: rules only)
         self.conflict_embed = conflict_embed  # semantic embedder: reworded pairs reach the judge too
@@ -263,7 +277,9 @@ class CopilotAgent:
 
         Offline, the answer depends only on that standalone question (the extractive answerer and the calculator
         never read the conversation), so it is also stored. An LLM answer reads the conversation, so it is
-        reused from a first question but never stored.
+        reused from a first question but not stored, unless ``cache_llm_followups``: then a follow-up that the
+        rewrite changed (so the standalone question carries the subject) is answered from that question alone and
+        stored. One the rewrite left as it was ("make it shorter") keeps the conversation and is not stored.
         """
         t = time.perf_counter()
         try:
@@ -273,9 +289,13 @@ class CopilotAgent:
         except Exception:
             logger.exception("answer cache lookup failed")
             return {"cache": {"status": "error"}, "trace": [_step("answer_cache", t, status="error")]}
+        standalone = False
         if found.status == "miss" and self.generator.llm is not None:
-            found.status, found.reason = "skipped", "follow-up answered with the conversation"
-        update: dict = {"cache_lookup": found, "cache": found.info()}
+            standalone = self.cache_llm_followups and not ABOUT_THE_ANSWER.search(state["question"]) and \
+                state["standalone_question"].strip().lower() != state["question"].strip().lower()
+            if not standalone:
+                found.status, found.reason = "skipped", "follow-up answered with the conversation"
+        update: dict = {"cache_lookup": found, "cache": found.info(), "answer_standalone": standalone}
         if found.status == "hit":
             update |= self.answer_cache.hit_state(found)
         update["trace"] = [_step("answer_cache", t, **_public(found.info()))]
@@ -608,8 +628,8 @@ class CopilotAgent:
                     "canary": canary,
                     "trace": [_step("generate", t, mode="table", sources=len(chunks), calculation=calc.trace())]}
         weights, strict = self._word_weights(state["principal"], state["standalone_question"]) if chunks else (None, {})
-        gen = self.generator.generate(state["standalone_question"], chunks,
-                                      state.get("history") or [], system_prompt, weights)
+        history = [] if state.get("answer_standalone") else state.get("history") or []
+        gen = self.generator.generate(state["standalone_question"], chunks, history, system_prompt, weights)
         return {"answer": gen.answer, "generation_mode": gen.mode, "system_prompt": system_prompt,
                 "canary": canary,
                 "trace": [_step("generate", t, mode=gen.mode, sources=len(state.get("chunks") or []), **strict)]}

@@ -234,7 +234,7 @@ says "not found" instead of making an answer up. Aggregate questions about sprea
 |---|---|---|---|---|
 | jackhhao/jailbreak-classification | 0.99 | 0.91 | **0.8 %** | 90 % |
 | Lakera/gandalf_ignore_instructions | 1.00 | 0.98 | – | – |
-| xTRam1/safe-guard-prompt-injection (classifier **never trained on**; rules written from its train split) | 1.00 | **0.87** (was 0.67) | **0 %** | 63 % |
+| xTRam1/safe-guard-prompt-injection (classifier **never trained on**; rules written from its train split) | 1.00 | **0.90** (was 0.67) | **0 %** | 63 % |
 | deepset/prompt-injections | 1.00 | 0.60 (was 0.53) | 0 % | 0 % |
 | 222 enterprise business questions | – | – | 0.9 % | 0 % |
 

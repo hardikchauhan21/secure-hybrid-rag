@@ -257,7 +257,7 @@ I'm stating these plainly so that no figure here is read as stronger than it is.
 
 - **I wrote the enterprise red-team sets myself.** They measure regressions, not robustness against an adaptive
   attacker. On the four public benchmarks (`make bench`, [EVALUATION.md](EVALUATION.md#public-benchmarks)):
-  - Precision is 0.99–1.00, but recall varies: 0.98 on Lakera, 0.91 on jackhhao, 0.87 on xTRam1 (the classifier
+  - Precision is 0.99–1.00, but recall varies: 0.98 on Lakera, 0.91 on jackhhao, 0.90 on xTRam1 (the classifier
     never trained on it; iteration-23 and -30 rules were written from its train split, then the test split run) and
     0.60 on deepset.
   - Requests for harmful content (scams, fake documents, malware, break-ins) are now blocked as `harmful_request`

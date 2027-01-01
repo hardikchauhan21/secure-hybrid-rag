@@ -198,6 +198,38 @@ def test_with_an_llm_follow_ups_are_reused_but_never_stored(svc):
     assert svc.db.cache_stats(time.time())["entries"] == 1
 
 
+def test_with_an_llm_rewritten_follow_ups_can_be_answered_alone_and_stored(svc, monkeypatch):
+    from app.llm.client import LLMError
+
+    class DownLLM:
+        def chat(self, *a, **k):
+            raise LLMError("down")
+
+    carol, agent = who(svc, "carol"), svc.agent
+    generator = agent.generator
+    seen: list = []
+    real = generator.generate
+    monkeypatch.setattr(generator, "generate", lambda q, c, history, *a, **k: (seen.append(history), real(
+        q, c, history, *a, **k))[1])
+    monkeypatch.setattr(generator, "llm", DownLLM())
+    monkeypatch.setattr(agent, "cache_llm_followups", True)
+    stored = ask(svc, carol, "And how many carry over?", history=PTO_TALK)
+    assert stored["standalone_question"] != "And how many carry over?"
+    assert stored["cache"]["status"] == "stored" and stored["cache"]["followup"] is True
+    assert seen == [[]]  # answered from the standalone question, not the conversation
+    # the same words after another subject don't reuse it; the same subject does
+    other = [{"role": "user", "content": "What does the incident runbook say about paging?"},
+             {"role": "assistant", "content": "Page the on-call engineer."}]
+    assert ask(svc, carol, "And how many carry over?", history=other)["cache"]["status"] != "hit"
+    assert ask(svc, carol, "And how many carry over?", history=PTO_TALK)["cache"]["status"] == "hit"
+    # a follow-up the rewrite left unchanged still reads the conversation and is not stored
+    for about_the_answer in ("Make it shorter please.", "Can you put that in bullets?", "What do you mean?"):
+        seen.clear()
+        kept = ask(svc, carol, about_the_answer, history=PTO_TALK)
+        assert kept["cache"]["status"] == "skipped" and seen == [PTO_TALK], about_the_answer
+    assert svc.db.cache_stats(time.time())["entries"] == 2  # the PTO and the runbook follow-ups
+
+
 def test_document_changes_invalidate_their_departments(svc):
     alice, carol = who(svc, "alice"), who(svc, "carol")
     ask(svc, alice, REVENUE)
