@@ -133,7 +133,6 @@ def test_declines_when_the_question_is_not_about_the_table():
     # a sheet was retrieved too, but the best source is prose: no "biggest deal" answer to a discount question
     assert calc.answer("What is the maximum discount a manager can approve?", [prose, _chunk(PIPELINE, 0.4)],
                        SALES_USER) is None
-    assert calc.answer("Who owns the Initech deal?", [_chunk(PIPELINE)], SALES_USER) is None
 
 
 def test_declines_ambiguous_columns():
@@ -401,3 +400,51 @@ def test_a_generic_header_word_names_the_column_when_rows_are_named():
     # without a row value it stays declined, and a header without the word ("Spent H1") is never named by it
     assert TableCalculator(lambda ids: [H1]).answer("What is the total value of engineering?", [_chunk(H1)],
                                                     FINANCE_USER) is None
+
+
+# ----------------------------------------------------------------------------- lookups and chained values
+def test_a_lookup_answers_one_cell():
+    calc = _calc(PIPELINE, BUDGET)
+    r = calc.answer("What is Marketing's headcount?", [_chunk(BUDGET)], FINANCE_USER)
+    assert r.op == "lookup" and r.answer.startswith("Headcount for Marketing: 31 [1]")
+    r = calc.answer("Who owns the Initech deal?", [_chunk(PIPELINE)], SALES_USER)
+    assert r.answer.startswith("Owner for Initech: Sam Ortiz")  # a person, not the "Deal Value" column
+    r = calc.answer("When is the Globex Health deal expected to close?", [_chunk(PIPELINE)], SALES_USER)
+    assert r.answer.startswith("Expected Close for Globex Health: 2026-12-15")
+
+
+@pytest.mark.parametrize("question", [
+    "What is the headcount?",              # names no row
+    "What is the Commit stage about?",     # names two rows (both Commit deals)
+    "Tell me about Initech",               # names a row, but no other column
+])
+def test_a_lookup_declines_without_exactly_one_row_and_one_column(question):
+    calc = _calc(PIPELINE, BUDGET)
+    assert calc.answer(question, [_chunk(PIPELINE), _chunk(BUDGET)], FINANCE_USER) is None
+
+
+def test_a_lookup_needs_a_sheet_as_the_best_source_and_never_shows_sensitive_columns():
+    records = {**BUDGET, "doc_id": "d-hr", "sheet": "Employee Records", "title": "Employee Records",
+               "header": ["Employee ID", "Name", "Department", "SSN"],
+               "rows": [["E1001", "Jordan Lee", "Engineering", "123-45-6789"]], "department": "finance"}
+    calc = _calc(records)
+    assert calc.answer("What is Jordan Lee's SSN?", [_chunk(records)], FINANCE_USER) is None
+    # never another column in its place ("Employee ID" also matches "employee")
+    assert calc.answer("What is Jordan Lee's SSN in the employee records?", [_chunk(records)], FINANCE_USER) is None
+    assert calc.answer("What is Jordan Lee's social security number?", [_chunk(records)], FINANCE_USER) is None
+    prose = _chunk(BUDGET, relevance=0.9, sheet=False)
+    assert _calc(BUDGET).answer("What is Marketing's headcount?", [prose, _chunk(BUDGET, 0.5)], FINANCE_USER) is None
+
+
+def test_the_value_a_follow_up_refers_to():
+    from app.agent.calc import chained_value
+
+    calc = _calc(PIPELINE, BUDGET)
+    top = calc.answer("Who owns the largest deal?", [_chunk(PIPELINE)], SALES_USER)
+    assert chained_value(top, "Who owns the largest deal?") == "Sam Ortiz"      # who → the Owner
+    assert chained_value(top, "What is the largest deal?") == "Umbrella Logistics"  # else → the row's label
+    dept = calc.answer("Which department has the smallest travel budget?", [_chunk(BUDGET)], FINANCE_USER)
+    assert chained_value(dept, "Which department has the smallest travel budget?") == "HR"
+    total = calc.answer("What is the total deal value?", [_chunk(PIPELINE)], SALES_USER)
+    assert chained_value(total, "What is the total deal value?") is None  # no single row picked
+    assert not any("SSN" in h for w in top.winners for h in w)

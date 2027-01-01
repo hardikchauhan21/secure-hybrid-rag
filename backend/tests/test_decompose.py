@@ -87,11 +87,20 @@ def test_each_part_is_calculated_over_the_table(services, principals):
     assert "2 deals" in state["answer"] and "$2,050,000" in state["answer"]
 
 
-def test_one_row_answering_both_parts_is_shown_once(services, principals):
+def test_a_follow_up_about_the_same_row_gets_its_own_answer(services, principals):
     state = services.agent.invoke(principals["dave"],
                                   "What is the largest deal in the pipeline and which stage is it in?")
-    assert state["answer"].count("Umbrella Logistics") == 1
-    assert state["answer"].startswith("**What is the largest deal in the pipeline? Which stage is it in?**")
+    assert state["answer"].startswith("**What is the largest deal in the pipeline?**\nUmbrella Logistics")
+    assert "**Which stage is it in?**\nStage for Umbrella Logistics: Pipeline" in state["answer"]
+
+
+def test_identical_part_answers_are_shown_once(services):
+    chunk = type("C", (), {"id": "c1"})()
+    same = "Umbrella Logistics has the largest Deal Value: $1,750,000 [1]."
+    results = [{"part": "What is the largest deal?", "ids": ["c1"], "text": same, "mode": "table"},
+               {"part": "Which deal is the biggest?", "ids": ["c1"], "text": same, "mode": "table"}]
+    answer, mode, _ = services.agent._join_parts(results, [chunk])
+    assert answer == f"**What is the largest deal? Which deal is the biggest?**\n{same}" and mode == "table"
 
 
 def test_with_an_llm_each_part_is_answered_and_verified_on_its_own(services, principals):
@@ -127,3 +136,40 @@ def test_with_an_llm_each_part_is_answered_and_verified_on_its_own(services, pri
     cited = {int(n) for n in re.findall(r"\[(\d+)\]", answer)}
     assert cited and all(1 <= n <= len(state["chunks"]) for n in cited)
     assert len({n for n in re.findall(r"\[(\d+)\]", second)} - {n for n in re.findall(r"\[(\d+)\]", first)}) >= 1
+
+
+def test_a_pronoun_is_replaced_by_the_value_it_refers_to():
+    from app.agent.decompose import resolve
+
+    _, deals = split_question("Who owns the largest deal, and how many deals do they own?")
+    assert deals.leans and resolve(deals, "Sam Ortiz") == "How many deals does Sam Ortiz own?"
+    _, head = split_question("Which department spent the least in H1, and what is its headcount?")
+    assert resolve(head, "Legal") == "What is Legal's headcount?"
+    _, other = split_question("How many PTO days do new employees get, and when is a SEV1 postmortem due?")
+    assert not other.leans
+
+
+@pytest.mark.parametrize("user, question, facts", [
+    ("admin", "Which department spent the least in H1, and what is its headcount?",
+     ["Legal has the smallest Spent H1", "Headcount for Legal: 9"]),
+    ("dave", "Who owns the largest deal, and how many deals do they own?",
+     ["Owner: Sam Ortiz", "2 deals in 'Pipeline Q4 2026' where Owner is Sam Ortiz"]),
+    ("admin", "Which department has the largest total budget, and how much did it spend in H1?",
+     ["Engineering has the largest Total Budget", "Spent H1 where Department is Engineering is 8,900,000"]),
+])
+def test_a_later_part_uses_the_earlier_parts_answer(services, principals, user, question, facts):
+    state = services.agent.invoke(principals[user], question)
+    for fact in facts:
+        assert fact in state["answer"]
+    generate = next(s for s in state["trace"] if s["node"] == "generate")
+    assert generate["chained"][0]["value"] in facts[1]
+    assert all(1 <= n <= len(state["chunks"]) for n in _cited(state["answer"]))
+
+
+def test_a_chain_stays_inside_the_askers_access(services, principals):
+    # Carol can't read the budget: the first part finds nothing, so nothing is filled into the second
+    state = services.agent.invoke(principals["carol"], "Which department spent the least in H1, and what is its "
+                                                       "headcount?")
+    assert "Legal" not in state["answer"] and "1,050,000" not in state["answer"]
+    generate = next((s for s in state["trace"] if s["node"] == "generate"), {})
+    assert "chained" not in generate

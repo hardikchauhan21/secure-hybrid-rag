@@ -42,7 +42,7 @@ from typing import Annotated, Any, TypedDict
 from langgraph.graph import END, START, StateGraph
 
 from app.agent import prompts
-from app.agent.calc import TableCalculator
+from app.agent.calc import TableCalculator, chained_value
 from app.agent.components import (
     NOT_FOUND_ANSWER,
     Contextualizer,
@@ -53,7 +53,7 @@ from app.agent.components import (
     Router,
     looks_like_refusal,
 )
-from app.agent.decompose import Part, split_question
+from app.agent.decompose import Part, resolve, split_question
 from app.answer_cache import AnswerCache
 from app.freshness import find_conflicts
 from app.guardrails import pii
@@ -372,6 +372,21 @@ class CopilotAgent:
             allowed.append(h)
         return len(hits), allowed
 
+    def _graded_search(self, principal: Principal, question: str, keep: int, events: list[dict],
+                       already: set) -> tuple[int, list[RetrievedChunk], str, str | None]:
+        """Search and grade one part; when nothing is relevant, retry once with a rewritten query, as a whole
+        question would be. Returns (hits, relevant chunks, grader mode, the rewritten query if one was used)."""
+        n_hits, allowed = self._search(principal, question, events, already)
+        relevant, mode = self.grader.grade(question, allowed, keep=keep)
+        if relevant:
+            return n_hits, relevant, mode, None
+        query, _ = self.rewriter.rewrite(question)
+        if query == question:
+            return n_hits, relevant, mode, None
+        n_hits, allowed = self._search(principal, query, events, already)
+        relevant, mode = self.grader.grade(question, allowed, keep=keep)  # graded against the question itself
+        return n_hits, relevant, mode, query
+
     def _retrieve_parts(self, state: AgentState, t: float) -> dict:
         """Each part of a compound question is searched and graded on its own, so one part's document can't
         crowd out the other's. The parts share the top_k budget (at least 3 chunks each)."""
@@ -381,12 +396,13 @@ class CopilotAgent:
         merged: dict[str, RetrievedChunk] = {}
         part_chunks, info = [], []
         for part in state["parts"]:
-            n_hits, allowed = self._search(state["principal"], part.search, events, already)
-            relevant, mode = self.grader.grade(part.search, allowed, keep=keep)
+            n_hits, relevant, mode, rewritten = self._graded_search(state["principal"], part.search, keep, events,
+                                                                    already)
             for c in relevant:
                 merged.setdefault(c.id, c)
             part_chunks.append([c.id for c in relevant])
             info.append({"query": part.search[:200], "hits": n_hits, "relevant": len(relevant), "grader": mode,
+                         **({"rewritten": rewritten[:200]} if rewritten else {}),
                          "top": [{"title": c.title, "dept": c.department, "rel": c.relevance} for c in relevant[:2]]})
         return {"chunks": list(merged.values()), "part_chunks": part_chunks, "events": events,
                 "trace": [_step("retrieve", t, parts=info)]}
@@ -481,36 +497,58 @@ class CopilotAgent:
         weights = {w: math.log((total + 1) / (counts[w] + 1)) for w in words}
         return weights, {"strict": True, "readable_chunks": total}
 
-    def _part_answers(self, state: AgentState, chunks: list[RetrievedChunk], system_prompt: str) -> list | None:
+    def _part_answers(self, state: AgentState, chunks: list[RetrievedChunk], system_prompt: str) -> dict | None:
         """Answer each part of a compound question from its own sources, or None to answer it as one.
 
         A part is calculated when it is an aggregate over a table; otherwise it is answered by the LLM, or offline
-        by extraction. Each result keeps the part's own citation numbers and sources; ``_join_parts`` renumbers
-        them. An LLM part is verified against its own sources in the output guard, after the security checks.
+        by extraction. Parts are answered in order: a part that refers back ("...and what is its headcount?") to
+        a calculated answer that picked one row gets that row's value in place of the pronoun, and is searched
+        again with it ("What is Legal's headcount?"), within the same RBAC scope. Each result keeps the part's own
+        citation numbers and sources; ``_join_parts`` renumbers them. An LLM part is verified against its own
+        sources in the output guard, after the security checks.
         """
         parts, ids = state.get("parts") or [], state.get("part_chunks") or []
         by_id = {c.id: c for c in chunks}
         if len(parts) < 2 or len(ids) != len(parts) or not all(i in by_id for p in ids for i in p) \
                 or len(by_id) != len({i for p in ids for i in p}):  # web results joined: answer as one
             return None
-        results = []
-        for part, part_ids in zip(parts, ids, strict=True):
-            own = [by_id[i] for i in part_ids]
+        chunks = list(chunks)
+        results, events, chains, calcs = [], [], [], []
+        already = {(e.get("type"), e.get("doc_id"), e.get("chunk")) for e in state.get("events") or []}
+        for n, (part, part_ids) in enumerate(zip(parts, ids, strict=True)):
+            question, own = part.search, [by_id[i] for i in part_ids]
+            if part.leans:
+                # the nearest earlier part whose calculated answer picked one row: "it" is that row
+                for earlier, calc in reversed(list(zip(parts[:n], calcs, strict=True))):
+                    value = chained_value(calc, earlier.text) if calc is not None else None
+                    if value:
+                        question = resolve(part, value)
+                        keep = max(3, -(-self.top_k // len(parts)))
+                        _, own, _, _ = self._graded_search(state["principal"], question, keep, events, already)
+                        for c in own:
+                            if c.id not in by_id:
+                                by_id[c.id] = c
+                                chunks.append(c)
+                        chains.append({"part": part.text[:120], "from": earlier.text[:120], "value": value[:80],
+                                       "asked": question[:200]})
+                        break
             calc = None
             if self.calculator is not None and own:
                 try:
-                    calc = self.calculator.answer(part.search, own, state["principal"])
+                    calc = self.calculator.answer(question, own, state["principal"])
                 except Exception:
                     logger.exception("table calculation failed; answering normally")
+            calcs.append(calc)
             if calc is not None:
                 text, mode = calc.answer, "table"
             else:
                 weights = None if self.generator.llm is not None else \
-                    self._word_weights(state["principal"], part.search)[0]
-                gen = self.generator.generate(part.search, own, [], system_prompt, weights)
+                    self._word_weights(state["principal"], question)[0]
+                gen = self.generator.generate(question, own, [], system_prompt, weights)
                 text, mode = gen.answer, gen.mode
-            results.append({"part": part.text, "search": part.search, "ids": part_ids, "text": text, "mode": mode})
-        return results
+            results.append({"part": part.text, "search": question, "ids": [c.id for c in own], "text": text,
+                            "mode": mode})
+        return {"results": results, "chunks": chunks, "events": events, "chains": chains}
 
     @staticmethod
     def _join_parts(results: list[dict], chunks: list[RetrievedChunk]) -> tuple[str, str, list[dict]]:
@@ -547,14 +585,16 @@ class CopilotAgent:
         t = time.perf_counter()
         chunks = state.get("chunks") or []
         system_prompt, canary = self._system_prompt(state["principal"], prompts.SYSTEM_PROMPT)
-        results = self._part_answers(state, chunks, system_prompt) if chunks else None
-        if results is not None:
+        split = self._part_answers(state, chunks, system_prompt) if chunks else None
+        if split is not None:
+            results, chunks = split["results"], split["chunks"]
             answer, mode, steps = self._join_parts(results, chunks)
             if mode == "llm":  # verified part by part in the output guard
                 mode = "parts"
-            return {"answer": answer, "generation_mode": mode, "part_results": results,
-                    "system_prompt": system_prompt, "canary": canary,
-                    "trace": [_step("generate", t, mode=mode, sources=len(chunks), parts=steps)]}
+            extra = {"chained": split["chains"]} if split["chains"] else {}
+            return {"answer": answer, "generation_mode": mode, "part_results": results, "chunks": chunks,
+                    "events": split["events"], "system_prompt": system_prompt, "canary": canary,
+                    "trace": [_step("generate", t, mode=mode, sources=len(chunks), parts=steps, **extra)]}
         # Aggregates over a spreadsheet ("biggest deal", "total travel budget") are calculated exactly over every
         # row, not left to sentence extraction or an LLM's arithmetic.
         calc = None

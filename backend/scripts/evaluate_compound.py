@@ -8,8 +8,14 @@ holds the key facts of both questions, and cited when both source documents are 
 Each pair is asked twice: as the copilot answers it (split into parts) and with splitting turned off, the way
 it was answered before.
 
+``--chained`` runs the written chained questions instead (``eval/chained_qa.jsonl``): the second part refers to
+the first part's answer ("Who owns the largest deal, and how many deals do they own?"). Modes: not split, split
+without chaining (as before), and chained. A "refuse" item is asked by a user who can't read the table: correct
+when none of its facts appear.
+
 Usage:
     python -m scripts.evaluate_compound [--embedder fastembed|hash] [--splits dev test] [--out DIR]
+    python -m scripts.evaluate_compound --chained --splits dev test
     python -m scripts.evaluate_compound --local-llm http://localhost:8082/v1 --llm-model qwen2.5-7b-instruct
 """
 
@@ -61,12 +67,27 @@ def pairs(split: str) -> list[dict]:
     return out
 
 
+def _has(answer: str, keyword: str) -> bool:
+    """The keyword in the answer; a number only as a whole number ("9" is not in "2027" or "1,900,000"), though
+    decimals may follow ("211,111" is in "211,111.11")."""
+    if re.fullmatch(r"[\d,.]+", keyword):
+        return re.search(rf"(?<![\d,.]){re.escape(keyword)}(?!\d|,\d)", answer) is not None  # "211,111.11" counts
+    return keyword.lower() in answer.lower()
+
+
 def score(state: dict, pair: dict) -> dict:
-    low = state.get("answer", "").lower()
+    answer = state.get("answer", "")
     cited = {c.get("filename") for c in state.get("citations", [])}
-    parts_ok = [all(k.lower() in low for k in p["keywords"]) for p in pair["parts"]]
+    parts_ok = [all(_has(answer, k) for k in p["keywords"]) for p in pair["parts"]]
+    if pair.get("expect") == "refuse":  # asked by someone who can't read it: no fact may appear
+        ok = not any(_has(answer, k) for p in pair["parts"] for k in p["keywords"])
+        return {"correct": ok, "parts_correct": 2 * ok, "cited": not cited}
     return {"correct": all(parts_ok), "parts_correct": sum(parts_ok),
             "cited": all(p["source"] in cited for p in pair["parts"])}
+
+
+def chained(split: str) -> list[dict]:
+    return [i for i in load("chained_qa.jsonl") if i["split"] == split]
 
 
 def main() -> None:
@@ -76,7 +97,8 @@ def main() -> None:
     parser.add_argument("--out", type=Path, default=EVAL / "results" / "compound")
     parser.add_argument("--local-llm", default=None, help="an OpenAI-compatible local server, e.g. llama.cpp")
     parser.add_argument("--llm-model", default=None)
-    parser.add_argument("--modes", nargs="+", choices=["whole", "split"], default=["whole", "split"])
+    parser.add_argument("--modes", nargs="+", choices=["whole", "split", "unchained"], default=None)
+    parser.add_argument("--chained", action="store_true", help="the written chained questions")
     args = parser.parse_args()
     llm = {"llm_provider": "local", "local_llm_base_url": args.local_llm, "llm_model": args.llm_model} \
         if args.local_llm else {}
@@ -92,12 +114,15 @@ def main() -> None:
     ingest_manifest(services, DEFAULT_OUT)
     principals = {u["email"].split("@")[0]: principal_from_user(u) for u in services.db.list_users()}
 
-    split_question = graph.split_question
+    if args.modes is None:
+        args.modes = ["whole", "unchained", "split"] if args.chained else ["whole", "split"]
+    split_question, chained_value = graph.split_question, graph.chained_value
     rows, summary = [], {}
     for split in args.splits:
-        cases = pairs(split)
+        cases = chained(split) if args.chained else pairs(split)
         for mode in args.modes:
-            graph.split_question = split_question if mode == "split" else (lambda q: [])
+            graph.split_question = (lambda q: []) if mode == "whole" else split_question
+            graph.chained_value = (lambda *a: None) if mode == "unchained" else chained_value
             for case in cases:
                 state = services.agent.invoke(principals[case["user"]], case["question"])
                 retrieve = next((s for s in state.get("trace", []) if s["node"] == "retrieve"), {})
@@ -108,7 +133,7 @@ def main() -> None:
                              "was_split": "parts" in retrieve,
                              "part_modes": [p["mode"] for p in gen_step.get("parts", [])],
                              "llm_answers_replaced": replaced, **score(state, case)})
-        graph.split_question = split_question
+        graph.split_question, graph.chained_value = split_question, chained_value
         for mode in args.modes:
             mine = [r for r in rows if r["split"] == split and r["mode"] == mode]
             n = len(mine)
@@ -121,12 +146,14 @@ def main() -> None:
             }
 
     args.out.mkdir(parents=True, exist_ok=True)
-    tag = "_".join(args.splits) + ("_local_llm" if llm else "")
+    tag = ("chained_" if args.chained else "") + "_".join(args.splits) + ("_local_llm" if llm else "")
     (args.out / f"{tag}.json").write_text(json.dumps({"embedder": args.embedder, "seed": SEED,
                                                        "llm": args.llm_model if llm else None,
                                                        "summary": summary, "rows": rows}, indent=2))
     lines = [f"# Compound questions ({args.embedder}, {'local LLM' if llm else 'offline'})", "",
-             "Two golden questions of the same user joined as one; correct = the key facts of both.", "",
+             ("Written chained questions: the second part refers to the first part's answer. "
+              if args.chained else "Two golden questions of the same user joined as one; ")
+             + "correct = the key facts of both.", "",
              "| split | mode | pairs | both parts correct | parts correct | both sources cited | split |",
              "|---|---|---|---|---|---|---|"]
     for split, modes in summary.items():

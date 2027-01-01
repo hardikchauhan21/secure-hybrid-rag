@@ -199,8 +199,29 @@ answer. Offline, bge-small:
 
 Splitting changed none of the 142 golden answers. Caveats: each question in a pair is one the offline answerer
 already gets right alone, so this measures the split and not harder questions. The pairs are joined with ", and",
-and the golden questions are my own (regression tests). A chain where the second part needs the first part's
-*answer* ("Who owns the largest deal, and what is their quota?") is still beyond the offline answerer.
+and the golden questions are my own (regression tests).
+
+**Chained questions** (`eval/chained_qa.jsonl`, `--chained`): the second part needs the first part's answer ("Who
+owns the largest deal, and how many deals do they own?"). 16 questions I wrote over the sample tables, 8 dev and 8
+held-out. Each split includes one asked by a user who can't read the table, which is correct only if none of its
+facts appear. Numbers are matched as whole numbers ("9" is not in "2027"). Offline, bge-small:
+
+| split | mode | questions | both parts correct |
+|---|---|---|---|
+| dev | not split | 8 | 38 % |
+| dev | split, not chained (before) | 8 | 62 % |
+| dev | chained | 8 | **100 %** |
+| test | not split | 8 | 62 % |
+| test | split, not chained (before) | 8 | 62 % |
+| test | chained, first run | 8 | 88 % |
+| test | chained, after the fix below (re-run) | 8 | **100 %** |
+
+The held-out miss was "Who owns the smallest deal, and …": as a part, "Who owns the smallest deal?" found nothing
+relevant, where the same question alone is rewritten and searched again. Parts now get that one retry too. The
+re-run isn't a clean held-out number any more, so both are shown (`results/compound/chained_dev_test*.md`). The
+pairs above stayed at 100 %. The chained answers use the new single-cell lookup, which also made 5 golden answers
+precise ("Travel Budget for Engineering: 420,000" instead of the whole row); all 142 stayed correct, and no other
+metric changed.
 
 With a free local LLM (Qwen2.5-7B-Instruct, Q4_K_M, llama.cpp on 4 CPU cores), same pairs
 (`results/compound/dev_test_local_llm*.json`):

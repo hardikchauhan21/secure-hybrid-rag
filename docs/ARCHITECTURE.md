@@ -71,8 +71,18 @@ when every part starts like a question and has its own subject ("What is the dif
 stays whole). A part that leans on an earlier one ("…and when does it vest?") borrows its words. `retrieve` searches
 and grades each part separately, within the same RBAC scope, and the parts share the top-k budget. Offline, each
 part is answered from its own sources, by the calculator or the extractive answerer, under its own heading, with
-citations renumbered to the merged source list. A part the user can't read gets "Not found", and parts answered by
-the same row are shown once. With an LLM, each part that isn't a calculation goes to the model with only its own
+citations renumbered to the merged source list. A part the user can't read gets "Not found", and parts with the
+same answer are shown once. A part that finds nothing relevant gets one rewritten search, as a whole question does.
+
+**Chains.** In "Who owns the largest deal, and how many deals do they own?" the second part needs the first part's
+*answer*. Parts are answered in order. When a later part refers back ("they", "its", "that department") to a
+calculated answer that picked one row, the row's value replaces the pronoun: the Owner for a "who" question, the
+column a "which department" names, otherwise the row's label. The part is then searched and answered again as
+"How many deals does Sam Ortiz own?", within the asker's access (a user who can't read the first part's table gets
+no value to chain). The trace shows what was filled in. A first part answered by prose, not a table, is not chained:
+picking the right name out of a sentence is left to an LLM.
+
+With an LLM, each part that isn't a calculation goes to the model with only its own
 sources. The security checks run on the joined answer; then each LLM part is verified against its own sources and
 replaced by the extractive answer if it fails. On 18 held-out pairs of golden questions, both parts are now
 answered 100 % of the time, offline (was 22 %) and with a local 7B model (was 44 %)
@@ -162,6 +172,10 @@ grounded by construction or is the standard "not found", and the trace records w
 extraction can't do it, and in the live test a 1.5B LLM named the wrong deal. So `generate` first asks
 `TableCalculator` (`app/agent/calc.py`):
 
+0. **A single cell?** With no aggregate word, a question that names exactly one row (by a value in it) and one
+   other column is a lookup: "What is Legal's headcount?" → *Headcount for Legal: 9*; "Who owns the Initech deal?"
+   → the person column (*Owner*), not *Deal Value*. It declines when no row, several rows, no column or two
+   tables fit, when the best source is prose, and for sensitive columns (SSN and the like).
 1. **Is it an aggregate question?** Superlatives (largest, lowest, …), "average", "how many", "total", "how much".
    The adjective decides over the nouns "maximum" / "minimum", which are often part of a column name: "highest
    band minimum" is the max of *Band Minimum*. "at least" and "what does X mean" don't count. **Dates:** "last",

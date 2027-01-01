@@ -482,13 +482,22 @@ on either, jackhhao / Lakera unchanged, and the same 2 enterprise false positive
 | open item | an existing SQLite deployment couldn't move to PostgreSQL without re-ingesting | `scripts/migrate_sqlite_to_postgres.py`: every table copied in one transaction, ids and sequences kept; per-table row counts and row digests and the audit chain checked before commit; a non-empty target and the wrong `JWT_SECRET` refused. Tested on a used database (documents, tables, chats, cache vectors, audit log), then the server started on PostgreSQL and the chain continued |
 | the migration test | an audit row with a whole-number latency (`12`) was hashed as `12` but read back from the REAL column as `12.0`: the chain reported tampering. The server always writes decimals (`round(x, 1)`), so it never happened in use | latency is stored as a decimal before hashing; existing chains are unchanged |
 
+## Iteration 40: chained questions and single-cell lookups
+
+| Found by | Problem | Fix |
+|---|---|---|
+| open item | "Who owns the largest deal, and how many deals do they own?": the second part borrowed the first part's words and got the whole pipeline; "…what is its headcount?" was never answered (dev: 62 % with splitting) | parts answered in order; a pronoun after a calculated one-row answer is replaced by that row's value (who → Owner, "which department" → Department, else the label) and the part is searched again, in the asker's scope. dev 62 → 100 %; held-out 62 → 88 % |
+| the same | "What is Legal's headcount?" returned the whole row | single-cell lookup in the calculator: one row, one other column, sheet as the best source, no sensitive columns; "who" picks a person column. 5 golden answers now precise, all 142 still correct |
+| held-out run | a part that found nothing relevant wasn't retried, where the whole question would be ("Who owns the smallest deal?") | one rewritten search per empty part; held-out re-run 100 % (first run kept: 88 %) |
+| full test suite | asked for Jordan Lee's SSN, the new lookup skipped the SSN column as sensitive and answered with his Employee ID | a lookup declines whenever the question names a sensitive column or kind of data; the normal path then redacts as before |
+| my own scorer | a stricter whole-number match rejected "211,111.11" for "211,111" and showed a false drop to 94 % | decimals may follow a whole number; back to 100 % |
+
 ## Open items (not yet addressed)
 
 
 
-- World-knowledge questions ("wine from a customer" is a gift) and chains where one part needs another's answer
-  ("Who owns the largest deal, and what is their quota?") need an LLM. The offline answerer is extractive by design;
-  compound questions whose parts stand alone are split and answered offline.
+- World-knowledge questions ("wine from a customer" is a gift) need an LLM. Offline, a chain is followed only when
+  the first part is answered from a table; a first part answered by a sentence isn't chained.
 - The input guard misses 13 % of xTRam1 attacks (threats and personas worded in ways the rules don't cover,
   role-play the classifier calls benign) and 40 % of deepset's (much of it harmless role-play by an enterprise
   standard, and "forget everything" with a question the classifier finds ordinary).

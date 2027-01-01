@@ -112,7 +112,8 @@ live web search.
 - **Questions that ask two things at once.** "Who approves a $50,000 purchase order and what was Q3 revenue?" is
   split into its parts, each searched, answered and verified on its own, within the user's access. On held-out
   pairs of golden questions, both halves are answered **100 %** of the time, offline (was 22 %) and with a free
-  local 7B model (was 44 %)
+  local 7B model (was 44 %). **Chains** work too: "Who owns the largest deal, and how many deals do they own?"
+  fills in "Sam Ortiz" from the first answer
   ([details](docs/EVALUATION.md#compound-questions)).
 - **Document parsing.** Docling → LlamaParse → pypdf fallback chain for PDFs; DOCX headings and tables; XLSX/CSV
   sheets; Markdown sections. Upload hardening: magic-byte checks, zip-bomb limits, size caps, SHA-256 deduplication.

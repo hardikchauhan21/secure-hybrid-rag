@@ -309,6 +309,8 @@ class CalcResult:
     cite: int  # 1-based index of the cited chunk
     group_by: str | None = None
     dates: str | None = None  # the date filter, as described in the answer
+    winners: list[dict[str, str]] = field(default_factory=list)  # the row(s) a max/min/date/lookup picked
+    label: str | None = None  # the column that names a row ("Department", "Account")
 
     def trace(self) -> dict:
         out = {"op": self.op, "table": self.table, "column": self.column, "filters": self.filters, "rows": self.rows}
@@ -361,8 +363,10 @@ class TableCalculator:
         date_op = detect_date_operation(question)
         groups = group_phrases(question)
         ratio = detect_ratio(question)
-        if (detected is None and date_op is None and not groups and ratio is None) or not chunks:
+        if not chunks:
             return None
+        if detected is None and date_op is None and not groups and ratio is None:
+            return self._lookup(question, chunks, principal)
         # Only when the question is about a table: its best source must be a table chunk, not prose (otherwise
         # "What is the maximum discount?" would compute the biggest deal in a sheet that happened to be retrieved).
         top = max(chunks, key=lambda c: c.relevance)
@@ -396,6 +400,59 @@ class TableCalculator:
         cite = next(i for i, c in enumerate(chunks, start=1) if c.doc_id == best.table["doc_id"]
                     and c.payload.get("sheet"))
         return self._run(best, cite)
+
+    # ------------------------------------------------------------------ lookups
+    def _lookup(self, question: str, chunks: list[RetrievedChunk], principal: Principal) -> CalcResult | None:
+        """One cell: "What is Legal's headcount?", "Who owns the Initech deal?". Only when the best source is a
+        sheet, the question names exactly one row (by a value in it) and one other column, and no second table
+        fits as well."""
+        top = max(chunks, key=lambda c: c.relevance)
+        if top.payload.get("sheet") is None:
+            return None
+        doc_ids = list(dict.fromkeys(c.doc_id for c in chunks if c.payload.get("sheet")))
+        tables = [t for t in self.fetch(doc_ids) if can_read(principal, t["department"], t["classification"])]
+        words = set(_tokens(question)) - _STOP
+        if words & _PEOPLE:
+            words |= _PEOPLE_HEADERS
+        found = []
+        for table in tables:
+            columns = profile(table["header"], table["rows"])
+            filters = _filters(table, columns, question)
+            rows = [r for r in table["rows"] if _matches(r, filters)] if filters else []
+            if len(rows) != 1:
+                continue
+            if _SENSITIVE.search(question) or any(_SENSITIVE.search(c.name) and c.tokens & words for c in columns):
+                return None  # "Jordan Lee's SSN": never answer with another column instead
+            asked = [c for c in columns if c.index not in filters and not _SENSITIVE.search(c.name)]
+            if _PEOPLE_COLUMN.search(question.lower()):  # "who owns the Initech deal": a person, not "Deal Value"
+                people = [c for c in asked if _is_person_column(c)]
+                if len(people) > 1:
+                    people = [c for c in people if any(t.startswith(w[:3]) for w in words for t in c.raw_tokens)]
+                if len(people) != 1:
+                    continue
+                asked = people
+                words = words | people[0].tokens
+            scored = sorted(((_column_score(c, words), c) for c in asked), key=lambda s: s[0], reverse=True)
+            if not scored or scored[0][0] == 0 or (len(scored) > 1 and scored[1][0] == scored[0][0]):
+                continue
+            found.append((scored[0][0] + len(filters), table, columns, scored[0][1], rows[0]))
+        if not found:
+            return None
+        found.sort(key=lambda f: f[0], reverse=True)
+        if len(found) > 1 and found[1][0] == found[0][0]:
+            return None  # two tables answer it equally well: don't guess
+        _, table, columns, col, row = found[0]
+        label = _label_column(columns)
+        cite = _cite(chunks, table)
+        name = table["sheet"] if table["sheet"] != table["title"] else table["title"]
+        value = _show_date(_cell(row, col.index)) if col.is_date else _cell(row, col.index)
+        if not value:
+            return None
+        who = _cell(row, label.index) if label is not None and label is not col else ""
+        text = f"{col.name}{f' for {who}' if who else ''}: {value} [{cite}], from '{name}'."
+        filters = {columns[i].name: v for i, v in _filters(table, columns, question).items()}
+        return CalcResult(text, "lookup", table=name, doc_id=table["doc_id"], column=col.name, filters=filters,
+                          rows=1, cite=cite, **_picked(table, [row], label))
 
     # ------------------------------------------------------------------ ratios
     def _ratio(self, ask: RatioAsk, tables: list[dict], question: str,
@@ -564,7 +621,7 @@ class TableCalculator:
             subject = f"{who} {'has' if len(winners) == 1 else 'share'} the {word} {col.name}" if who \
                 else f"The {word} {col.name} is"
             text = f"{subject}: {shown}{detail} [{cite}]. Compared across {scope} of '{name}'{where}."
-            return CalcResult(text, op, column=col.name, **base)
+            return CalcResult(text, op, column=col.name, **base, **_picked(table, winners, label))
 
         if group:
             return CalcResult(self._grouped(op, noun, col, group, label, rows, index, name, where, scope, cite), op,
@@ -591,7 +648,7 @@ class TableCalculator:
             subject = f"{who} {'has' if len(winners) == 1 else 'share'} the {word} {col.name}" if who \
                 else f"The {word} {col.name} is"
             text = (f"{subject}: {value}{detail} [{cite}]. Compared across {scope} of '{name}'{where}.")
-            return CalcResult(text, op, column=col.name, **base)
+            return CalcResult(text, op, column=col.name, **base, **_picked(table, winners, label))
         result = sum(values) if op == "sum" else sum(values) / len(values)
         value = format_number(result, col.unit)
         if op == "sum":
@@ -689,6 +746,46 @@ def _join_keys(t_a: dict, cols_a: list[Column], t_b: dict, cols_b: list[Column])
             if overlap >= 2 and overlap >= 0.5 * min(len(va), len(vb)) and overlap > best_overlap:
                 best, best_overlap = (ca, cb), overlap
     return best
+
+
+_PEOPLE_COLUMN = re.compile(r"\bwho(?:m|se)?\b")
+_PERSON_HEADERS = frozenset({"owner", "name", "manager", "employee", "person", "lead", "rep", "representative",
+                             "assignee", "contact", "approver", "author", "responsible"})
+
+
+def _is_person_column(col: Column) -> bool:
+    return not col.numeric and not col.is_date and bool(col.raw_tokens & _PERSON_HEADERS)
+
+
+def _picked(table: dict, winners: list[list[str]], label: Column | None) -> dict:
+    """The picked row(s) by header, without sensitive columns, for a follow-up that refers back to them."""
+    rows = [{h: _cell(r, i) for i, h in enumerate(table["header"]) if not _SENSITIVE.search(h)} for r in winners]
+    return {"winners": rows, "label": label.name if label is not None else None}
+
+
+def chained_value(result: CalcResult, question: str) -> str | None:
+    """What a follow-up's "it" / "they" / "their" refers to, from a calculated answer that picked one row.
+
+    "Who owns the largest deal?" → the Owner ("Sam Ortiz"); "Which department has the largest budget?" → the
+    Department; otherwise the row's label ("Umbrella Logistics"). None when the answer picked no single row.
+    """
+    if len(result.winners) != 1:
+        return None
+    row = {h: v for h, v in result.winners[0].items() if v and parse_number(v) is None}  # text, not amounts
+    q = question.lower()
+    if _PEOPLE_COLUMN.search(q):
+        people = [h for h in row if set(_tokens(h)) & _PERSON_HEADERS]
+        if len(people) > 1:  # "who owns" → Owner, when there is also a Name column
+            words = set(_tokens(question)) - _STOP
+            people = [h for h in people if any(t.startswith(w[:3]) for w in words for t in _tokens(h))] or people
+        if people:
+            return row[people[0]]
+    if m := re.search(r"\b(?:which|what)\s+([a-z]+)", q):
+        noun = _stem(m.group(1))
+        named = [h for h in row if noun in set(_tokens(h))]
+        if len(named) == 1:
+            return row[named[0]]
+    return row.get(result.label) if result.label else None
 
 
 def _cite(chunks: list[RetrievedChunk], table: dict) -> int:

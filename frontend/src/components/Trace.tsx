@@ -40,8 +40,10 @@ function detail(step: TraceStep): string {
     }
     case "retrieve":
       if (Array.isArray(s.parts)) {
-        const parts = s.parts as { hits: number; relevant: number }[];
-        return parts.map((p, i) => `part ${i + 1}: ${p.hits} hits → ${p.relevant} relevant`).join(" · ");
+        const parts = s.parts as { hits: number; relevant: number; rewritten?: string }[];
+        return parts
+          .map((p, i) => `part ${i + 1}: ${p.hits} hits → ${p.relevant} relevant${p.rewritten ? " (rewritten)" : ""}`)
+          .join(" · ");
       }
       return `${s.hits} hits → ${s.passed_guards} passed guards → ${s.relevant} relevant (${s.grader})`;
     case "rewrite":
@@ -69,7 +71,10 @@ function detail(step: TraceStep): string {
         } over ${calc.rows} rows of '${calc.table}'${filters ? ` (${filters})` : ""}`;
       }
       const parts = Array.isArray(s.parts) ? ` · answered part by part (${s.parts.length})` : "";
-      return `${s.mode}${s.sources !== undefined ? ` · ${s.sources} sources` : ""}${parts}`;
+      const chained = Array.isArray(s.chained)
+        ? (s.chained as { value: string; asked: string }[]).map((c) => ` · "${c.value}" → ${c.asked}`).join("")
+        : "";
+      return `${s.mode}${s.sources !== undefined ? ` · ${s.sources} sources` : ""}${parts}${chained}`;
     }
     case "output_guard":
       return `${s.blocked ? "BLOCKED · " : ""}grounding ${s.grounding ?? "n/a"}${

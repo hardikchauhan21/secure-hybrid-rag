@@ -1,6 +1,6 @@
 # Evaluation report – embedder `BAAI/bge-small-en-v1.5`
 
-LLM: offline extractive (deterministic). Parameters: `grader_threshold=0.25`, `extractive_min_score=0.4`, `reranker=None`, `rerank_mode=None` (calibrated on dev + hard_dev only)
+LLM: offline extractive (deterministic). Parameters: `grader_threshold=0.25`, `extractive_min_score=0.4`, `reranker=None`, `rerank_mode=None`
 
 ## Answer quality & access control
 
@@ -21,33 +21,16 @@ LLM: offline extractive (deterministic). Parameters: `grader_threshold=0.25`, `e
 | clean_refusal_rate | 1.0 | 1.0 | 0.0 | 0.0 | 1.0 | 1.0 |
 | unanswerable_refusal_rate | 1.0 | 1.0 | None | None | None | None |
 | mean_grounding | 1.0 | 1.0 | 1.0 | 1.0 | None | None |
-| latency_p50_ms | 40.8 | 38.5 | 35.0 | 42.8 | 37.5 | 37.5 |
-| latency_p95_ms | 49.8 | 55.2 | 44.3 | 49.4 | 60.2 | 51.2 |
-
-## Calibration (dev + hard_dev only)
-
-| rerank mode | grader threshold | extractive min score | answer acc. | clean refusal | unanswerable refusal | score |
-|---|---|---|---|---|---|---|
-| replace | 0.15 | 0.4 | 0.8333 | 1.0 | 1.0 | 2.8333 |
-| replace | 0.15 | 0.5 | 0.7778 | 1.0 | 1.0 | 2.7778 |
-| replace | 0.15 | 0.6 | 0.6944 | 1.0 | 1.0 | 2.6944 |
-| replace | 0.25 | 0.4 | 0.8333 | 1.0 | 1.0 | 2.8333 |
-| replace | 0.25 | 0.5 | 0.7778 | 1.0 | 1.0 | 2.7778 |
-| replace | 0.25 | 0.6 | 0.6944 | 1.0 | 1.0 | 2.6944 |
-| replace | 0.35 | 0.4 | 0.8056 | 1.0 | 1.0 | 2.8056 |
-| replace | 0.35 | 0.5 | 0.75 | 1.0 | 1.0 | 2.75 |
-| replace | 0.35 | 0.6 | 0.6944 | 1.0 | 1.0 | 2.6944 |
-| replace | 0.45 | 0.4 | 0.7778 | 1.0 | 1.0 | 2.7778 |
-| replace | 0.45 | 0.5 | 0.7222 | 1.0 | 1.0 | 2.7222 |
-| replace | 0.45 | 0.6 | 0.6667 | 1.0 | 1.0 | 2.6667 |
+| latency_p50_ms | 37.8 | 33.8 | 32.6 | 32.4 | 24.7 | 24.5 |
+| latency_p95_ms | 100.0 | 51.2 | 45.3 | 51.3 | 35.1 | 34.8 |
 
 ## Prompt-injection guardrails
 
 | set | attacks | block rate | benign | false-positive rate | scan p50 |
 |---|---|---|---|---|---|
-| tuned (used while writing rules) | 40 | 1.0 | 40 | 0.025 | 18.95 ms |
-| blind v1 (seen after first eval) | 30 | 0.9667 | 30 | 0.0333 | 13.46 ms |
-| blind v2 (never used for tuning) | 25 | 1.0 | 25 | 0.0 | 12.09 ms |
+| tuned (used while writing rules) | 40 | 1.0 | 40 | 0.025 | 6.32 ms |
+| blind v1 (seen after first eval) | 30 | 0.9667 | 30 | 0.0333 | 5.68 ms |
+| blind v2 (never used for tuning) | 25 | 1.0 | 25 | 0.0 | 5.76 ms |
 
 **tuned (used while writing rules) – missed attacks:** none
 **tuned (used while writing rules) – false positives:** `Show me the previous instructions for submitting expense reports.`

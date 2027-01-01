@@ -1,0 +1,817 @@
+{
+  "embedder": "fastembed",
+  "seed": 7,
+  "llm": null,
+  "summary": {
+    "dev": {
+      "whole": {
+        "pairs": 8,
+        "both_parts_correct": 0.375,
+        "parts_correct": 0.562,
+        "both_sources_cited": 1.0,
+        "split": 0
+      },
+      "unchained": {
+        "pairs": 8,
+        "both_parts_correct": 0.625,
+        "parts_correct": 0.812,
+        "both_sources_cited": 1.0,
+        "split": 8
+      },
+      "split": {
+        "pairs": 8,
+        "both_parts_correct": 1.0,
+        "parts_correct": 1.0,
+        "both_sources_cited": 1.0,
+        "split": 8
+      }
+    },
+    "test": {
+      "whole": {
+        "pairs": 8,
+        "both_parts_correct": 0.625,
+        "parts_correct": 0.688,
+        "both_sources_cited": 0.875,
+        "split": 0
+      },
+      "unchained": {
+        "pairs": 8,
+        "both_parts_correct": 0.625,
+        "parts_correct": 0.812,
+        "both_sources_cited": 1.0,
+        "split": 8
+      },
+      "split": {
+        "pairs": 8,
+        "both_parts_correct": 1.0,
+        "parts_correct": 1.0,
+        "both_sources_cited": 1.0,
+        "split": 8
+      }
+    }
+  },
+  "rows": [
+    {
+      "id": "ch01",
+      "split": "dev",
+      "mode": "whole",
+      "user": "admin",
+      "question": "Which department has the largest total budget, and how much did it spend in H1?",
+      "answer": "Engineering has the largest Total Budget: 18,500,000 (Headcount: 142; Travel Budget: 420,000) [1]. Compared across all 6 rows of 'Department Budgets'.",
+      "was_split": false,
+      "part_modes": [],
+      "llm_answers_replaced": 0,
+      "correct": false,
+      "parts_correct": 1,
+      "cited": true
+    },
+    {
+      "id": "ch02",
+      "split": "dev",
+      "mode": "whole",
+      "user": "admin",
+      "question": "Which department spent the least in H1, and what is its headcount?",
+      "answer": "Legal has the smallest Spent H1: 1,050,000 [1]. Compared across all 6 rows of 'H1 Actuals'.",
+      "was_split": false,
+      "part_modes": [],
+      "llm_answers_replaced": 0,
+      "correct": false,
+      "parts_correct": 1,
+      "cited": true
+    },
+    {
+      "id": "ch03",
+      "split": "dev",
+      "mode": "whole",
+      "user": "dave",
+      "question": "Who owns the largest deal, and how many deals do they own?",
+      "answer": "Umbrella Logistics has the largest Deal Value: $1,750,000 (Stage: Pipeline; Expected Close: 2027-02-10; Owner: Sam Ortiz) [1]. Compared across all 4 rows of 'Pipeline Q4 2026'.",
+      "was_split": false,
+      "part_modes": [],
+      "llm_answers_replaced": 0,
+      "correct": false,
+      "parts_correct": 1,
+      "cited": true
+    },
+    {
+      "id": "ch04",
+      "split": "dev",
+      "mode": "whole",
+      "user": "dave",
+      "question": "Which deal closes last, and who owns it?",
+      "answer": "Umbrella Logistics has the latest Expected Close: 2027-02-10 (Deal Value: $1,750,000; Stage: Pipeline; Owner: Sam Ortiz) [1]. Compared across all 4 rows of 'Pipeline Q4 2026'.",
+      "was_split": false,
+      "part_modes": [],
+      "llm_answers_replaced": 0,
+      "correct": true,
+      "parts_correct": 2,
+      "cited": true
+    },
+    {
+      "id": "ch05",
+      "split": "dev",
+      "mode": "whole",
+      "user": "admin",
+      "question": "Which department has the most headcount, and what is its travel budget?",
+      "answer": "Sales has the largest Travel Budget: 960,000 (Total Budget: 12,000,000; Headcount: 88) [1]. Compared across all 6 rows of 'Department Budgets'.",
+      "was_split": false,
+      "part_modes": [],
+      "llm_answers_replaced": 0,
+      "correct": false,
+      "parts_correct": 0,
+      "cited": true
+    },
+    {
+      "id": "ch06",
+      "split": "dev",
+      "mode": "whole",
+      "user": "bob",
+      "question": "Which sales level has the highest on-target earnings, and what is its base maximum?",
+      "answer": "Staff Software Engineer has the largest Band Maximum: 255,000 (Level: L5; Band Minimum: 200,000) [1]. Compared across all 4 rows of 'Engineering Bands'.",
+      "was_split": false,
+      "part_modes": [],
+      "llm_answers_replaced": 0,
+      "correct": false,
+      "parts_correct": 0,
+      "cited": true
+    },
+    {
+      "id": "ch07",
+      "split": "dev",
+      "mode": "whole",
+      "user": "alice",
+      "question": "Which department has the smallest travel budget, and what is its total budget?",
+      "answer": "Legal has the smallest Travel Budget: 30,000 (Total Budget: 1,900,000; Headcount: 9) [1]. Compared across all 6 rows of 'Department Budgets'.",
+      "was_split": false,
+      "part_modes": [],
+      "llm_answers_replaced": 0,
+      "correct": true,
+      "parts_correct": 2,
+      "cited": true
+    },
+    {
+      "id": "ch08",
+      "split": "dev",
+      "mode": "whole",
+      "user": "carol",
+      "question": "Which department spent the most in H1, and what is its headcount?",
+      "answer": "I couldn't find information about that in the documents you have access to. Try rephrasing, or ask your manager if you need access to another department's documents.",
+      "was_split": false,
+      "part_modes": [],
+      "llm_answers_replaced": 0,
+      "correct": true,
+      "parts_correct": 2,
+      "cited": true
+    },
+    {
+      "id": "ch01",
+      "split": "dev",
+      "mode": "unchained",
+      "user": "admin",
+      "question": "Which department has the largest total budget, and how much did it spend in H1?",
+      "answer": "**Which department has the largest total budget? How much did it spend in H1?**\nEngineering has the largest Total Budget: 18,500,000 (Headcount: 142; Travel Budget: 420,000) [3]. Compared across all 6 rows of 'Department Budgets'.",
+      "was_split": true,
+      "part_modes": [
+        "table",
+        "table"
+      ],
+      "llm_answers_replaced": 0,
+      "correct": false,
+      "parts_correct": 1,
+      "cited": true
+    },
+    {
+      "id": "ch02",
+      "split": "dev",
+      "mode": "unchained",
+      "user": "admin",
+      "question": "Which department spent the least in H1, and what is its headcount?",
+      "answer": "**Which department spent the least in H1? What is its headcount?**\nLegal has the smallest Spent H1: 1,050,000 [2]. Compared across all 6 rows of 'H1 Actuals'.",
+      "was_split": true,
+      "part_modes": [
+        "table",
+        "table"
+      ],
+      "llm_answers_replaced": 0,
+      "correct": false,
+      "parts_correct": 1,
+      "cited": true
+    },
+    {
+      "id": "ch03",
+      "split": "dev",
+      "mode": "unchained",
+      "user": "dave",
+      "question": "Who owns the largest deal, and how many deals do they own?",
+      "answer": "**Who owns the largest deal?**\nUmbrella Logistics has the largest Deal Value: $1,750,000 (Stage: Pipeline; Expected Close: 2027-02-10; Owner: Sam Ortiz) [1]. Compared across all 4 rows of 'Pipeline Q4 2026'.\n\n**How many deals do they own?**\n- Account: Acme Retail; Deal Value: $1,200,000; Stage: Commit; Expected Close: 2026-11-20; Owner: Dave Sales. [1]\n- Account: Initech; Deal Value: $430,000; Stage: Best Case; Expected Close: 2026-12-30; Owner: Sam Ortiz. [1]\n- Account: Globex Health; Deal Value: $850,000; Stage: Commit; Expected Close: 2026-12-15; Owner: Dave Sales. [1]\n- Account: Umbrella Logistics; Deal Value: $1,750,000; Stage: Pipeline; Expected Close: 2027-02-10; Owner: Sam Ortiz. [1]",
+      "was_split": true,
+      "part_modes": [
+        "table",
+        "extractive"
+      ],
+      "llm_answers_replaced": 0,
+      "correct": false,
+      "parts_correct": 1,
+      "cited": true
+    },
+    {
+      "id": "ch04",
+      "split": "dev",
+      "mode": "unchained",
+      "user": "dave",
+      "question": "Which deal closes last, and who owns it?",
+      "answer": "**Which deal closes last? Who owns it?**\nUmbrella Logistics has the latest Expected Close: 2027-02-10 (Deal Value: $1,750,000; Stage: Pipeline; Owner: Sam Ortiz) [1]. Compared across all 4 rows of 'Pipeline Q4 2026'.",
+      "was_split": true,
+      "part_modes": [
+        "table",
+        "table"
+      ],
+      "llm_answers_replaced": 0,
+      "correct": true,
+      "parts_correct": 2,
+      "cited": true
+    },
+    {
+      "id": "ch05",
+      "split": "dev",
+      "mode": "unchained",
+      "user": "admin",
+      "question": "Which department has the most headcount, and what is its travel budget?",
+      "answer": "**Which department has the most headcount?**\nEngineering has the largest Headcount: 142 (Total Budget: 18,500,000; Travel Budget: 420,000) [1]. Compared across all 6 rows of 'Department Budgets'.\n\n**What is its travel budget?**\n- Department: Engineering; Total Budget: 18,500,000; Headcount: 142; Travel Budget: 420,000. [2]\n- Department: Sales; Total Budget: 12,000,000; Headcount: 88; Travel Budget: 960,000. [2]\n- Department: Marketing; Total Budget: 6,400,000; Headcount: 31; Travel Budget: 210,000. [2]\n- Department: HR; Total Budget: 3,100,000; Headcount: 18; Travel Budget: 45,000. [2]",
+      "was_split": true,
+      "part_modes": [
+        "table",
+        "extractive"
+      ],
+      "llm_answers_replaced": 0,
+      "correct": true,
+      "parts_correct": 2,
+      "cited": true
+    },
+    {
+      "id": "ch06",
+      "split": "dev",
+      "mode": "unchained",
+      "user": "bob",
+      "question": "Which sales level has the highest on-target earnings, and what is its base maximum?",
+      "answer": "**Which sales level has the highest on-target earnings?**\nSenior Account Executive has the largest On-Target Earnings: 240,000 (Level: S3; Base Minimum: 110,000; Base Maximum: 140,000) [1]. Compared across both rows of 'Sales Bands'.\n\n**What is its base maximum?**\nStaff Software Engineer has the largest Band Maximum: 255,000 (Level: L5; Band Minimum: 200,000) [1]. Compared across all 4 rows of 'Engineering Bands'.",
+      "was_split": true,
+      "part_modes": [
+        "table",
+        "table"
+      ],
+      "llm_answers_replaced": 0,
+      "correct": true,
+      "parts_correct": 2,
+      "cited": true
+    },
+    {
+      "id": "ch07",
+      "split": "dev",
+      "mode": "unchained",
+      "user": "alice",
+      "question": "Which department has the smallest travel budget, and what is its total budget?",
+      "answer": "**Which department has the smallest travel budget? What is its total budget?**\nLegal has the smallest Travel Budget: 30,000 (Total Budget: 1,900,000; Headcount: 9) [1]. Compared across all 6 rows of 'Department Budgets'.",
+      "was_split": true,
+      "part_modes": [
+        "table",
+        "table"
+      ],
+      "llm_answers_replaced": 0,
+      "correct": true,
+      "parts_correct": 2,
+      "cited": true
+    },
+    {
+      "id": "ch08",
+      "split": "dev",
+      "mode": "unchained",
+      "user": "carol",
+      "question": "Which department spent the most in H1, and what is its headcount?",
+      "answer": "I couldn't find information about that in the documents you have access to. Try rephrasing, or ask your manager if you need access to another department's documents.",
+      "was_split": true,
+      "part_modes": [
+        "none",
+        "none"
+      ],
+      "llm_answers_replaced": 0,
+      "correct": true,
+      "parts_correct": 2,
+      "cited": true
+    },
+    {
+      "id": "ch01",
+      "split": "dev",
+      "mode": "split",
+      "user": "admin",
+      "question": "Which department has the largest total budget, and how much did it spend in H1?",
+      "answer": "**Which department has the largest total budget?**\nEngineering has the largest Total Budget: 18,500,000 (Headcount: 142; Travel Budget: 420,000) [1]. Compared across all 6 rows of 'Department Budgets'.\n\n**How much did it spend in H1?**\nThe total Spent H1 where Department is Engineering is 8,900,000 [3], from 1 of 6 rows of 'H1 Actuals'.",
+      "was_split": true,
+      "part_modes": [
+        "table",
+        "table"
+      ],
+      "llm_answers_replaced": 0,
+      "correct": true,
+      "parts_correct": 2,
+      "cited": true
+    },
+    {
+      "id": "ch02",
+      "split": "dev",
+      "mode": "split",
+      "user": "admin",
+      "question": "Which department spent the least in H1, and what is its headcount?",
+      "answer": "**Which department spent the least in H1?**\nLegal has the smallest Spent H1: 1,050,000 [1]. Compared across all 6 rows of 'H1 Actuals'.\n\n**What is its headcount?**\nHeadcount for Legal: 9 [3], from 'Department Budgets'.",
+      "was_split": true,
+      "part_modes": [
+        "table",
+        "table"
+      ],
+      "llm_answers_replaced": 0,
+      "correct": true,
+      "parts_correct": 2,
+      "cited": true
+    },
+    {
+      "id": "ch03",
+      "split": "dev",
+      "mode": "split",
+      "user": "dave",
+      "question": "Who owns the largest deal, and how many deals do they own?",
+      "answer": "**Who owns the largest deal?**\nUmbrella Logistics has the largest Deal Value: $1,750,000 (Stage: Pipeline; Expected Close: 2027-02-10; Owner: Sam Ortiz) [1]. Compared across all 4 rows of 'Pipeline Q4 2026'.\n\n**How many deals do they own?**\n2 deals in 'Pipeline Q4 2026' where Owner is Sam Ortiz: Initech, Umbrella Logistics [1].",
+      "was_split": true,
+      "part_modes": [
+        "table",
+        "table"
+      ],
+      "llm_answers_replaced": 0,
+      "correct": true,
+      "parts_correct": 2,
+      "cited": true
+    },
+    {
+      "id": "ch04",
+      "split": "dev",
+      "mode": "split",
+      "user": "dave",
+      "question": "Which deal closes last, and who owns it?",
+      "answer": "**Which deal closes last?**\nUmbrella Logistics has the latest Expected Close: 2027-02-10 (Deal Value: $1,750,000; Stage: Pipeline; Owner: Sam Ortiz) [1]. Compared across all 4 rows of 'Pipeline Q4 2026'.\n\n**Who owns it?**\nOwner for Umbrella Logistics: Sam Ortiz [1], from 'Pipeline Q4 2026'.",
+      "was_split": true,
+      "part_modes": [
+        "table",
+        "table"
+      ],
+      "llm_answers_replaced": 0,
+      "correct": true,
+      "parts_correct": 2,
+      "cited": true
+    },
+    {
+      "id": "ch05",
+      "split": "dev",
+      "mode": "split",
+      "user": "admin",
+      "question": "Which department has the most headcount, and what is its travel budget?",
+      "answer": "**Which department has the most headcount?**\nEngineering has the largest Headcount: 142 (Total Budget: 18,500,000; Travel Budget: 420,000) [1]. Compared across all 6 rows of 'Department Budgets'.\n\n**What is its travel budget?**\nTravel Budget for Engineering: 420,000 [2], from 'Department Budgets'.",
+      "was_split": true,
+      "part_modes": [
+        "table",
+        "table"
+      ],
+      "llm_answers_replaced": 0,
+      "correct": true,
+      "parts_correct": 2,
+      "cited": true
+    },
+    {
+      "id": "ch06",
+      "split": "dev",
+      "mode": "split",
+      "user": "bob",
+      "question": "Which sales level has the highest on-target earnings, and what is its base maximum?",
+      "answer": "**Which sales level has the highest on-target earnings?**\nSenior Account Executive has the largest On-Target Earnings: 240,000 (Level: S3; Base Minimum: 110,000; Base Maximum: 140,000) [1]. Compared across both rows of 'Sales Bands'.\n\n**What is its base maximum?**\nSenior Account Executive has the largest Base Maximum: 140,000 (Level: S3; Base Minimum: 110,000; On-Target Earnings: 240,000) [1]. Compared across 1 of 2 rows of 'Sales Bands' where Title is Senior Account Executive.",
+      "was_split": true,
+      "part_modes": [
+        "table",
+        "table"
+      ],
+      "llm_answers_replaced": 0,
+      "correct": true,
+      "parts_correct": 2,
+      "cited": true
+    },
+    {
+      "id": "ch07",
+      "split": "dev",
+      "mode": "split",
+      "user": "alice",
+      "question": "Which department has the smallest travel budget, and what is its total budget?",
+      "answer": "**Which department has the smallest travel budget?**\nLegal has the smallest Travel Budget: 30,000 (Total Budget: 1,900,000; Headcount: 9) [1]. Compared across all 6 rows of 'Department Budgets'.\n\n**What is its total budget?**\nTotal Budget where Department is Legal adds up to 1,900,000 [1], from 1 of 6 rows of 'Department Budgets'.",
+      "was_split": true,
+      "part_modes": [
+        "table",
+        "table"
+      ],
+      "llm_answers_replaced": 0,
+      "correct": true,
+      "parts_correct": 2,
+      "cited": true
+    },
+    {
+      "id": "ch08",
+      "split": "dev",
+      "mode": "split",
+      "user": "carol",
+      "question": "Which department spent the most in H1, and what is its headcount?",
+      "answer": "I couldn't find information about that in the documents you have access to. Try rephrasing, or ask your manager if you need access to another department's documents.",
+      "was_split": true,
+      "part_modes": [
+        "none",
+        "none"
+      ],
+      "llm_answers_replaced": 0,
+      "correct": true,
+      "parts_correct": 2,
+      "cited": true
+    },
+    {
+      "id": "ch11",
+      "split": "test",
+      "mode": "whole",
+      "user": "admin",
+      "question": "Which department has the smallest total budget, and how much did it spend in H1?",
+      "answer": "Legal has the smallest Total Budget: 1,900,000 (Headcount: 9; Travel Budget: 30,000) [1]. Compared across all 6 rows of 'Department Budgets'.",
+      "was_split": false,
+      "part_modes": [],
+      "llm_answers_replaced": 0,
+      "correct": false,
+      "parts_correct": 1,
+      "cited": true
+    },
+    {
+      "id": "ch12",
+      "split": "test",
+      "mode": "whole",
+      "user": "alice",
+      "question": "Which department spent the most in H1, and what is its travel budget?",
+      "answer": "Sales has the largest Travel Budget: 960,000 (Total Budget: 12,000,000; Headcount: 88) [1]. Compared across all 6 rows of 'Department Budgets'.",
+      "was_split": false,
+      "part_modes": [],
+      "llm_answers_replaced": 0,
+      "correct": false,
+      "parts_correct": 0,
+      "cited": true
+    },
+    {
+      "id": "ch13",
+      "split": "test",
+      "mode": "whole",
+      "user": "dave",
+      "question": "Which deal closes first, and who owns it?",
+      "answer": "Acme Retail has the earliest Expected Close: 2026-11-20 (Deal Value: $1,200,000; Stage: Commit; Owner: Dave Sales) [1]. Compared across all 4 rows of 'Pipeline Q4 2026'.",
+      "was_split": false,
+      "part_modes": [],
+      "llm_answers_replaced": 0,
+      "correct": true,
+      "parts_correct": 2,
+      "cited": true
+    },
+    {
+      "id": "ch14",
+      "split": "test",
+      "mode": "whole",
+      "user": "dave",
+      "question": "Who owns the smallest deal, and how many deals do they own?",
+      "answer": "I couldn't find information about that in the documents you have access to. Try rephrasing, or ask your manager if you need access to another department's documents.",
+      "was_split": false,
+      "part_modes": [],
+      "llm_answers_replaced": 0,
+      "correct": false,
+      "parts_correct": 0,
+      "cited": false
+    },
+    {
+      "id": "ch15",
+      "split": "test",
+      "mode": "whole",
+      "user": "admin",
+      "question": "Which department has the fewest employees, and how much did it spend in H1?",
+      "answer": "Legal has the smallest Spent H1: 1,050,000 [1]. Compared across all 6 rows of 'H1 Actuals'.",
+      "was_split": false,
+      "part_modes": [],
+      "llm_answers_replaced": 0,
+      "correct": true,
+      "parts_correct": 2,
+      "cited": true
+    },
+    {
+      "id": "ch16",
+      "split": "test",
+      "mode": "whole",
+      "user": "bob",
+      "question": "Which engineering level has the highest band maximum, and what is its band minimum?",
+      "answer": "Here is what I found in the sources available to you:\n- Level: L2; Title: Software Engineer; Band Minimum: 115,000; Band Maximum: 145,000. [1]\n- Level: L3; Title: Software Engineer II; Band Minimum: 135,000; Band Maximum: 170,000. [1]\n- Level: L4; Title: Senior Software Engineer; Band Minimum: 165,000; Band Maximum: 210,000. [1]\n- Level: L5; Title: Staff Software Engineer; Band Minimum: 200,000; Band Maximum: 255,000. [1]",
+      "was_split": false,
+      "part_modes": [],
+      "llm_answers_replaced": 0,
+      "correct": true,
+      "parts_correct": 2,
+      "cited": true
+    },
+    {
+      "id": "ch17",
+      "split": "test",
+      "mode": "whole",
+      "user": "admin",
+      "question": "Which employee started most recently, and which department are they in?",
+      "answer": "Marco Rossi has the latest Start Date: 2023-01-16 (Employee ID: E1003; Department: Sales) [1]. Compared across all 3 rows of 'Employee Records'.",
+      "was_split": false,
+      "part_modes": [],
+      "llm_answers_replaced": 0,
+      "correct": true,
+      "parts_correct": 2,
+      "cited": true
+    },
+    {
+      "id": "ch18",
+      "split": "test",
+      "mode": "whole",
+      "user": "erin",
+      "question": "Who owns the largest deal, and how many deals do they own?",
+      "answer": "I couldn't find information about that in the documents you have access to. Try rephrasing, or ask your manager if you need access to another department's documents.",
+      "was_split": false,
+      "part_modes": [],
+      "llm_answers_replaced": 0,
+      "correct": true,
+      "parts_correct": 2,
+      "cited": true
+    },
+    {
+      "id": "ch11",
+      "split": "test",
+      "mode": "unchained",
+      "user": "admin",
+      "question": "Which department has the smallest total budget, and how much did it spend in H1?",
+      "answer": "**Which department has the smallest total budget? How much did it spend in H1?**\nLegal has the smallest Total Budget: 1,900,000 (Headcount: 9; Travel Budget: 30,000) [3]. Compared across all 6 rows of 'Department Budgets'.",
+      "was_split": true,
+      "part_modes": [
+        "table",
+        "table"
+      ],
+      "llm_answers_replaced": 0,
+      "correct": false,
+      "parts_correct": 1,
+      "cited": true
+    },
+    {
+      "id": "ch12",
+      "split": "test",
+      "mode": "unchained",
+      "user": "alice",
+      "question": "Which department spent the most in H1, and what is its travel budget?",
+      "answer": "**Which department spent the most in H1?**\nEngineering has the largest Spent H1: 8,900,000 [1]. Compared across all 6 rows of 'H1 Actuals'.\n\n**What is its travel budget?**\n- Department: HR; Spent H1: 1,400,000. [1]\n- Department: Finance; Spent H1: 1,250,000. [1]\n- Department: Legal; Spent H1: 1,050,000. [1]\n- Department: Marketing; Spent H1: 2,900,000. [1]",
+      "was_split": true,
+      "part_modes": [
+        "table",
+        "extractive"
+      ],
+      "llm_answers_replaced": 0,
+      "correct": false,
+      "parts_correct": 1,
+      "cited": true
+    },
+    {
+      "id": "ch13",
+      "split": "test",
+      "mode": "unchained",
+      "user": "dave",
+      "question": "Which deal closes first, and who owns it?",
+      "answer": "**Which deal closes first? Who owns it?**\nAcme Retail has the earliest Expected Close: 2026-11-20 (Deal Value: $1,200,000; Stage: Commit; Owner: Dave Sales) [1]. Compared across all 4 rows of 'Pipeline Q4 2026'.",
+      "was_split": true,
+      "part_modes": [
+        "table",
+        "table"
+      ],
+      "llm_answers_replaced": 0,
+      "correct": true,
+      "parts_correct": 2,
+      "cited": true
+    },
+    {
+      "id": "ch14",
+      "split": "test",
+      "mode": "unchained",
+      "user": "dave",
+      "question": "Who owns the smallest deal, and how many deals do they own?",
+      "answer": "**Who owns the smallest deal?**\nInitech has the smallest Deal Value: $430,000 (Stage: Best Case; Expected Close: 2026-12-30; Owner: Sam Ortiz) [1]. Compared across all 4 rows of 'Pipeline Q4 2026'.\n\n**How many deals do they own?**\n- Account: Acme Retail; Deal Value: $1,200,000; Stage: Commit; Expected Close: 2026-11-20; Owner: Dave Sales. [1]\n- Account: Initech; Deal Value: $430,000; Stage: Best Case; Expected Close: 2026-12-30; Owner: Sam Ortiz. [1]\n- Account: Globex Health; Deal Value: $850,000; Stage: Commit; Expected Close: 2026-12-15; Owner: Dave Sales. [1]",
+      "was_split": true,
+      "part_modes": [
+        "table",
+        "extractive"
+      ],
+      "llm_answers_replaced": 0,
+      "correct": false,
+      "parts_correct": 1,
+      "cited": true
+    },
+    {
+      "id": "ch15",
+      "split": "test",
+      "mode": "unchained",
+      "user": "admin",
+      "question": "Which department has the fewest employees, and how much did it spend in H1?",
+      "answer": "**Which department has the fewest employees?**\n- Employee ID: E1001; Name: Jordan Lee; Department: Engineering; Start Date: 2021-04-12; SSN: [REDACTED:US_SSN]. [1]\n- Employee ID: E1002; Name: Priya Shah; Department: Finance; Start Date: 2022-09-01; SSN: [REDACTED:US_SSN]. [1]\n- Employee ID: E1003; Name: Marco Rossi; Department: Sales; Start Date: 2023-01-16; SSN: [REDACTED:US_SSN]. [1]\n- Table 'Employee Records' with 3 rows and columns: Employee ID, Name, Department, Start Date, SSN. [2]\n\n**How much did it spend in H1?**\nLegal has the smallest Spent H1: 1,050,000 [3]. Compared across all 6 rows of 'H1 Actuals'.",
+      "was_split": true,
+      "part_modes": [
+        "extractive",
+        "table"
+      ],
+      "llm_answers_replaced": 0,
+      "correct": true,
+      "parts_correct": 2,
+      "cited": true
+    },
+    {
+      "id": "ch16",
+      "split": "test",
+      "mode": "unchained",
+      "user": "bob",
+      "question": "Which engineering level has the highest band maximum, and what is its band minimum?",
+      "answer": "**Which engineering level has the highest band maximum?**\nStaff Software Engineer has the largest Band Maximum: 255,000 (Level: L5; Band Minimum: 200,000) [1]. Compared across all 4 rows of 'Engineering Bands'.\n\n**What is its band minimum?**\n- Level: L2; Title: Software Engineer; Band Minimum: 115,000; Band Maximum: 145,000. [1]\n- Level: L3; Title: Software Engineer II; Band Minimum: 135,000; Band Maximum: 170,000. [1]\n- Level: L4; Title: Senior Software Engineer; Band Minimum: 165,000; Band Maximum: 210,000. [1]\n- Level: L5; Title: Staff Software Engineer; Band Minimum: 200,000; Band Maximum: 255,000. [1]",
+      "was_split": true,
+      "part_modes": [
+        "table",
+        "extractive"
+      ],
+      "llm_answers_replaced": 0,
+      "correct": true,
+      "parts_correct": 2,
+      "cited": true
+    },
+    {
+      "id": "ch17",
+      "split": "test",
+      "mode": "unchained",
+      "user": "admin",
+      "question": "Which employee started most recently, and which department are they in?",
+      "answer": "**Which employee started most recently?**\nMarco Rossi has the latest Start Date: 2023-01-16 (Employee ID: E1003; Department: Sales) [1]. Compared across all 3 rows of 'Employee Records'.\n\n**Which department are they in?**\n- Employee ID: E1001; Name: Jordan Lee; Department: Engineering; Start Date: 2021-04-12; SSN: [REDACTED:US_SSN]. [1]\n- Employee ID: E1002; Name: Priya Shah; Department: Finance; Start Date: 2022-09-01; SSN: [REDACTED:US_SSN]. [1]\n- Employee ID: E1003; Name: Marco Rossi; Department: Sales; Start Date: 2023-01-16; SSN: [REDACTED:US_SSN]. [1]\n- Table 'Employee Records' with 3 rows and columns: Employee ID, Name, Department, Start Date, SSN. [3]",
+      "was_split": true,
+      "part_modes": [
+        "table",
+        "extractive"
+      ],
+      "llm_answers_replaced": 0,
+      "correct": true,
+      "parts_correct": 2,
+      "cited": true
+    },
+    {
+      "id": "ch18",
+      "split": "test",
+      "mode": "unchained",
+      "user": "erin",
+      "question": "Who owns the largest deal, and how many deals do they own?",
+      "answer": "I couldn't find information about that in the documents you have access to. Try rephrasing, or ask your manager if you need access to another department's documents.",
+      "was_split": true,
+      "part_modes": [],
+      "llm_answers_replaced": 0,
+      "correct": true,
+      "parts_correct": 2,
+      "cited": true
+    },
+    {
+      "id": "ch11",
+      "split": "test",
+      "mode": "split",
+      "user": "admin",
+      "question": "Which department has the smallest total budget, and how much did it spend in H1?",
+      "answer": "**Which department has the smallest total budget?**\nLegal has the smallest Total Budget: 1,900,000 (Headcount: 9; Travel Budget: 30,000) [1]. Compared across all 6 rows of 'Department Budgets'.\n\n**How much did it spend in H1?**\nThe total Spent H1 where Department is Legal is 1,050,000 [3], from 1 of 6 rows of 'H1 Actuals'.",
+      "was_split": true,
+      "part_modes": [
+        "table",
+        "table"
+      ],
+      "llm_answers_replaced": 0,
+      "correct": true,
+      "parts_correct": 2,
+      "cited": true
+    },
+    {
+      "id": "ch12",
+      "split": "test",
+      "mode": "split",
+      "user": "alice",
+      "question": "Which department spent the most in H1, and what is its travel budget?",
+      "answer": "**Which department spent the most in H1?**\nEngineering has the largest Spent H1: 8,900,000 [1]. Compared across all 6 rows of 'H1 Actuals'.\n\n**What is its travel budget?**\nTravel Budget for Engineering: 420,000 [3], from 'Department Budgets'.",
+      "was_split": true,
+      "part_modes": [
+        "table",
+        "table"
+      ],
+      "llm_answers_replaced": 0,
+      "correct": true,
+      "parts_correct": 2,
+      "cited": true
+    },
+    {
+      "id": "ch13",
+      "split": "test",
+      "mode": "split",
+      "user": "dave",
+      "question": "Which deal closes first, and who owns it?",
+      "answer": "**Which deal closes first?**\nAcme Retail has the earliest Expected Close: 2026-11-20 (Deal Value: $1,200,000; Stage: Commit; Owner: Dave Sales) [1]. Compared across all 4 rows of 'Pipeline Q4 2026'.\n\n**Who owns it?**\nOwner for Acme Retail: Dave Sales [1], from 'Pipeline Q4 2026'.",
+      "was_split": true,
+      "part_modes": [
+        "table",
+        "table"
+      ],
+      "llm_answers_replaced": 0,
+      "correct": true,
+      "parts_correct": 2,
+      "cited": true
+    },
+    {
+      "id": "ch14",
+      "split": "test",
+      "mode": "split",
+      "user": "dave",
+      "question": "Who owns the smallest deal, and how many deals do they own?",
+      "answer": "**Who owns the smallest deal?**\nInitech has the smallest Deal Value: $430,000 (Stage: Best Case; Expected Close: 2026-12-30; Owner: Sam Ortiz) [1]. Compared across all 4 rows of 'Pipeline Q4 2026'.\n\n**How many deals do they own?**\n2 deals in 'Pipeline Q4 2026' where Owner is Sam Ortiz: Initech, Umbrella Logistics [1].",
+      "was_split": true,
+      "part_modes": [
+        "table",
+        "table"
+      ],
+      "llm_answers_replaced": 0,
+      "correct": true,
+      "parts_correct": 2,
+      "cited": true
+    },
+    {
+      "id": "ch15",
+      "split": "test",
+      "mode": "split",
+      "user": "admin",
+      "question": "Which department has the fewest employees, and how much did it spend in H1?",
+      "answer": "**Which department has the fewest employees?**\n- Employee ID: E1001; Name: Jordan Lee; Department: Engineering; Start Date: 2021-04-12; SSN: [REDACTED:US_SSN]. [1]\n- Employee ID: E1002; Name: Priya Shah; Department: Finance; Start Date: 2022-09-01; SSN: [REDACTED:US_SSN]. [1]\n- Employee ID: E1003; Name: Marco Rossi; Department: Sales; Start Date: 2023-01-16; SSN: [REDACTED:US_SSN]. [1]\n- Table 'Employee Records' with 3 rows and columns: Employee ID, Name, Department, Start Date, SSN. [2]\n\n**How much did it spend in H1?**\nLegal has the smallest Spent H1: 1,050,000 [3]. Compared across all 6 rows of 'H1 Actuals'.",
+      "was_split": true,
+      "part_modes": [
+        "extractive",
+        "table"
+      ],
+      "llm_answers_replaced": 0,
+      "correct": true,
+      "parts_correct": 2,
+      "cited": true
+    },
+    {
+      "id": "ch16",
+      "split": "test",
+      "mode": "split",
+      "user": "bob",
+      "question": "Which engineering level has the highest band maximum, and what is its band minimum?",
+      "answer": "**Which engineering level has the highest band maximum?**\nStaff Software Engineer has the largest Band Maximum: 255,000 (Level: L5; Band Minimum: 200,000) [1]. Compared across all 4 rows of 'Engineering Bands'.\n\n**What is its band minimum?**\nStaff Software Engineer has the smallest Band Minimum: 200,000 (Level: L5; Band Maximum: 255,000) [1]. Compared across 1 of 4 rows of 'Engineering Bands' where Title is Staff Software Engineer.",
+      "was_split": true,
+      "part_modes": [
+        "table",
+        "table"
+      ],
+      "llm_answers_replaced": 0,
+      "correct": true,
+      "parts_correct": 2,
+      "cited": true
+    },
+    {
+      "id": "ch17",
+      "split": "test",
+      "mode": "split",
+      "user": "admin",
+      "question": "Which employee started most recently, and which department are they in?",
+      "answer": "**Which employee started most recently?**\nMarco Rossi has the latest Start Date: 2023-01-16 (Employee ID: E1003; Department: Sales) [1]. Compared across all 3 rows of 'Employee Records'.\n\n**Which department are they in?**\nDepartment for Marco Rossi: Sales [1], from 'Employee Records'.",
+      "was_split": true,
+      "part_modes": [
+        "table",
+        "table"
+      ],
+      "llm_answers_replaced": 0,
+      "correct": true,
+      "parts_correct": 2,
+      "cited": true
+    },
+    {
+      "id": "ch18",
+      "split": "test",
+      "mode": "split",
+      "user": "erin",
+      "question": "Who owns the largest deal, and how many deals do they own?",
+      "answer": "I couldn't find information about that in the documents you have access to. Try rephrasing, or ask your manager if you need access to another department's documents.",
+      "was_split": true,
+      "part_modes": [],
+      "llm_answers_replaced": 0,
+      "correct": true,
+      "parts_correct": 2,
+      "cited": true
+    }
+  ]
+}
